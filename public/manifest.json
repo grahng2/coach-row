@@ -1,7 +1,7 @@
 {
-  "name": "Coach Watts",
-  "short_name": "Coach Watts",
-  "description": "AI-powered endurance coaching platform that adapts to your training.",
+  "name": "Coach Row",
+  "short_name": "Coach Row",
+  "description": "AI-powered rowing coaching platform that adapts to your training.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

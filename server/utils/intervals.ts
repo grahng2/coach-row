@@ -1517,7 +1517,7 @@ export function normalizeIntervalsPlannedWorkout(
 function mapIntervalsMood(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Great, 2=Good, 3=OK, 4=Grumpy
-  // Coach Watts (1-10): 10=Great, 1=Grumpy
+  // Coach Row (1-10): 10=Great, 1=Grumpy
   const map: Record<number, number> = { 1: 10, 2: 7, 3: 4, 4: 1 }
   return map[val] || null
 }
@@ -1525,7 +1525,7 @@ function mapIntervalsMood(val: number | undefined | null): number | null {
 function mapIntervalsSoreness(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Low, 2=Avg, 3=High, 4=Extreme
-  // Coach Watts (1-10): 10=Extreme (High Soreness)
+  // Coach Row (1-10): 10=Extreme (High Soreness)
   const map: Record<number, number> = { 1: 1, 2: 4, 3: 7, 4: 10 }
   return map[val] || null
 }
@@ -1533,7 +1533,7 @@ function mapIntervalsSoreness(val: number | undefined | null): number | null {
 function mapIntervalsFatigue(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Low, 2=Avg, 3=High, 4=Extreme
-  // Coach Watts (1-10): 10=Extreme (High Fatigue)
+  // Coach Row (1-10): 10=Extreme (High Fatigue)
   const map: Record<number, number> = { 1: 1, 2: 4, 3: 7, 4: 10 }
   return map[val] || null
 }
@@ -1541,7 +1541,7 @@ function mapIntervalsFatigue(val: number | undefined | null): number | null {
 function mapIntervalsStress(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Low, 2=Avg, 3=High, 4=Extreme
-  // Coach Watts (1-10): 10=Extreme (High Stress)
+  // Coach Row (1-10): 10=Extreme (High Stress)
   const map: Record<number, number> = { 1: 1, 2: 4, 3: 7, 4: 10 }
   return map[val] || null
 }
@@ -1549,7 +1549,7 @@ function mapIntervalsStress(val: number | undefined | null): number | null {
 function mapIntervalsSleepQuality(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Great, 2=Good, 3=Avg, 4=Poor
-  // Coach Watts (1-10): 10=Great, 1=Poor
+  // Coach Row (1-10): 10=Great, 1=Poor
   const map: Record<number, number> = { 1: 10, 2: 7, 3: 4, 4: 1 }
   return map[val] || null
 }
@@ -1557,7 +1557,7 @@ function mapIntervalsSleepQuality(val: number | undefined | null): number | null
 function mapIntervalsMotivation(val: number | undefined | null): number | null {
   if (!val) return null
   // Intervals: 1=Extreme (High), 2=High, 3=Avg, 4=Low
-  // Coach Watts (1-10): 10=High, 1=Low
+  // Coach Row (1-10): 10=High, 1=Low
   const map: Record<number, number> = { 1: 10, 2: 7, 3: 4, 4: 1 }
   return map[val] || null
 }

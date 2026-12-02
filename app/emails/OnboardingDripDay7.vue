@@ -43,7 +43,7 @@
         font-style="normal"
       />
     </EHead>
-    <EPreview>How was your first week with Coach Watts?</EPreview>
+    <EPreview>How was your first week with Coach Row?</EPreview>
     <EBody
       style="
         background-color: #f4f4f5;
@@ -66,7 +66,7 @@
       >
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -77,7 +77,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -99,15 +99,15 @@
             Hi {{ name || 'Athlete' }},
           </EText>
           <EText style="font-size: 15px; line-height: 1.6; color: #71717a; margin-bottom: 20px">
-            You've been with Coach Watts for one week! Check out your updated athlete profile,
-            fitness trends, and personalized recommendations on your dashboard.
+            You've been with Coach Row for one week! Check out your updated athlete profile, fitness
+            trends, and personalized recommendations on your dashboard.
           </EText>
           <div style="text-align: center; margin-bottom: 24px">
             <EButton
               :href="siteUrl + '/dashboard' + (utmQuery || '') + '&utm_content=cta_view_dashboard'"
               style="
-                background-color: #00c16a;
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background-color: #f97316;
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -124,14 +124,14 @@
           style="background-color: #fafafa; padding: 32px 40px; border-top: 1px solid #e4e4e7"
         >
           <EText style="font-size: 14px; font-weight: 600; color: #09090b; margin: 0 0 8px">
-            Coach Watts
+            Coach Row
           </EText>
           <EText style="font-size: 12px; color: #71717a; line-height: 1.6; margin: 0 0 12px">
-            AI-powered endurance coaching that adapts to you.
+            AI-powered rowing coaching that adapts to you.
           </EText>
           <EText v-if="unsubscribeUrl" style="font-size: 12px; color: #a1a1aa; margin: 0">
             Don't want these emails?
-            <ELink :href="unsubscribeUrl" style="color: #00c16a; text-decoration: underline">
+            <ELink :href="unsubscribeUrl" style="color: #f97316; text-decoration: underline">
               Unsubscribe
             </ELink>
           </EText>

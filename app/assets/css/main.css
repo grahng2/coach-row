@@ -2,7 +2,7 @@
 @import '@nuxt/ui';
 
 /* Hallmark · macrostructure: Workbench · genre: atmospheric · tone: athletic
- * theme: custom green-ink · display: Oswald roman · body: Public Sans
+ * theme: custom orange-ink · display: Oswald roman · body: Public Sans
  * nav: N9 edge-aligned · footer: Ft2 statement · enrichment: none
  */
 @theme static {
@@ -15,9 +15,9 @@
   --color-green-100: #d9fbe8;
   --color-green-200: #b3f5d1;
   --color-green-300: #75edae;
-  --color-green-400: #00dc82;
-  --color-green-500: #00c16a;
-  --color-green-600: #00a155;
+  --color-green-400: #fb923c;
+  --color-green-500: #f97316;
+  --color-green-600: #ea580c;
   --color-green-700: #007f45;
   --color-green-800: #016538;
   --color-green-900: #0a5331;
@@ -165,8 +165,8 @@ a[href],
   padding: 14px 18px !important;
   border-radius: 18px !important;
   border-bottom-left-radius: 4px !important;
-  background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%) !important;
-  box-shadow: 0 1px 3px rgba(0, 220, 130, 0.15) !important;
+  background: linear-gradient(135deg, #fb923c 0%, #f97316 100%) !important;
+  box-shadow: 0 1px 3px rgba(249, 115, 22, 0.15) !important;
 }
 
 .vac-message-box-author .vac-text-message-content {
@@ -239,7 +239,7 @@ a[href],
 
 /* Dark Mode Adjustments */
 .dark .vac-message-box-author .vac-message-card {
-  background: linear-gradient(135deg, #00c16a 0%, #00a155 100%) !important;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
 }
 
 .dark .vac-text-message-content strong {
@@ -268,13 +268,13 @@ a[href],
 
 /* Improve readability of inline strong text within bullets */
 .vac-text-message-content li strong {
-  background: rgba(0, 220, 130, 0.08);
+  background: rgba(249, 115, 22, 0.08);
   padding: 0.05em 0.25em;
   border-radius: 3px;
 }
 
 .dark .vac-text-message-content li strong {
-  background: rgba(0, 220, 130, 0.12);
+  background: rgba(249, 115, 22, 0.12);
 }
 
 /* Athletic / Performance Typography Utility — roman display, never italic */
@@ -305,7 +305,7 @@ a[href],
 
 /* Landing surface card — single containment, no glow halo */
 .floating-card-base {
-  background: oklch(16% 0.02 155) !important;
+  background: oklch(16% 0.02 45) !important;
   position: relative;
   overflow: hidden;
   border: 1px solid oklch(100% 0 0 / 0.1) !important;

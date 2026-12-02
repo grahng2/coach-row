@@ -12,7 +12,7 @@
   })
 
   useHead({
-    title: 'Workout Comparison | Coach Watts',
+    title: 'Workout Comparison | Coach Row',
     meta: [
       {
         name: 'description',

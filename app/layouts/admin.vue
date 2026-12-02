@@ -307,7 +307,7 @@
           <img
             v-if="!collapsed"
             src="/media/coach_watts_text_cropped.webp"
-            alt="Coach Watts"
+            alt="Coach Row"
             width="702"
             height="135"
             loading="eager"
@@ -317,7 +317,7 @@
           <img
             v-else
             src="/media/logo.webp"
-            alt="Coach Watts"
+            alt="Coach Row"
             width="537"
             height="537"
             loading="eager"

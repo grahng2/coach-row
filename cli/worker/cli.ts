@@ -44,7 +44,7 @@ const { cleanCommand } = await import('./clean')
 
 const program = new Command()
 
-program.name('cw:worker').description('Coach Watts Webhook Worker CLI').version('1.0.0')
+program.name('cw:worker').description('Coach Row Webhook Worker CLI').version('1.0.0')
 
 program.addCommand(startCommand)
 program.addCommand(pingCommand)

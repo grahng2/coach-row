@@ -9,7 +9,7 @@
   })
 
   useHead({
-    title: 'Analytics | Coach Watts',
+    title: 'Analytics | Coach Row',
     meta: [
       {
         name: 'description',

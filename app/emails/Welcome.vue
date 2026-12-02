@@ -48,7 +48,7 @@
       />
     </EHead>
     <EPreview
-      >Step 1 complete. Connect your first data source and join the Coach Watts community.</EPreview
+      >Step 1 complete. Connect your first data source and join the Coach Row community.</EPreview
     >
     <EBody
       style="
@@ -80,7 +80,7 @@
         <!-- Top Gradient Accent -->
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -93,7 +93,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -119,7 +119,7 @@
           >
 
           <EText style="font-size: 16px; line-height: 1.6; color: #71717a; margin-bottom: 16px"
-            >Welcome to Coach Watts. Your account is ready, and we're excited to help you optimize
+            >Welcome to Coach Row. Your account is ready, and we're excited to help you optimize
             your training with AI-driven insights tailored specifically for you.</EText
           >
 
@@ -184,8 +184,8 @@
             <EButton
               :href="connectSourceUrl + (utmQuery || '') + '&utm_content=cta_connect_first_source'"
               style="
-                background-color: #00c16a;
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background-color: #f97316;
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -202,7 +202,7 @@
             If the button does not work, copy and paste this link:
             <ELink
               :href="connectSourceUrl + (utmQuery || '') + '&utm_content=cta_connect_first_source'"
-              style="color: #00c16a; text-decoration: underline"
+              style="color: #f97316; text-decoration: underline"
             >
               {{ connectSourceUrl + (utmQuery || '') + '&utm_content=cta_connect_first_source' }}
             </ELink>
@@ -231,9 +231,9 @@
               Questions or feedback? Join our Discord community and connect with other athletes:
               <ELink
                 :href="discordUrl + (utmQuery || '') + '&utm_content=join_discord'"
-                style="color: #00c16a; text-decoration: underline"
+                style="color: #f97316; text-decoration: underline"
               >
-                Join Coach Watts on Discord
+                Join Coach Row on Discord
               </ELink>
             </EText>
           </EContainer>
@@ -244,18 +244,18 @@
           style="background-color: #fafafa; padding: 32px 40px; border-top: 1px solid #e4e4e7"
         >
           <EText style="font-size: 14px; font-weight: 600; color: #09090b; margin: 0 0 8px">
-            Coach Watts
+            Coach Row
           </EText>
           <EText style="font-size: 12px; color: #71717a; line-height: 1.6; margin: 0 0 16px">
-            AI-powered endurance coaching that adapts to you.
+            AI-powered rowing coaching that adapts to you.
           </EText>
           <EText style="font-size: 12px; color: #a1a1aa; line-height: 1.6; margin: 0">
-            You're receiving this because you registered at Coach Watts.
+            You're receiving this because you registered at Coach Row.
             <br />
             You can
             <ELink
               :href="unsubscribeUrl || siteUrl + '/profile/settings?tab=communication'"
-              style="color: #00c16a; text-decoration: underline"
+              style="color: #f97316; text-decoration: underline"
             >
               manage your email preferences
             </ELink>

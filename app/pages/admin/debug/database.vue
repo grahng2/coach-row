@@ -44,9 +44,7 @@
 
   useHead({
     title: 'Database Health - Admin',
-    meta: [
-      { name: 'description', content: 'Coach Watts database statistics and health monitoring.' }
-    ]
+    meta: [{ name: 'description', content: 'Coach Row database statistics and health monitoring.' }]
   })
 </script>
 

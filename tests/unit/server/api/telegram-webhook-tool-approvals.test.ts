@@ -153,7 +153,7 @@ describe('POST /api/integrations/telegram/webhook tool-approval sanitization (CW
       google: (modelName: string) => ({ modelId: modelName }),
       modelName: 'gemini-flash',
       tools: {},
-      systemInstruction: 'You are Coach Watts.'
+      systemInstruction: 'You are Coach Row.'
     })
     generateTextMock.mockResolvedValue({
       text: 'Logged your oats.',

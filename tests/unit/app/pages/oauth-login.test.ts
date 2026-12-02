@@ -60,10 +60,7 @@ async function mountPage() {
 describe('OAuth login existing-account continuation (CW-734)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.stubGlobal(
-      '$fetch',
-      vi.fn().mockResolvedValue({ name: 'Coach Watts Mobile', logoUrl: null })
-    )
+    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({ name: 'Coach Row Mobile', logoUrl: null }))
   })
 
   afterEach(() => {

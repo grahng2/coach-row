@@ -45,7 +45,7 @@
         font-style="normal"
       />
     </EHead>
-    <EPreview>Your Coach Watts subscription payment was successful.</EPreview>
+    <EPreview>Your Coach Row subscription payment was successful.</EPreview>
     <EBody
       style="
         background-color: #f4f4f5;
@@ -68,7 +68,7 @@
       >
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -79,7 +79,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -102,7 +102,7 @@
           </EText>
           <EText style="font-size: 15px; line-height: 1.6; color: #71717a; margin-bottom: 20px">
             Thank you for your payment {{ amount ? '(' + amount + ')' : '' }} for your
-            {{ tier || 'Coach Watts' }} subscription. Your plan remains active.
+            {{ tier || 'Coach Row' }} subscription. Your plan remains active.
           </EText>
           <div style="text-align: center; margin-bottom: 24px">
             <EButton
@@ -110,8 +110,8 @@
                 siteUrl + '/settings/billing' + (utmQuery || '') + '&utm_content=cta_view_billing'
               "
               style="
-                background-color: #00c16a;
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background-color: #f97316;
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -128,10 +128,10 @@
           style="background-color: #fafafa; padding: 32px 40px; border-top: 1px solid #e4e4e7"
         >
           <EText style="font-size: 14px; font-weight: 600; color: #09090b; margin: 0 0 8px">
-            Coach Watts
+            Coach Row
           </EText>
           <EText style="font-size: 12px; color: #71717a; line-height: 1.6; margin: 0">
-            AI-powered endurance coaching that adapts to you.
+            AI-powered rowing coaching that adapts to you.
           </EText>
         </ESection>
       </EContainer>

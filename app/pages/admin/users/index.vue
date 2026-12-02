@@ -62,7 +62,7 @@
 
   useHead({
     title: 'User Management',
-    meta: [{ name: 'description', content: 'Coach Watts user administration and management.' }]
+    meta: [{ name: 'description', content: 'Coach Row user administration and management.' }]
   })
 </script>
 

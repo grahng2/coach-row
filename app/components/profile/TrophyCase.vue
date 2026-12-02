@@ -304,7 +304,7 @@
         The Case is Empty
       </h3>
       <p class="text-base text-gray-500 max-w-sm mx-auto mt-3 font-medium leading-relaxed">
-        Your peak performances are waiting. Go out, push your limits, and Coach Watts will celebrate
+        Your peak performances are waiting. Go out, push your limits, and Coach Row will celebrate
         you here.
       </p>
       <UButton

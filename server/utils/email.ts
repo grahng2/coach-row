@@ -35,7 +35,7 @@ export const sendEmail = async (options: SendEmailOptions) => {
     options.from ||
     process.env.MAIL_FROM_ADDRESS ||
     process.env.EMAIL_FROM ||
-    'Coach Watts <onboarding@resend.dev>'
+    'Coach Row <onboarding@resend.dev>'
 
   const response = await resend.emails.send({
     from,

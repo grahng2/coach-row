@@ -871,17 +871,16 @@
   })
 
   useSeoMeta({
-    title: () => (plan.value ? `${plan.value.name} | Coach Wattz` : 'Training Plan | Coach Wattz'),
+    title: () => (plan.value ? `${plan.value.name} | Coach Row` : 'Training Plan | Coach Row'),
     description: () =>
       plan.value?.publicDescription ||
       plan.value?.publicHeadline ||
-      'Discover a public training plan on Coach Wattz.',
-    ogTitle: () =>
-      plan.value ? `${plan.value.name} | Coach Wattz` : 'Training Plan | Coach Wattz',
+      'Discover a public training plan on Coach Row.',
+    ogTitle: () => (plan.value ? `${plan.value.name} | Coach Row` : 'Training Plan | Coach Row'),
     ogDescription: () =>
       plan.value?.publicDescription ||
       plan.value?.publicHeadline ||
-      'Discover a public training plan on Coach Wattz.'
+      'Discover a public training plan on Coach Row.'
   })
 
   useHead(() => ({

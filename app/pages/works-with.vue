@@ -44,7 +44,7 @@
       src: '/images/logos/intervals.png',
       descKey: 'intervals_desc',
       status: '2-Key Sync',
-      color: '#00DC82',
+      color: '#fb923c',
       weight: 1.0
     },
     {
@@ -277,7 +277,7 @@
               >
                 <img
                   src="/media/logo_square.webp"
-                  alt="Coach Watts"
+                  alt="Coach Row"
                   class="h-full w-full object-contain"
                 />
               </div>
@@ -307,7 +307,7 @@
                           border-image: linear-gradient(
                               to bottom right,
                               rgba(255, 255, 255, 0.1),
-                              rgba(0, 220, 130, 0.3)
+                              rgba(249, 115, 22, 0.3)
                             )
                             1;
                         "
@@ -455,7 +455,7 @@
                     border-image: linear-gradient(
                         to bottom right,
                         rgba(255, 255, 255, 0.1),
-                        rgba(0, 220, 130, 0.2)
+                        rgba(249, 115, 22, 0.2)
                       )
                       1;
                   "
@@ -537,7 +537,7 @@
                       border-image: linear-gradient(
                           to bottom right,
                           rgba(255, 255, 255, 0.1),
-                          rgba(0, 220, 130, 0.2)
+                          rgba(249, 115, 22, 0.2)
                         )
                         1;
                     "

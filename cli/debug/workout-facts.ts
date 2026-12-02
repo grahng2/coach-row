@@ -45,7 +45,7 @@ function printSection(title: string, payload: Record<string, unknown>) {
 
 const workoutFactsCommand = new Command('workout-facts')
   .description('Compute and print workout analysis facts for debugging')
-  .argument('[url]', 'Optional Coach Wattz workout URL or UUID')
+  .argument('[url]', 'Optional Coach Row workout URL or UUID')
   .option('--id <workoutId>', 'Workout UUID')
   .option('--prod', 'Use production database')
   .option('--json', 'Print raw JSON payload')

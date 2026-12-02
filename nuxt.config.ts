@@ -111,8 +111,8 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      titleTemplate: '%s - Coach Watts',
-      title: 'Coach Watts',
+      titleTemplate: '%s - Coach Row',
+      title: 'Coach Row',
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
@@ -120,9 +120,9 @@ export default defineNuxtConfig({
           name: 'description',
           content: 'AI-powered endurance coaching platform that adapts to your training.'
         },
-        { name: 'apple-mobile-web-app-title', content: 'Coach Watts' },
-        { name: 'application-name', content: 'Coach Watts' },
-        { property: 'og:site_name', content: 'Coach Watts' },
+        { name: 'apple-mobile-web-app-title', content: 'Coach Row' },
+        { name: 'application-name', content: 'Coach Row' },
+        { property: 'og:site_name', content: 'Coach Row' },
         { property: 'og:type', content: 'website' },
         { name: 'twitter:card', content: 'summary_large_image' },
         { name: 'twitter:site', content: '@coachwatts' },
@@ -235,7 +235,7 @@ export default defineNuxtConfig({
             production: 'runtime',
             route: '/_openapi.json',
             meta: {
-              title: 'Coach Watts API',
+              title: 'Coach Row API',
               description: 'AI-powered endurance coaching platform API',
               version: pkg.version
             },

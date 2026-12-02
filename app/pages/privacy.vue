@@ -19,7 +19,7 @@
             1. Introduction
           </h3>
           <p>
-            Welcome to Coach Watts ("we," "our," or "us"). This service is operated by
+            Welcome to Coach Row ("we," "our," or "us"). This service is operated by
             <strong>Watt Mind Kft.</strong>, a company headquartered in Gödöllő, Hungary. We are
             committed to protecting the privacy of your personal and physiological information. This
             Privacy Policy explains how we collect, use, and safeguard your data when you use our
@@ -359,7 +359,7 @@
       {
         name: 'description',
         content:
-          'Coach Watts Privacy Policy. How Watt Mind Kft. collects, uses, and protects your personal fitness and health data.'
+          'Coach Row Privacy Policy. How Watt Mind Kft. collects, uses, and protects your personal fitness and health data.'
       }
     ]
   })

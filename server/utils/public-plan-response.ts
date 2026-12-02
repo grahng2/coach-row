@@ -38,7 +38,7 @@ export function getPublicAuthorSummary(user: any) {
       coachProfile.settings.displayName ||
       user.publicDisplayName ||
       user.name ||
-      'Coach Wattz Author',
+      'Coach Row Author',
     bio: coachProfile.settings.bio || user.publicBio || null,
     location: coachProfile.settings.location || user.publicLocation || null,
     websiteUrl: coachProfile.settings.websiteUrl || user.publicWebsiteUrl || null,

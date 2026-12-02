@@ -118,7 +118,7 @@
         <!-- Top Gradient Accent -->
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -131,7 +131,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -149,13 +149,13 @@
           >
             <defs>
               <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#00dc82" stop-opacity="0.1" />
-                <stop offset="100%" stop-color="#00c16a" stop-opacity="0.9" />
+                <stop offset="0%" stop-color="#fb923c" stop-opacity="0.1" />
+                <stop offset="100%" stop-color="#f97316" stop-opacity="0.9" />
               </linearGradient>
             </defs>
             <path d="M0,40 L600,40 L600,0 L100,0 L0,30 Z" fill="url(#brandGrad)" />
-            <polygon points="580,10 590,10 600,0 590,0" fill="#00dc82" />
-            <polygon points="560,15 575,15 590,0 575,0" fill="#00c16a" opacity="0.6" />
+            <polygon points="580,10 590,10 600,0 590,0" fill="#fb923c" />
+            <polygon points="560,15 575,15 590,0 575,0" fill="#f97316" opacity="0.6" />
           </svg>
 
           <EHeading
@@ -183,7 +183,7 @@
               border-radius: 12px;
               padding: 24px;
               margin-bottom: 24px;
-              border-left: 4px solid #00dc82;
+              border-left: 4px solid #fb923c;
               border-top: 1px solid #e4e4e7;
               border-right: 1px solid #e4e4e7;
               border-bottom: 1px solid #e4e4e7;
@@ -351,7 +351,7 @@
                 '&utm_content=cta_view_analysis'
               "
               style="
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -493,18 +493,18 @@
           style="background-color: #fafafa; padding: 32px 40px; border-top: 1px solid #e4e4e7"
         >
           <EText style="font-size: 14px; font-weight: 600; color: #09090b; margin: 0 0 8px">
-            Coach Watts
+            Coach Row
           </EText>
           <EText style="font-size: 12px; color: #71717a; line-height: 1.6; margin: 0 0 16px">
-            AI-powered endurance coaching that adapts to you.
+            AI-powered rowing coaching that adapts to you.
           </EText>
           <EText style="font-size: 12px; color: #a1a1aa; line-height: 1.6; margin: 0">
-            You're receiving this because you registered at Coach Watts.
+            You're receiving this because you registered at Coach Row.
             <br />
             You can
             <ELink
               :href="unsubscribeUrl || siteUrl + '/profile/settings?tab=communication'"
-              style="color: #00c16a; text-decoration: underline"
+              style="color: #f97316; text-decoration: underline"
             >
               manage your email preferences
             </ELink>

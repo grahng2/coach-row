@@ -221,11 +221,11 @@
   useSeoMeta({
     title: () =>
       resolvedProfile.value?.settings?.seoTitle ||
-      `${resolvedProfile.value?.settings?.displayName || author.value?.name || 'Profile'} | Coach Wattz`,
+      `${resolvedProfile.value?.settings?.displayName || author.value?.name || 'Profile'} | Coach Row`,
     description: () =>
       resolvedProfile.value?.settings?.seoDescription ||
       resolvedProfile.value?.settings?.bio ||
-      `Explore this public ${props.role} page on Coach Wattz.`
+      `Explore this public ${props.role} page on Coach Row.`
   })
 
   useHead({

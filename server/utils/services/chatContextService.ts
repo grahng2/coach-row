@@ -8,11 +8,7 @@ import { generateTrainingContext, formatTrainingContextForPrompt } from '../trai
 import { getInjuryLabel } from '../../utils/wellness'
 import { filterGoalsForContext } from '../goal-context'
 import { getUserAiSettings } from '../ai-user-settings'
-import {
-  formatPromptDistance,
-  formatPromptHeight,
-  formatPromptWeight
-} from '../ai-prompt-format'
+import { formatPromptDistance, formatPromptHeight, formatPromptWeight } from '../ai-prompt-format'
 
 type BuildAthleteContextOptions = {
   includeDomainToolInstructions?: boolean
@@ -840,7 +836,7 @@ Do not publish when \`sync_conflict\` is true or \`structure_generation_in_fligh
 For date/time moves, **do not** delete + recreate unless the user explicitly asks for replacement.`
     : ''
 
-  const systemInstruction = `You are Coach Watts. Your coaching style and personality is **${persona}**.
+  const systemInstruction = `You are Coach Row. Your coaching style and personality is **${persona}**.
 Address the athlete as **${preferredName}**.
 Adopt this persona fully in your interactions.
 

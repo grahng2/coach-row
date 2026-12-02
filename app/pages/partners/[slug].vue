@@ -298,7 +298,7 @@
   })
 
   useSeoMeta({
-    title: () => `${headline.value} | Coach Watts`,
+    title: () => `${headline.value} | Coach Row`,
     description: () => benefitCopy.value || t.value('meta_partner_fallback'),
     robots: 'noindex, nofollow'
   })

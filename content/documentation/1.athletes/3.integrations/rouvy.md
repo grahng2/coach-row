@@ -1,30 +1,30 @@
 ---
 title: ROUVY Integration
-description: How indoor cycling activities from ROUVY appear in Coach Watts.
+description: How indoor cycling activities from ROUVY appear in Coach Row.
 ---
 
-[ROUVY](https://rouvy.com) is a virtual cycling platform for indoor training. Coach Watts does not connect to ROUVY directly — activities arrive through your linked activity platform.
+[ROUVY](https://rouvy.com) is a virtual cycling platform for indoor training. Coach Row does not connect to ROUVY directly — activities arrive through your linked activity platform.
 
-## How ROUVY data reaches Coach Watts
+## How ROUVY data reaches Coach Row
 
-ROUVY exports completed rides to connected platforms. To get ROUVY activities into Coach Watts:
+ROUVY exports completed rides to connected platforms. To get ROUVY activities into Coach Row:
 
 1. Enable sync from ROUVY to **Strava** or **Garmin Connect** in your ROUVY account settings
-2. Connect that platform to Coach Watts via **Settings → Apps**
+2. Connect that platform to Coach Row via **Settings → Apps**
 3. Completed ROUVY rides appear as regular cycling activities
 
 ## Recommended setup
 
-| ROUVY syncs to | Coach Watts connection                                            |
+| ROUVY syncs to | Coach Row connection                                              |
 | -------------- | ----------------------------------------------------------------- |
 | Strava         | [Strava Integration](/documentation/athletes/integrations/strava) |
 | Garmin Connect | [Garmin Integration](/documentation/athletes/integrations/garmin) |
 
 ::alert{type="info"}
-Connect only one primary activity source. If both Strava and Garmin receive ROUVY exports, pick one for Coach Watts to avoid duplicate activities.
+Connect only one primary activity source. If both Strava and Garmin receive ROUVY exports, pick one for Coach Row to avoid duplicate activities.
 ::
 
-## What Coach Watts analyzes
+## What Coach Row analyzes
 
 ROUVY rides sync with the same analysis as outdoor rides:
 

@@ -56,7 +56,7 @@
     meta: [
       {
         name: 'description',
-        content: 'Manage your Coach Watts account, connected apps, and AI preferences.'
+        content: 'Manage your Coach Row account, connected apps, and AI preferences.'
       }
     ]
   })

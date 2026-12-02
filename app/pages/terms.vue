@@ -21,9 +21,9 @@
           <p>
             These Terms of Service ("Terms") constitute a legally binding agreement between you and
             <strong>Watt Mind Kft.</strong> ("Watt Mind," "we," "us," or "our") governing your
-            access to and use of the Coach Watts application and website (the "Service"). By
-            accessing or using the Service, you agree to be bound by these Terms. If you do not
-            agree to these Terms, you must not use the Service.
+            access to and use of the Coach Row application and website (the "Service"). By accessing
+            or using the Service, you agree to be bound by these Terms. If you do not agree to these
+            Terms, you must not use the Service.
           </p>
         </div>
 
@@ -33,7 +33,7 @@
           </h3>
           <div class="bg-yellow-50 dark:bg-yellow-900/20 border-l-4 border-yellow-400 p-4 my-2">
             <p class="font-semibold text-yellow-800 dark:text-yellow-200">
-              Coach Watts is NOT a doctor, medical service provider, or nutritionist.
+              Coach Row is NOT a doctor, medical service provider, or nutritionist.
             </p>
             <p class="mt-2 text-sm text-yellow-700 dark:text-yellow-300">
               The insights, analysis, and coaching advice provided by our AI are for informational
@@ -69,7 +69,7 @@
             3. Description of Service and AI Disclaimer
           </h3>
           <p>
-            Coach Watts provides an AI-powered analytics and coaching platform that aggregates data
+            Coach Row provides an AI-powered analytics and coaching platform that aggregates data
             from various third-party fitness applications (e.g., Strava, Whoop, Intervals.icu) to
             provide personalized training insights. We reserve the right to modify, suspend, or
             discontinue any part of the Service at any time without notice.
@@ -268,7 +268,7 @@
       {
         name: 'description',
         content:
-          'Coach Watts Terms of Service. User agreement, medical disclaimer, and liability limitations for Watt Mind Kft. services.'
+          'Coach Row Terms of Service. User agreement, medical disclaimer, and liability limitations for Watt Mind Kft. services.'
       }
     ]
   })

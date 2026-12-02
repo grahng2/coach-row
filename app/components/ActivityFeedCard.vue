@@ -107,7 +107,7 @@
             >
             <div class="flex items-baseline gap-1">
               <span
-                class="text-2xl sm:text-4xl font-black tabular-nums transition-all duration-300 group-hover/tss:drop-shadow-[0_0_15px_rgba(0,220,130,0.4)]"
+                class="text-2xl sm:text-4xl font-black tabular-nums transition-all duration-300 group-hover/tss:drop-shadow-[0_0_15px_rgba(249, 115, 22,0.4)]"
                 :class="getIntensityColorClass(workout.intensity, 'text')"
               >
                 {{ Math.round(workout.tss) }}
@@ -302,7 +302,7 @@
 
   function getIntensityColorClass(intensity: number | null, type: 'text' | 'bg' = 'text') {
     const val = intensity || 0
-    if (val < 0.75) return type === 'text' ? 'text-[#00DC82]' : 'bg-[#00DC82]'
+    if (val < 0.75) return type === 'text' ? 'text-[#fb923c]' : 'bg-[#fb923c]'
     if (val < 0.85) return type === 'text' ? 'text-yellow-500' : 'bg-yellow-500'
     if (val < 0.95) return type === 'text' ? 'text-orange-500' : 'bg-orange-500'
     return type === 'text' ? 'text-red-500' : 'bg-red-500'

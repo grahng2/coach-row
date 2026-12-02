@@ -409,23 +409,23 @@
   useSeoMeta({
     title: () => {
       if (activeSubtypeLabel.value && activeSportMeta.value) {
-        return `${activeSportMeta.value.label} ${activeSubtypeLabel.value} Training Plans | Coach Wattz`
+        return `${activeSportMeta.value.label} ${activeSubtypeLabel.value} Training Plans | Coach Row`
       }
       if (activeSportMeta.value) {
-        return `${activeSportMeta.value.label} Training Plans | Coach Wattz`
+        return `${activeSportMeta.value.label} Training Plans | Coach Row`
       }
-      return 'Public Training Plans | Coach Wattz'
+      return 'Public Training Plans | Coach Row'
     },
     description:
       'Browse public endurance training plans by sport, skill level, language, weekly rhythm, and duration.',
     ogTitle: () => {
       if (activeSubtypeLabel.value && activeSportMeta.value) {
-        return `${activeSportMeta.value.label} ${activeSubtypeLabel.value} Training Plans | Coach Wattz`
+        return `${activeSportMeta.value.label} ${activeSubtypeLabel.value} Training Plans | Coach Row`
       }
       if (activeSportMeta.value) {
-        return `${activeSportMeta.value.label} Training Plans | Coach Wattz`
+        return `${activeSportMeta.value.label} Training Plans | Coach Row`
       }
-      return 'Public Training Plans | Coach Wattz'
+      return 'Public Training Plans | Coach Row'
     },
     ogDescription:
       'Browse public endurance training plans by sport, skill level, language, weekly rhythm, and duration.'

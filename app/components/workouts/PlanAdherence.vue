@@ -240,7 +240,7 @@
             class="flex items-start gap-4 text-sm text-zinc-700 dark:text-zinc-300 font-medium group/rec"
           >
             <div
-              class="w-1.5 h-1.5 rounded-full bg-primary-500 mt-1.5 shrink-0 group-hover/rec:shadow-[0_0_10px_#00DC82] transition-all"
+              class="w-1.5 h-1.5 rounded-full bg-primary-500 mt-1.5 shrink-0 group-hover/rec:shadow-[0_0_10px_#fb923c] transition-all"
             />
             <span class="leading-relaxed">{{ rec }}</span>
           </div>
@@ -305,7 +305,7 @@
         size="lg"
         color="primary"
         variant="solid"
-        class="mt-10 font-black uppercase tracking-[0.2em] text-[11px] px-10 py-4 shadow-lg dark:shadow-[0_0_30px_rgba(0,220,130,0.2)] rounded-xl"
+        class="mt-10 font-black uppercase tracking-[0.2em] text-[11px] px-10 py-4 shadow-lg dark:shadow-[0_0_30px_rgba(249, 115, 22,0.2)] rounded-xl"
         @click="
           () => {
             void $emit('regenerate')
@@ -349,19 +349,19 @@
   const { formatShortDate } = useFormat()
 
   function getScoreBorderColor(score: number) {
-    if (score >= 90) return 'border-[#00DC82]/40 shadow-[#00DC82]/10'
+    if (score >= 90) return 'border-[#fb923c]/40 shadow-[#fb923c]/10'
     if (score >= 75) return 'border-yellow-500/40 shadow-yellow-500/10'
     return 'border-pink-500/40 shadow-pink-500/10'
   }
 
   function getScoreBgColor(score: number) {
-    if (score >= 90) return 'bg-[#00DC82]'
+    if (score >= 90) return 'bg-[#fb923c]'
     if (score >= 75) return 'bg-yellow-500'
     return 'bg-pink-500'
   }
 
   function getScoreTextColor(score: number) {
-    if (score >= 90) return 'text-[#00DC82]'
+    if (score >= 90) return 'text-[#fb923c]'
     if (score >= 75) return 'text-yellow-500'
     return 'text-pink-500'
   }

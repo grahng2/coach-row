@@ -223,14 +223,14 @@
   })
 
   useHead({
-    title: () => translate('meta_title', 'Support | Coach Watts'),
+    title: () => translate('meta_title', 'Support | Coach Row'),
     meta: [
       {
         name: 'description',
         content: () =>
           translate(
             'meta_description',
-            'Get help with Coach Watts. Join our Discord community or contact our support team.'
+            'Get help with Coach Row. Join our Discord community or contact our support team.'
           )
       }
     ]

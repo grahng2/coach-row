@@ -86,7 +86,7 @@
         <!-- Top Gradient Accent -->
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -99,7 +99,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -126,7 +126,7 @@
 
           <EText style="font-size: 16px; line-height: 1.6; color: #71717a; margin-bottom: 24px">
             Based on your performance in <strong style="color: #09090b">{{ workoutTitle }}</strong
-            >, Coach Watts has detected an improvement in your
+            >, Coach Row has detected an improvement in your
             <strong>{{ sportProfileName ? `${sportProfileName} ` : '' }}{{ metricLabel }}</strong
             >.
           </EText>
@@ -175,8 +175,8 @@
                   style="
                     font-size: 10px;
                     font-weight: 900;
-                    color: #00dc82;
-                    background-color: rgba(0, 220, 130, 0.1);
+                    color: #fb923c;
+                    background-color: rgba(249, 115, 22, 0.1);
                     padding: 2px 8px;
                     border-radius: 99px;
                     margin-bottom: 4px;
@@ -193,7 +193,7 @@
                   style="
                     font-size: 10px;
                     font-weight: 900;
-                    color: #00dc82;
+                    color: #fb923c;
                     text-transform: uppercase;
                     margin-bottom: 4px;
                   "
@@ -237,7 +237,7 @@
                 '&utm_content=cta_update_threshold'
               "
               style="
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -259,10 +259,10 @@
           style="background-color: #fafafa; padding: 32px 40px; border-top: 1px solid #e4e4e7"
         >
           <EText style="font-size: 14px; font-weight: 600; color: #09090b; margin: 0 0 8px">
-            Coach Watts
+            Coach Row
           </EText>
           <EText style="font-size: 12px; color: #71717a; line-height: 1.6; margin: 0 0 16px">
-            AI-powered endurance coaching that adapts to you.
+            AI-powered rowing coaching that adapts to you.
           </EText>
           <EText style="font-size: 12px; color: #a1a1aa; line-height: 1.6; margin: 0">
             You're receiving this because you enabled threshold notifications in your settings.
@@ -270,7 +270,7 @@
             You can
             <ELink
               :href="unsubscribeUrl || siteUrl + '/profile/settings?tab=communication'"
-              style="color: #00c16a; text-decoration: underline"
+              style="color: #f97316; text-decoration: underline"
             >
               manage your email preferences
             </ELink>

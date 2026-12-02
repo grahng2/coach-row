@@ -467,7 +467,7 @@
   <!-- Daily Check-in Modal -->
   <DashboardDailyCheckinModal v-model:open="showCheckinModal" />
 
-  <!-- Share Coach Watts Modal -->
+  <!-- Share Coach Row Modal -->
   <DashboardShareCoachWattsModal v-model:open="showShareCoachWattsModal" />
 
   <DashboardTrialEndedModal />
@@ -867,7 +867,7 @@
     { immediate: true }
   )
 
-  // Share Coach Watts modal
+  // Share Coach Row modal
   const showShareCoachWattsModal = ref(false)
   const { openReleaseModal } = useReleaseNotes()
   const { toggle: toggleTriggerMonitor } = useTriggerMonitor()
@@ -923,7 +923,7 @@
         content:
           'Your training overview, recovery status, and personalized AI coaching recommendations.'
       },
-      { property: 'og:title', content: 'Dashboard | Coach Watts' },
+      { property: 'og:title', content: 'Dashboard | Coach Row' },
       {
         property: 'og:description',
         content:

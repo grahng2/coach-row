@@ -561,7 +561,7 @@ emailCommand
       templateKey: 'Welcome',
       eventKey: 'CLI_TEST',
       audience: 'TRANSACTIONAL',
-      subject: 'Welcome to Coach Watts!',
+      subject: 'Welcome to Coach Row!',
       props: {
         name: user.name || 'Athlete',
         unsubscribeUrl: 'https://app.coachwatts.com/settings/profile'
@@ -621,7 +621,7 @@ emailCommand
       templateKey: 'SubscriptionStarted',
       eventKey: 'CLI_TEST_SUBSCRIPTION',
       audience: 'TRANSACTIONAL',
-      subject: 'Welcome to Coach Watts Pro!',
+      subject: 'Welcome to Coach Row Pro!',
       props: {
         name: user.name || 'Athlete',
         tier: 'PRO',

@@ -71,7 +71,7 @@ describe('public contact endpoint', () => {
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'coach@example.com',
-        subject: '[Coach Wattz] Coaching inquiry'
+        subject: '[Coach Row] Coaching inquiry'
       })
     )
     expect(result).toEqual({ success: true })

@@ -79,7 +79,7 @@
       >
         <ESection
           style="
-            background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+            background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
             height: 4px;
             width: 100%;
           "
@@ -91,7 +91,7 @@
               :src="logoUrl"
               width="64"
               height="64"
-              alt="Coach Watts"
+              alt="Coach Row"
               style="margin: 0 auto; border-radius: 12px; display: block"
             />
           </ELink>
@@ -198,8 +198,8 @@
             <EButton
               :href="(pricingUrl || siteUrl + '/settings/billing') + (utmQuery || '')"
               style="
-                background-color: #00c16a;
-                background: linear-gradient(135deg, #00dc82 0%, #00c16a 100%);
+                background-color: #f97316;
+                background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
                 color: #ffffff;
                 padding: 14px 28px;
                 border-radius: 12px;
@@ -222,7 +222,7 @@
             <br />
             <ELink
               :href="unsubscribeUrl || siteUrl + '/profile/settings?tab=communication'"
-              style="color: #00c16a; text-decoration: underline"
+              style="color: #f97316; text-decoration: underline"
             >
               Manage email preferences
             </ELink>

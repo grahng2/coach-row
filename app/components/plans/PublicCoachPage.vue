@@ -186,10 +186,9 @@
   )
 
   useSeoMeta({
-    title: () =>
-      author.value ? `${author.value.displayName} | Coach Wattz` : 'Coach | Coach Wattz',
+    title: () => (author.value ? `${author.value.displayName} | Coach Row` : 'Coach | Coach Row'),
     description: () =>
-      author.value?.bio || 'Browse published training plans from this Coach Wattz coach.'
+      author.value?.bio || 'Browse published training plans from this Coach Row coach.'
   })
 
   useHead({
