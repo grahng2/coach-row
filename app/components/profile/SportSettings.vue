@@ -514,6 +514,41 @@
                   {{ t('sports_section_power') }}
                 </h4>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <!-- Rowing 2k test (rowing profiles): drives UT2/UT1/AT/TR/AN power zones -->
+                  <div
+                    v-if="
+                      isRowingSportProfile(
+                        editingIndex === index ? editForm.types : item.content.types
+                      )
+                    "
+                    class="p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg"
+                  >
+                    <template v-if="editingIndex === index">
+                      <UFormField label="2k test time" help="e.g. 7:00.0 — sets rowing zones">
+                        <UInput
+                          :model-value="formatRowing2k(editForm)"
+                          placeholder="7:00.0"
+                          size="xs"
+                          class="w-full"
+                          @blur="
+                            (e: FocusEvent) =>
+                              setRowing2k(editForm, (e.target as HTMLInputElement).value)
+                          "
+                        />
+                      </UFormField>
+                    </template>
+                    <template v-else>
+                      <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">2k test</div>
+                      <div class="text-xl font-semibold h-7">
+                        {{ formatRowing2k(item.content) || '-' }}
+                      </div>
+                      <div v-if="rowing2kSec(item.content)" class="text-[10px] text-gray-400 mt-1">
+                        {{ formatSplit(rowing2kSec(item.content)! / 4) }} ·
+                        {{ Math.round(splitToWatts(rowing2kSec(item.content)! / 4) || 0) }} W
+                      </div>
+                    </template>
+                  </div>
+
                   <!-- FTP -->
                   <div class="p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
                     <template v-if="editingIndex === index">
@@ -818,6 +853,12 @@
                           type="number"
                           size="xs"
                           class="w-full"
+                          @update:model-value="
+                            () => {
+                              if (isRowingSportProfile(editForm.types))
+                                handleThresholdChange('hr', 'edit')
+                            }
+                          "
                         />
                       </UFormField>
                     </template>
@@ -1675,6 +1716,13 @@
   import { useTranslate } from '@tolgee/vue'
   import { profileSettingsCardUi } from '~/utils/mobile-surface-ui'
   import { WORKOUT_ICONS } from '~/utils/activity-types'
+  import {
+    formatSplit,
+    isRowingSportProfile,
+    rowingHrZones,
+    rowingPowerZones,
+    splitToWatts
+  } from '#shared/rowing'
 
   const { t } = useTranslate('profile')
 
@@ -2274,8 +2322,42 @@
     })
   }
 
+  // Rowing: 2k test time (seconds) lives in zoneConfiguration.rowing2kSec.
+  function rowing2kSec(form: any): number | null {
+    const v = Number(form?.zoneConfiguration?.rowing2kSec)
+    return Number.isFinite(v) && v > 0 ? v : null
+  }
+
+  function formatRowing2k(form: any): string {
+    const sec = rowing2kSec(form)
+    return sec ? formatSplit(sec, false) : ''
+  }
+
+  /** Accepts "7:00.0", "6:58" or plain seconds ("420"). */
+  function setRowing2k(form: any, text: string) {
+    const parts = text.trim().split(':').map(Number)
+    const sec = parts.length === 2 ? parts[0]! * 60 + parts[1]! : parts[0]!
+    if (!Number.isFinite(sec) || sec < 300 || sec > 900) return // 5:00–15:00 sanity range
+    if (!form.zoneConfiguration || typeof form.zoneConfiguration !== 'object')
+      form.zoneConfiguration = {}
+    form.zoneConfiguration.rowing2kSec = Math.round(sec * 10) / 10
+    recalculateZones('power', form === addForm.value ? 'add' : 'edit')
+  }
+
   function recalculateZones(type: 'power' | 'hr' | 'pace', mode: 'add' | 'edit') {
     const form = mode === 'add' ? addForm.value : editForm.value
+
+    if (isRowingSportProfile(form.types)) {
+      const twoK = rowing2kSec(form)
+      if (type === 'power' && twoK) {
+        form.powerZones = rowingPowerZones(Math.round(splitToWatts(twoK / 4) || 0))
+        return
+      }
+      if (type === 'hr' && form.maxHr && form.restingHr) {
+        form.hrZones = rowingHrZones(form.maxHr, form.restingHr)
+        return
+      }
+    }
 
     if (type === 'power' && form.ftp) {
       form.powerZones = buildPowerZonesFromFtp(form.ftp)

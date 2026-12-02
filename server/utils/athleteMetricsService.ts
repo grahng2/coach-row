@@ -2,10 +2,22 @@ import { prisma } from './db'
 import { userRepository } from './repositories/userRepository'
 import { sportSettingsRepository } from './repositories/sportSettingsRepository'
 import { calculatePowerZones, calculateHrZones, calculatePaceZones } from './zones'
+import { isRowingSportProfile, rowingHrZones } from '../../shared/rowing'
 import { roundToTwoDecimals } from './number'
 import { metabolicService } from './services/metabolicService'
 import { getUserLocalDate, getUserTimezone } from './date'
 import { isNutritionTrackingEnabled } from './nutrition/feature'
+
+/**
+ * Rowing profiles keep rowing bands: power zones come from the 2k test (not FTP), and HR zones
+ * use heart-rate reserve, so cycling zones from a threshold update must not overwrite them.
+ */
+function withRowingZones(profile: { maxHr?: number | null; restingHr?: number | null }, data: any) {
+  const { powerZones: _power, hrZones: _hr, ...rest } = data
+  const maxHr = data.maxHr ?? profile.maxHr
+  if (maxHr && profile.restingHr) rest.hrZones = rowingHrZones(maxHr, profile.restingHr)
+  return rest
+}
 
 export const athleteMetricsService = {
   /**
@@ -307,7 +319,9 @@ export const athleteMetricsService = {
     for (const profile of profilesToUpdate.values()) {
       await prisma.sportSettings.update({
         where: { id: profile.id },
-        data: sportUpdateData
+        data: isRowingSportProfile(profile.types)
+          ? withRowingZones(profile, sportUpdateData)
+          : sportUpdateData
       })
     }
 

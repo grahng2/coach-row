@@ -8,6 +8,8 @@
  * drifted apart (CW-392).
  */
 import { formatUserDate } from '../date'
+import { isRowingWorkoutType } from '../../../shared/rowing'
+import { ROWING_COACH_GUIDANCE, buildRowingMetricsSection } from '../rowing-coach-context'
 import {
   formatPromptWeight,
   formatPromptHeight,
@@ -646,6 +648,7 @@ Instead, analyze heart rate in the context of training intensity zones for resis
   }
 
   if (isCardio) {
+    if (isRowingWorkoutType(workoutType)) return ROWING_COACH_GUIDANCE
     if (workoutType.toLowerCase().includes('run')) {
       return `This is a running workout. Focus on running-specific metrics like pace, cadence (steps per minute), and heart rate zones.
 Power metrics may not be available and that's normal for running workouts.`
@@ -1203,9 +1206,9 @@ export function buildWorkoutAnalysisPrompt(
   const isStrength = ['Gym', 'WeightTraining', 'Strength', 'CrossFit'].some((t) =>
     workoutType.toLowerCase().includes(t.toLowerCase())
   )
-  const isCadenceRelevant = ['run', 'ride', 'bike', 'cycle'].some((t) =>
-    workoutType.toLowerCase().includes(t)
-  )
+  const isCadenceRelevant =
+    isRowingWorkoutType(workoutType) ||
+    ['run', 'ride', 'bike', 'cycle'].some((t) => workoutType.toLowerCase().includes(t))
   // The V2 facts get a vote here so the "## Metric Priority Rules" block cannot
   // name a primary metric the facts block in this same prompt reports as unusable
   // or absent (CW-397).
@@ -1222,7 +1225,9 @@ export function buildWorkoutAnalysisPrompt(
 
   let coachType = 'fitness coach'
 
-  if (isCardio && workoutType.toLowerCase().includes('ride')) {
+  if (isCardio && isRowingWorkoutType(workoutType)) {
+    coachType = 'rowing coach'
+  } else if (isCardio && workoutType.toLowerCase().includes('ride')) {
     coachType = 'cycling coach'
   } else if (isCardio && workoutType.toLowerCase().includes('run')) {
     coachType = 'running coach'
@@ -1398,6 +1403,16 @@ When analyzing "Execution" and "Effort", specifically reference how well the ath
       prompt += `- Lap Splits Available: ${workoutData.lap_splits.length}\n`
     }
   }
+
+  prompt += buildRowingMetricsSection({
+    workoutType,
+    durationSec: workoutData.duration_s,
+    distanceM: workoutData.distance_m,
+    avgWatts: workoutData.avg_power,
+    avgStrokeRate: workoutData.avg_cadence,
+    trainer: workoutData.trainer,
+    twoKSec: sportSettings?.zoneConfiguration?.rowing2kSec
+  })
 
   // Only include power metrics for cardio workouts where they're relevant
   if (isCardio) {

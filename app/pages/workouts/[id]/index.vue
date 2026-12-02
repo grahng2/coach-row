@@ -716,7 +716,7 @@
               <div class="grid grid-cols-2 gap-4 flex-1">
                 <!-- CTL -->
                 <div
-                  class="p-4 rounded-xl border border-[#00DC82]/10 bg-[#00DC82]/[0.02] flex flex-col justify-between cursor-pointer hover:bg-[#00DC82]/[0.05] transition-all group"
+                  class="p-4 rounded-xl border border-[#fb923c]/10 bg-[#fb923c]/[0.02] flex flex-col justify-between cursor-pointer hover:bg-[#fb923c]/[0.05] transition-all group"
                   @click="
                     () => {
                       handleOpenMetric({
@@ -727,7 +727,7 @@
                   "
                 >
                   <div class="flex items-center gap-2 opacity-60">
-                    <UIcon name="i-heroicons-heart" class="w-3 h-3 text-[#00DC82]" />
+                    <UIcon name="i-heroicons-heart" class="w-3 h-3 text-[#fb923c]" />
                     <UTooltip
                       :popper="{ placement: 'top' }"
                       :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
@@ -780,7 +780,7 @@
                 </div>
                 <!-- TSS -->
                 <div
-                  class="p-4 rounded-xl border border-[#00DC82]/10 bg-[#00DC82]/[0.02] flex flex-col justify-between cursor-pointer hover:bg-[#00DC82]/[0.05] transition-all group"
+                  class="p-4 rounded-xl border border-[#fb923c]/10 bg-[#fb923c]/[0.02] flex flex-col justify-between cursor-pointer hover:bg-[#fb923c]/[0.05] transition-all group"
                   @click="
                     () => {
                       handleOpenMetric({
@@ -791,7 +791,7 @@
                   "
                 >
                   <div class="flex items-center gap-2 opacity-60">
-                    <UIcon name="i-heroicons-bolt" class="w-3 h-3 text-[#00DC82]" />
+                    <UIcon name="i-heroicons-bolt" class="w-3 h-3 text-[#fb923c]" />
                     <UTooltip
                       :popper="{ placement: 'top' }"
                       :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
@@ -1018,6 +1018,22 @@
                 </span>
               </div>
 
+              <template v-if="rowingSplit">
+                <div class="w-px h-10 bg-white/5" />
+                <div class="flex-1 flex flex-col items-center gap-1">
+                  <span
+                    class="font-mono text-[8px] font-black text-zinc-500 uppercase tracking-[0.2em]"
+                    >Split</span
+                  >
+                  <div class="flex items-baseline gap-1">
+                    <span class="text-3xl font-black text-black dark:text-white tracking-tighter">
+                      {{ formatSplit(rowingSplit, false) }}
+                    </span>
+                    <span class="text-[9px] font-bold text-zinc-600 uppercase">/500m</span>
+                  </div>
+                </div>
+              </template>
+
               <div class="w-px h-10 bg-white/5" />
 
               <div
@@ -1091,7 +1107,7 @@
                 <div v-if="workout.averageCadence" class="flex flex-col items-center">
                   <span
                     class="font-mono text-[8px] font-black text-zinc-500 uppercase tracking-[0.2em] mb-1"
-                    >RPM</span
+                    >{{ isRowing ? 'SPM' : 'RPM' }}</span
                   >
                   <span class="text-base font-black text-black dark:text-white">{{
                     workout.averageCadence
@@ -1227,7 +1243,7 @@
               <div class="grid grid-cols-2 gap-3">
                 <!-- CTL -->
                 <div
-                  class="p-4 rounded-xl border border-[#00DC82]/10 bg-white dark:bg-[#00DC82]/[0.02] flex flex-col justify-between cursor-pointer active:bg-zinc-100 dark:active:bg-[#00DC82]/[0.05] transition-all shadow-sm dark:shadow-none"
+                  class="p-4 rounded-xl border border-[#fb923c]/10 bg-white dark:bg-[#fb923c]/[0.02] flex flex-col justify-between cursor-pointer active:bg-zinc-100 dark:active:bg-[#fb923c]/[0.05] transition-all shadow-sm dark:shadow-none"
                   @click="
                     () => {
                       handleOpenMetric({
@@ -1238,7 +1254,7 @@
                   "
                 >
                   <div class="flex items-center gap-2 opacity-60 mb-2">
-                    <UIcon name="i-heroicons-heart" class="w-3 h-3 text-[#00DC82]" />
+                    <UIcon name="i-heroicons-heart" class="w-3 h-3 text-[#fb923c]" />
                     <span
                       class="font-mono text-[8px] font-black uppercase tracking-widest text-zinc-600 dark:text-zinc-400"
                       >Fitness</span
@@ -1273,7 +1289,7 @@
                 </div>
                 <!-- TSS -->
                 <div
-                  class="p-4 rounded-xl border border-[#00DC82]/10 bg-white dark:bg-[#00DC82]/[0.02] flex flex-col justify-between cursor-pointer active:bg-zinc-100 dark:active:bg-[#00DC82]/[0.05] transition-all shadow-sm dark:shadow-none"
+                  class="p-4 rounded-xl border border-[#fb923c]/10 bg-white dark:bg-[#fb923c]/[0.02] flex flex-col justify-between cursor-pointer active:bg-zinc-100 dark:active:bg-[#fb923c]/[0.05] transition-all shadow-sm dark:shadow-none"
                   @click="
                     () => {
                       handleOpenMetric({
@@ -1284,7 +1300,7 @@
                   "
                 >
                   <div class="flex items-center gap-2 opacity-60 mb-2">
-                    <UIcon name="i-heroicons-bolt" class="w-3 h-3 text-[#00DC82]" />
+                    <UIcon name="i-heroicons-bolt" class="w-3 h-3 text-[#fb923c]" />
                     <span
                       class="font-mono text-[8px] font-black uppercase tracking-widest text-zinc-600 dark:text-zinc-400"
                       >Load</span
@@ -2088,7 +2104,7 @@
                 >
                 <div
                   class="text-xl font-black tabular-nums tracking-tighter"
-                  :class="kJDelta >= 10 ? 'text-red-500' : 'text-[#00DC82]'"
+                  :class="kJDelta >= 10 ? 'text-red-500' : 'text-[#fb923c]'"
                 >
                   {{ t('nutrition_vs_plan', { delta: (kJDelta > 0 ? '+' : '') + kJDelta }) }}
                 </div>
@@ -2192,7 +2208,7 @@
                       class="w-10 h-10 rounded-xl flex items-center justify-center font-black text-lg transition-all duration-300 relative group/pill shadow-sm"
                       :class="[
                         stomachFeel === i
-                          ? 'bg-[#00DC82] text-black scale-110 shadow-[0_0_20px_rgba(0,220,130,0.4)] z-20'
+                          ? 'bg-[#fb923c] text-black scale-110 shadow-[0_0_20px_rgba(249, 115, 22,0.4)] z-20'
                           : 'bg-zinc-100 dark:bg-white/5 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-200 dark:hover:bg-white/10'
                       ]"
                       @click="
@@ -2383,7 +2399,7 @@
                   class="bg-white dark:bg-white/[0.03] backdrop-blur-md rounded-2xl p-8 border border-zinc-200 dark:border-white/10 relative overflow-hidden group/briefing shadow-sm dark:shadow-none"
                 >
                   <div
-                    class="absolute top-0 left-0 w-1.5 h-full bg-primary-500 shadow-[0_0_15px_#00DC82]"
+                    class="absolute top-0 left-0 w-1.5 h-full bg-primary-500 shadow-[0_0_15px_#fb923c]"
                   />
                   <h3
                     class="font-mono text-[9px] font-black uppercase tracking-[0.3em] text-zinc-600 dark:text-zinc-500 mb-5 flex items-center gap-2"
@@ -2502,15 +2518,15 @@
                 >
                   <div
                     v-if="workout.aiAnalysisJson.strengths?.length"
-                    class="rounded-2xl p-8 border border-[#00DC82]/10 bg-white dark:bg-[#00DC82]/[0.02] relative overflow-hidden group/str shadow-sm dark:shadow-none"
+                    class="rounded-2xl p-8 border border-[#fb923c]/10 bg-white dark:bg-[#fb923c]/[0.02] relative overflow-hidden group/str shadow-sm dark:shadow-none"
                   >
                     <div
                       class="absolute top-0 right-0 p-4 opacity-5 group-hover/str:opacity-10 transition-opacity"
                     >
-                      <UIcon name="i-heroicons-bolt" class="w-20 h-20 text-[#00DC82]" />
+                      <UIcon name="i-heroicons-bolt" class="w-20 h-20 text-[#fb923c]" />
                     </div>
                     <h3
-                      class="font-mono text-[9px] font-black uppercase tracking-[0.3em] text-[#00DC82] mb-6 flex items-center gap-2"
+                      class="font-mono text-[9px] font-black uppercase tracking-[0.3em] text-[#fb923c] mb-6 flex items-center gap-2"
                     >
                       Performance Strengths
                     </h3>
@@ -2522,7 +2538,7 @@
                       >
                         <UIcon
                           name="i-heroicons-check-circle"
-                          class="w-4 h-4 text-[#00DC82] shrink-0"
+                          class="w-4 h-4 text-[#fb923c] shrink-0"
                         />
                         <span>{{ strength }}</span>
                       </li>
@@ -2615,7 +2631,7 @@
                   size="lg"
                   color="primary"
                   variant="solid"
-                  class="mt-10 font-black uppercase tracking-[0.2em] text-[11px] px-10 py-4 shadow-[0_0_30px_rgba(0,220,130,0.2)] rounded-xl"
+                  class="mt-10 font-black uppercase tracking-[0.2em] text-[11px] px-10 py-4 shadow-[0_0_30px_rgba(249, 115, 22,0.2)] rounded-xl"
                   @click="
                     () => {
                       void analyzeWorkout()
@@ -3529,7 +3545,7 @@
         :expiry-value="shareExpiryValue"
         resource-label="workout"
         :share-title="
-          workout?.title ? `Workout: ${workout.title}` : 'Workout shared from Coach Watts'
+          workout?.title ? `Workout: ${workout.title}` : 'Workout shared from Coach Row'
         "
         @update:expiry-value="shareExpiryValue = $event"
         @generate="generateShareLink"
@@ -3742,6 +3758,7 @@
     getVelocityUnitLabel,
     isRideWorkoutType
   } from '~/utils/metrics'
+  import { averageSplit, formatSplit, isRowingWorkoutType } from '#shared/rowing'
 
   const { t } = useTranslate('workout')
   const { t: tt } = useTranslate('workout-tooltips')
@@ -5148,15 +5165,22 @@
     return metrics
   })
 
+  const isRowing = computed(() => isRowingWorkoutType(workout.value?.type))
+  const rowingSplit = computed(() =>
+    isRowing.value ? averageSplit(workout.value?.durationSec, workout.value?.distanceMeters) : null
+  )
+
   // Available streams computed property
   const availableStreams = computed(() => {
     if (!workout.value || !workout.value.streams) return []
     const streams = []
     const isRideWorkout = isRideWorkoutType(workout.value.type)
-    const velocityLabel = isRideWorkout ? 'Speed' : 'Velocity'
-    const velocityUnit = isRideWorkout
-      ? getVelocityUnitLabel(userStore.profile?.distanceUnits || 'Kilometers')
-      : 'm/s'
+    const velocityLabel = isRowing.value ? 'Split' : isRideWorkout ? 'Speed' : 'Velocity'
+    const velocityUnit = isRowing.value
+      ? '/500m'
+      : isRideWorkout
+        ? getVelocityUnitLabel(userStore.profile?.distanceUnits || 'Kilometers')
+        : 'm/s'
 
     // Define stream metadata
     const streamMetadata: Record<string, { label: string; color: string; unit: string }> = {
@@ -5168,7 +5192,7 @@
       },
       velocity: { label: velocityLabel, color: '#3b82f6', unit: velocityUnit },
       heartrate: { label: 'Heart Rate', color: '#ef4444', unit: 'bpm' },
-      cadence: { label: 'Cadence', color: '#f59e0b', unit: 'rpm' },
+      cadence: { label: 'Cadence', color: '#f59e0b', unit: isRowing.value ? 'spm' : 'rpm' },
       watts: { label: t.value('metrics_avg_power'), color: '#8b5cf6', unit: 'W' },
       altitude: {
         label: 'Altitude',
@@ -5781,7 +5805,7 @@
 
   function getIntensityColorClass(intensity: number | null, type: 'text' | 'bg' = 'text') {
     const val = intensity || 0
-    if (val < 0.75) return type === 'text' ? 'text-[#00DC82]' : 'bg-[#00DC82]'
+    if (val < 0.75) return type === 'text' ? 'text-[#fb923c]' : 'bg-[#fb923c]'
     if (val < 0.85) return type === 'text' ? 'text-yellow-500' : 'bg-yellow-500'
     if (val < 0.95) return type === 'text' ? 'text-orange-500' : 'bg-orange-500'
     return type === 'text' ? 'text-red-500' : 'bg-red-500'
@@ -5825,11 +5849,11 @@
    */
   function getStatusPillClass(status?: string | null) {
     // Each branch carries an explicit light value: the pill text is 8px, and the
-    // bright HUD tones these dark-mode values use (the brand `#00DC82` in
+    // bright HUD tones these dark-mode values use (the brand `#fb923c` in
     // particular) drop under 2:1 against the light card background.
     switch (getAnalysisStatusColor(status)) {
       case 'success':
-        return 'border-emerald-600/30 dark:border-[#00DC82]/30 text-emerald-700 dark:text-[#00DC82] bg-emerald-500/10 dark:bg-[#00DC82]/5'
+        return 'border-emerald-600/30 dark:border-[#fb923c]/30 text-emerald-700 dark:text-[#fb923c] bg-emerald-500/10 dark:bg-[#fb923c]/5'
       case 'warning':
         return 'border-amber-600/30 dark:border-amber-500/30 text-amber-700 dark:text-amber-400 bg-amber-500/10 dark:bg-amber-500/5'
       case 'error':
@@ -5970,7 +5994,7 @@
       /(\b-?\d+(?:\.\d+)?\s*(?:VI|EF|IF|rpm|min|sec|W|bpm|km|m|kJ|kg|%|TSS|CTL|ATL|TSB)\b)/gi
     return text.replace(
       technicalRegex,
-      '<span class="text-[#00DC82] font-black tabular-nums">$1</span>'
+      '<span class="text-[#fb923c] font-black tabular-nums">$1</span>'
     )
   }
 

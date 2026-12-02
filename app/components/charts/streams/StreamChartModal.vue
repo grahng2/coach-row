@@ -73,11 +73,11 @@
             <div class="font-bold">{{ average }}</div>
           </div>
           <div class="bg-gray-50 dark:bg-gray-800 p-2 rounded">
-            <div class="text-gray-500">Max</div>
+            <div class="text-gray-500">{{ showVelocityAsSplit ? 'Slowest' : 'Max' }}</div>
             <div class="font-bold">{{ max }}</div>
           </div>
           <div class="bg-gray-50 dark:bg-gray-800 p-2 rounded">
-            <div class="text-gray-500">Min</div>
+            <div class="text-gray-500">{{ showVelocityAsSplit ? 'Best' : 'Min' }}</div>
             <div class="font-bold">{{ min }}</div>
           </div>
         </div>
@@ -106,6 +106,7 @@
 
 <script setup lang="ts">
   import { convertVelocity, isRideWorkoutType, usesImperialDistance } from '~/utils/metrics'
+  import { formatSplit, isRowingWorkoutType, speedToSplit } from '#shared/rowing'
   import BaseStreamChart from './BaseStreamChart.vue'
   import UiWorkoutMap from '~/components/ui/WorkoutMap.vue'
 
@@ -142,6 +143,11 @@
   const showVelocityAsSpeed = computed(
     () => props.streamKey === 'velocity' && isRideWorkoutType(props.activityType)
   )
+  const showVelocityAsSplit = computed(
+    () => props.streamKey === 'velocity' && isRowingWorkoutType(props.activityType)
+  )
+  // ponytail: splits slower than 5:00/500m (paddling, stops) are clamped so the chart scale stays readable.
+  const SLOWEST_PLOTTED_SPLIT = 300
   const isDistanceStream = computed(() => props.streamKey === 'distance')
   const numericStreamData = computed(() =>
     streamData.value.filter(
@@ -153,11 +159,15 @@
   }
 
   const displayStreamData = computed(() =>
-    showVelocityAsSpeed.value
-      ? numericStreamData.value.map((value) => convertVelocity(value, distanceUnits.value))
-      : isDistanceStream.value
-        ? numericStreamData.value.map((value) => convertDistance(value))
-        : numericStreamData.value
+    showVelocityAsSplit.value
+      ? numericStreamData.value.map((v) =>
+          Math.min(speedToSplit(v) ?? SLOWEST_PLOTTED_SPLIT, SLOWEST_PLOTTED_SPLIT)
+        )
+      : showVelocityAsSpeed.value
+        ? numericStreamData.value.map((value) => convertVelocity(value, distanceUnits.value))
+        : isDistanceStream.value
+          ? numericStreamData.value.map((value) => convertDistance(value))
+          : numericStreamData.value
   )
   const gpsCoordinates = computed<[number, number][]>(() =>
     streamData.value.flatMap((point) => {
@@ -200,6 +210,7 @@
   )
 
   function formatStat(value: number) {
+    if (showVelocityAsSplit.value) return formatSplit(value, false)
     if (isDistanceStream.value) return value.toFixed(2)
     if (showVelocityAsSpeed.value) return value.toFixed(1)
     return Number.isInteger(value) ? value.toString() : value.toFixed(1)
@@ -207,6 +218,11 @@
 
   const average = computed(() => {
     if (!displayStreamData.value.length) return '-'
+    if (showVelocityAsSplit.value) {
+      // Average split = split of the average speed, not the mean of splits.
+      const speeds = numericStreamData.value
+      return formatStat(speedToSplit(speeds.reduce((a, b) => a + b, 0) / speeds.length) ?? 0)
+    }
     const sum = displayStreamData.value.reduce((a, b) => a + b, 0)
     return formatStat(sum / displayStreamData.value.length)
   })

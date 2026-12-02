@@ -1,4 +1,5 @@
 import { calculateFatigueSensitivity, calculateStabilityMetrics } from './performance-metrics'
+import { isRowingWorkoutType } from '../../shared/rowing'
 import { calculateRollingNormalizedPower } from './power-metrics'
 import { toIntensityFactorFromTarget } from './structured-workout-persistence'
 import {
@@ -361,7 +362,8 @@ const CANONICAL_RUN_CADENCE_THRESHOLD = 120
 
 /** `spm` for running-family workouts, `rpm` for everything else. */
 export function resolveCadenceUnit(workoutType: string | null | undefined): 'spm' | 'rpm' {
-  return isRunningCadenceFamily(workoutType) ? 'spm' : 'rpm'
+  // Running: steps/min; rowing: strokes/min; everything else: rpm.
+  return isRunningCadenceFamily(workoutType) || isRowingWorkoutType(workoutType) ? 'spm' : 'rpm'
 }
 
 /**
