@@ -11,6 +11,15 @@
               <DashboardTriggerMonitorButton />
             </ClientOnly>
             <UButton
+              icon="i-lucide-timer"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              to="/performance/tests"
+            >
+              Tests
+            </UButton>
+            <UButton
               icon="i-heroicons-adjustments-horizontal"
               color="neutral"
               variant="outline"
@@ -816,7 +825,7 @@
         content:
           'Detailed analysis of your athletic performance, including FTP evolution, training load, nutrition quality, and workout execution.'
       },
-      { property: 'og:title', content: 'Performance Scores | Coach Watts' },
+      { property: 'og:title', content: 'Performance Scores | Coach Row' },
       {
         property: 'og:description',
         content:
