@@ -139,6 +139,7 @@ async function loadTriggerModules() {
     import('../../trigger/ingest-fit-file'),
     import('../../trigger/ingest-fitbit'),
     import('../../trigger/ingest-garmin'),
+    import('../../trigger/ingest-garmin-personal'),
     import('../../trigger/ingest-hevy'),
     import('../../trigger/ingest-intervals-streams'),
     import('../../trigger/ingest-intervals'),

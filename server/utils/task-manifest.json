@@ -32,6 +32,14 @@
     }
   },
   {
+    "id": "ingest-garmin-personal",
+    "maxDuration": 900,
+    "queue": {
+      "name": "user-ingestion",
+      "concurrencyLimit": 5
+    }
+  },
+  {
     "id": "nutrition-last-call"
   },
   {

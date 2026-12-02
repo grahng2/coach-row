@@ -20,6 +20,7 @@ const DATA_PROVIDERS = new Set([
   'strava',
   'whoop',
   'garmin',
+  'garmin_personal',
   'wahoo',
   'polar',
   'fitbit',

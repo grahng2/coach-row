@@ -516,6 +516,59 @@
       </div>
     </UCard>
 
+    <!-- Garmin (Personal API key) -->
+    <UCard :ui="{ body: 'flex flex-col h-full justify-between gap-4' }">
+      <div class="flex items-start gap-4">
+        <div class="w-12 h-12 flex items-center justify-center shrink-0 overflow-hidden">
+          <img
+            src="/images/logos/Garmin_Connect_app_1024x1024.png"
+            alt="Garmin Logo"
+            class="w-full h-full object-cover"
+          />
+        </div>
+        <div>
+          <h3 class="font-semibold">Garmin (Personal API key)</h3>
+          <p class="text-sm text-muted">
+            Import your own activities with a Garmin personal API key
+          </p>
+        </div>
+      </div>
+
+      <div
+        class="flex items-center justify-end gap-2 pt-4 border-t border-gray-100 dark:border-gray-800 mt-auto"
+      >
+        <UButton
+          v-if="!garminPersonalConnected"
+          color="neutral"
+          variant="outline"
+          @click="() => void navigateTo('/connect-garmin-personal')"
+        >
+          Connect
+        </UButton>
+        <div v-else class="flex items-center gap-2">
+          <UButton
+            color="success"
+            variant="solid"
+            size="sm"
+            class="font-bold"
+            icon="i-heroicons-arrow-path"
+            :loading="syncingProviders.has('garmin_personal')"
+            @click="() => void $emit('sync', 'garmin_personal')"
+          >
+            Sync Now
+          </UButton>
+          <UButton
+            color="error"
+            variant="outline"
+            size="sm"
+            icon="i-heroicons-trash"
+            aria-label="Disconnect Garmin personal API key"
+            @click="$emit('disconnect', 'garmin_personal')"
+          />
+        </div>
+      </div>
+    </UCard>
+
     <!-- Garmin -->
     <UCard :ui="{ body: 'flex flex-col h-full justify-between gap-4' }">
       <div class="flex items-start gap-4">
@@ -1318,6 +1371,7 @@
     polarIngestWorkouts: boolean
     garminConnected: boolean
     garminIngestWorkouts: boolean
+    garminPersonalConnected?: boolean
     ultrahumanConnected: boolean
     ultrahumanIngestWorkouts: boolean
     telegramConnected: boolean
@@ -1351,7 +1405,7 @@
     whoop: {
       provider: 'whoop',
       title: 'WHOOP Settings',
-      description: 'Choose which WHOOP data Coach Watts should import.',
+      description: 'Choose which WHOOP data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1372,7 +1426,7 @@
     oura: {
       provider: 'oura',
       title: 'Oura Settings',
-      description: 'Choose which Oura data Coach Watts should import.',
+      description: 'Choose which Oura data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1393,7 +1447,7 @@
     withings: {
       provider: 'withings',
       title: 'Withings Settings',
-      description: 'Choose which Withings data Coach Watts should import.',
+      description: 'Choose which Withings data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1414,7 +1468,7 @@
     yazio: {
       provider: 'yazio',
       title: 'YAZIO Settings',
-      description: 'Choose which YAZIO data Coach Watts should import.',
+      description: 'Choose which YAZIO data Coach Row should import.',
       options: [
         {
           key: 'ingestNutrition',
@@ -1428,7 +1482,7 @@
     fitbit: {
       provider: 'fitbit',
       title: 'Fitbit Settings',
-      description: 'Choose which Fitbit data Coach Watts should import.',
+      description: 'Choose which Fitbit data Coach Row should import.',
       options: [
         {
           key: 'ingestNutrition',
@@ -1442,7 +1496,7 @@
     strava: {
       provider: 'strava',
       title: 'Strava Settings',
-      description: 'Choose which Strava data Coach Watts should import.',
+      description: 'Choose which Strava data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1456,7 +1510,7 @@
     hevy: {
       provider: 'hevy',
       title: 'Hevy Settings',
-      description: 'Choose which Hevy data Coach Watts should import.',
+      description: 'Choose which Hevy data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1470,7 +1524,7 @@
     liftosaur: {
       provider: 'liftosaur',
       title: 'Liftosaur Settings',
-      description: 'Choose which Liftosaur data Coach Watts should import.',
+      description: 'Choose which Liftosaur data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1491,7 +1545,7 @@
     polar: {
       provider: 'polar',
       title: 'Polar Settings',
-      description: 'Choose which Polar data Coach Watts should import.',
+      description: 'Choose which Polar data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1512,7 +1566,7 @@
     garmin: {
       provider: 'garmin',
       title: 'Garmin Settings',
-      description: 'Choose which Garmin data Coach Watts should import.',
+      description: 'Choose which Garmin data Coach Row should import.',
       options: [
         {
           key: 'ingestWorkouts',
@@ -1533,7 +1587,7 @@
     ultrahuman: {
       provider: 'ultrahuman',
       title: 'Ultrahuman Settings',
-      description: 'Choose which Ultrahuman data Coach Watts should import.',
+      description: 'Choose which Ultrahuman data Coach Row should import.',
       options: [
         {
           key: 'ingestWellness',

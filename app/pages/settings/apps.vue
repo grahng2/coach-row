@@ -64,6 +64,7 @@
       :polar-ingest-workouts="polarIngestWorkouts"
       :garmin-connected="garminConnected"
       :garmin-ingest-workouts="garminIngestWorkouts"
+      :garmin-personal-connected="garminPersonalConnected"
       :wahoo-connected="wahooConnected"
       :wahoo-ingest-workouts="wahooIngestWorkouts"
       :ultrahuman-connected="ultrahumanConnected"
@@ -83,13 +84,13 @@
     <div>
       <div>
         <h2 class="text-2xl font-bold">
-          {{ tr('apps_available_header', 'Applications that can connect to Coach Watts') }}
+          {{ tr('apps_available_header', 'Applications that can connect to Coach Row') }}
         </h2>
         <p class="text-neutral-500">
           {{
             tr(
               'apps_available_description',
-              'Discover third-party applications that can access your Coach Watts account.'
+              'Discover third-party applications that can access your Coach Row account.'
             )
           }}
         </p>
@@ -218,7 +219,7 @@
       :description="
         tr(
           'apps_revoke_description',
-          'Revoke the authorization for this application to access your Coach Watts data.'
+          'Revoke the authorization for this application to access your Coach Row data.'
         )
       "
     >
@@ -422,6 +423,10 @@
   const liftosaurConnected = computed(() => isIntegrationConnected(integrations.value, 'liftosaur'))
 
   const liftosaurIngestWorkouts = computed(() => isActivityIngestionEnabled('liftosaur'))
+
+  const garminPersonalConnected = computed(() =>
+    isIntegrationConnected(integrations.value, 'garmin_personal')
+  )
 
   const polarConnected = computed(() => isIntegrationConnected(integrations.value, 'polar'))
 
@@ -697,6 +702,8 @@
         return 'Hevy'
       case 'liftosaur':
         return 'Liftosaur'
+      case 'garmin_personal':
+        return 'Garmin (Personal API)'
       case 'polar':
         return 'Polar'
       case 'garmin':

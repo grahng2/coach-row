@@ -2,6 +2,7 @@ type IntegrationSettings = Record<string, any> | null | undefined
 
 const ACTIVITY_DEFAULT_ON_PROVIDERS = new Set([
   'garmin',
+  'garmin_personal',
   'whoop',
   'oura',
   'withings',
