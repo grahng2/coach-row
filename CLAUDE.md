@@ -96,7 +96,7 @@ Decisions (2026-12-02): rowing-first (other sports keep working), both erg and o
   - `dropInvalidModelMessages` also removes tool calls whose tool message was dropped (otherwise "Tool result is missing").
   - Empty FAILED/INTERRUPTED replies get the text "This reply couldn't be completed." in `expandStoredChatMessage`. A message with no parts isn't rendered, which hid its Retry row. Failed replies are excluded from model history.
   - Stopped replies end with `_Stopped._` (`stoppedReplyText`, trailing markdown fragments stripped).
-  - Client: delayed `refocusComposer` (200 ms), window type-to-focus for printable keys, queued messages deduped by id, room-title refresh after the first reply, friendly units in the approval card. Titles are generated in the conversation language (`trigger/summarize-chat.ts`).
+  - Client: delayed `refocusComposer` (200 ms), type-to-focus for printable keys (only when the key event target is inside the panel), queued messages deduped by id, room-title refresh after the first reply, friendly units in the approval card. Titles are generated in the conversation language (`trigger/summarize-chat.ts`).
   - **Rebrand regression fixed:** the green→orange hex sweep had also rewritten `--color-green-400/500/600` in `app/assets/css/main.css`, so `text-green-*` and success badges rendered orange everywhere. These are restored to the original greens.
 - **Round-3 fixes:**
   - `ChatInput.focus()` was a no-op (UChatPrompt exposes `textareaRef`, not `textarea`/`focus`), so refocus and type-to-focus never worked. It now uses `resolveTextarea()`.
@@ -115,10 +115,13 @@ Decisions (2026-12-02): rowing-first (other sports keep working), both erg and o
 
 - The AI chat is no longer a page. `app/pages/chat.vue` moved to `app/components/chat/ChatPanel.vue` (root `<div data-chat-panel>`; header with history/Memory/Share/settings/New Chat/close; emits `close`). Mounted in `app/layouts/default.vue` inside `ClientOnly` as a right `USlideover` (`:modal="false" :overlay="false" :dismissible="false"`), so the page beside it stays usable. Content unmounts on close: WebSocket and listeners only live while open; reopening re-runs `loadChat`, which reuses the newest room if < 15 min old.
 - `app/composables/useChatPanel.ts`: `useState` open flag + context `{room, workoutId, isPlanned, recommendationId, initialMessage}`; `open(ctx)`/`close()`. ChatPanel consumes the context (sets it to null) and watches it, so new context applies while open. The old `router.replace({query:{}})` is gone.
-- `app/middleware/chat-panel.global.ts`: any navigation to `/chat` (~15 call sites + emailed `/chat?workoutId=` links) opens the panel with the query as context; client nav is aborted (stays on the current page), a hard load redirects to `/dashboard`. `app/pages/chat.vue` is an empty stub that must stay so the route resolves.
+- `app/middleware/chat-panel.global.ts`: any navigation to `/chat` (~15 call sites + emailed `/chat?workoutId=` links) opens the panel with the query as context; client nav from a page is aborted (`abortNavigation()`, stays on the current page). Hard load of `/chat`: the middleware only opens the panel on the server (a server `navigateTo` is a 302 that drops useState) and does nothing during client hydration (redirecting then caused hydration mismatches); the layout's `onMounted` redirects `/chat` → `/dashboard` (replace). `app/pages/chat.vue` is an empty stub that must stay so the route resolves.
+- `default.vue` imports `ChatPanel` directly (`import ChatPanel from '~/components/chat/ChatPanel.vue'`): components/middleware added while `nuxt dev` runs aren't registered (blank slideover, /chat stub page shown). A new global middleware needs a dev restart.
+- Panel width `sm:max-w-md` (28rem). On xl screens, while open, the page gets `xl:pe-[28rem]` so the panel docks beside it; below xl it overlays.
 - The floating "Ask coach" widget `app/components/AiQuickCapture.vue` and its `quick_capture_*` i18n keys were deleted.
 - Type-to-focus in ChatPanel only acts when the key event target is inside the panel; drag & drop is panel-scoped too (see "Chat drag & drop").
 - Known leftovers: `useAnalytics.ts` detects chat by the `/chat` path (no longer hit); e2e `e2e/pages/ChatPage.ts` and `workout-analysis.spec.ts` still expect a /chat page; the `wellnessId` and `isTemplate` query params (fitness/[id], library/workouts/[id]) were already ignored by chat.
+- Verified in Chrome 2026-12-04: nav/New Chat open the panel without leaving the page, close mid-reply + reopen keeps the reply, "Chat About Workout" prefills (and re-applies while open), history/Memory/Share don't close the panel, page typing isn't hijacked.
 
 ## Branding: Coach Row (red/orange)
 
@@ -127,3 +130,10 @@ Decisions (2026-12-02): rowing-first (other sports keep working), both erg and o
 - Images: logo/icons/favicon recolored by hue shift; wordmark `public/media/coach_watts_text_cropped.webp` (filename kept) and `logo_with_text_cropped.webp` / `images/og-image.png` regenerated with "COACH ROW" (Pillow, Impact font). The shield still shows a **cyclist**; a rowing logo needs a designer.
 - `tests/unit/app/stores/coaching.test.ts` fails (9 tests) on Node 26 because `localStorage` is undefined. This predates these changes.
 - After Nuxt-dev restarts, `pnpm typecheck:app` may report bogus "Cannot find name useToast" errors; run `pnpm typecheck:prepare` first.
+
+## Garmin wellness on /fitness (2026-12-04)
+
+- `/fitness` (`app/pages/fitness/index.vue`) is the wellness dashboard. Added "Daily Steps" (bar) and "Stress" (line, 0–10) charts via a `simpleTrendData` helper; toggles in `FitnessSettingsModal.vue`. Garmin stress 0–100 is stored ÷10 by `normalizeStressScoreForStorage`; the same `Wellness.stress` column also holds manual check-ins, so the scales mix. Sleep stages are not charted.
+- "Analyze patterns" button opens the chat panel via `useChatPanel().open({initialMessage})` for the selected period (capped at 90 days). The message is only pre-filled; the user presses send.
+- Chat tool `get_wellness_metrics` (`server/utils/ai-tools/wellness.ts`) also returns `hrv_sdnn`, `avg_sleeping_hr`, respiration, sleep stage minutes and `activity.steps`; for ranges (`end_date` ≠ `start_date`) it adds a `summary` from the exported `summarizeWellness` (avg/min/max/days_with_data; trend = recent half vs older half, odd middle day excluded). Test: `tests/unit/server/utils/ai-tools/wellness-summary.test.ts`. The wellness skill description in `skills.ts` mentions patterns/trends.
+- No multi-day wellness Report type; per-day analysis is still `analyze-wellness` → `Wellness.aiAnalysisJson`.

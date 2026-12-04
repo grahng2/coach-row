@@ -3,6 +3,9 @@
   import type { NavigationMenuItem } from '@nuxt/ui'
   import { useAppLogout } from '#imports'
   import { useCoachingRole } from '~/components/navigation/useCoachingRole'
+  // Explicit import: a component added while `nuxt dev` runs isn't auto-registered
+  // until restart, and an unresolved <ChatPanel> rendered an empty slideover.
+  import ChatPanel from '~/components/chat/ChatPanel.vue'
 
   const { t } = useTranslate('common')
   const tolgee = useTolgee()
@@ -87,6 +90,9 @@
   })
 
   onMounted(() => {
+    // Hard load of /chat: the middleware opened the panel during SSR; the
+    // client doesn't re-run it on hydration, so leave the empty /chat page here.
+    if (route.path === '/chat') void navigateTo('/dashboard', { replace: true })
     if (!userStore.user) {
       userStore.fetchUser()
     }
@@ -1179,6 +1185,7 @@
   <UDashboardGroup
     unit="rem"
     class="print:static print:inset-auto print:block print:overflow-visible"
+    :class="{ 'xl:pe-[28rem]': chatPanel.isOpen.value }"
   >
     <UDashboardSidebar
       id="default"
@@ -1436,7 +1443,7 @@
         :dismissible="false"
         title="Coach chat"
         description="Chat with your AI coach"
-        :ui="{ content: 'w-full sm:max-w-xl' }"
+        :ui="{ content: 'w-full sm:max-w-md' }"
       >
         <template #content><ChatPanel @close="chatPanel.close()" /></template>
       </USlideover>
