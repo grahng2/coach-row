@@ -107,7 +107,8 @@ const sentryEnabled = process.env.NODE_ENV === 'production' || process.env.SENTR
 export default defineNuxtConfig({
   ignore: ['examples/**', 'coverage/**', 'backups/**'],
   compatibilityDate: '2025-07-15',
-  devtools: { enabled: true },
+  // Opt-in: DevTools adds ~22 module requests / 3 MB to every dev page load.
+  devtools: { enabled: ['1', 'true'].includes(process.env.NUXT_DEVTOOLS || '') },
 
   app: {
     head: {
@@ -190,6 +191,14 @@ export default defineNuxtConfig({
         ? [process.env.NUXT_PUBLIC_GA_MEASUREMENT_ID]
         : ['G-M3CJW4RW5S'])
     ]
+  },
+
+  // No analytics hits from local dev.
+  $development: {
+    gtag: { enabled: false },
+    // Server sourcemaps cost ~1.5 s per Nitro build and ~3 s per server-file hot reload.
+    // NITRO_DEV_SOURCEMAP=1 brings back TS file:line in server stack traces.
+    nitro: { sourceMap: process.env.NITRO_DEV_SOURCEMAP === '1' }
   },
 
   vueEmail: {
@@ -415,6 +424,22 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    plugins: [
+      {
+        // `build.transpile` (ours for tolgee, @nuxt/ui's for reka-ui) also puts these in the
+        // dev client's optimizeDeps.exclude, so Vite served reka-ui as ~540 modules and
+        // tolgee-web with a 7 MB inlined source map on every page load. Prebundle them in
+        // the dev client only; SSR and production builds still transpile them.
+        name: 'coach:prebundle-transpiled-client-deps',
+        apply: 'serve',
+        configEnvironment(name, config) {
+          const exclude = config.optimizeDeps?.exclude
+          if (name !== 'client' || !exclude) return
+          const prebundle = ['reka-ui', '@tolgee/web', '@tolgee/vue', '@tolgee/format-icu', 'yaml']
+          config.optimizeDeps!.exclude = exclude.filter((dep) => !prebundle.includes(dep))
+        }
+      }
+    ],
     server: {
       watch: {
         ignored: [
@@ -430,9 +455,40 @@ export default defineNuxtConfig({
     },
     optimizeDeps: {
       include: [
+        '@ai-sdk/vue',
+        '@googlemaps/polyline-codec',
         '@internationalized/date',
         '@sentry/nuxt',
+        '@nuxt/ui > reka-ui',
+        '@nuxt/ui > reka-ui/date',
+        '@nuxt/ui > reka-ui/namespaced',
+        // Markdown stack imported by @nuxtjs/mdc's runtime (excluded from prebundling), ~200 modules otherwise
+        ...[
+          '@shikijs/engine-javascript',
+          'detab',
+          'github-slugger',
+          'hast-util-format',
+          'hast-util-to-html',
+          'hast-util-to-mdast',
+          'hast-util-to-string',
+          'micromark-util-sanitize-uri',
+          'property-information',
+          'rehype-external-links',
+          'rehype-sort-attribute-values',
+          'rehype-sort-attributes',
+          'remark-parse',
+          'remark-stringify',
+          'scule'
+        ].map((dep) => `@nuxtjs/mdc > ${dep}`),
+        '@tolgee/format-icu',
+        '@tolgee/vue',
+        '@tolgee/web',
+        '@tiptap/extension-image',
+        '@tiptap/extension-placeholder',
+        '@tiptap/starter-kit',
+        '@tiptap/vue-3',
         '@vueuse/core',
+        'ai',
         'chart.js',
         'chartjs-adapter-date-fns',
         'chartjs-plugin-annotation',
@@ -442,7 +498,9 @@ export default defineNuxtConfig({
         'leaflet',
         'marked',
         'qrcode',
+        'turndown',
         'vue-chartjs',
+        'vue-json-pretty',
         'vuedraggable',
         'zod'
       ]

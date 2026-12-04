@@ -199,6 +199,8 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, watch } from 'vue'
 
+  const { LMap, LTileLayer, LPolyline, LCircleMarker, LMarker, LTooltip } = leafletComponents
+
   const props = withDefaults(
     defineProps<{
       coordinates: any[]

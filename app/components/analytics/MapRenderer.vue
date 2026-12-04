@@ -90,6 +90,8 @@
   import { shallowRef } from 'vue'
   import { useAnalyticsBus } from '~/composables/useAnalyticsBus'
 
+  const { LMap, LTileLayer, LPolyline, LCircleMarker } = leafletComponents
+
   const props = defineProps<{
     data: any
     config: any
