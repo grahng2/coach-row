@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, normalize, sep } from 'node:path'
 import { Storage } from '@google-cloud/storage'
 
 const BUCKET_NAME = process.env.GCS_BUCKET_NAME || 'coach-wattz-public-assets'
@@ -26,6 +29,51 @@ const getStorage = () => {
 
 const storage = getStorage()
 
+/** Dev without GCS credentials: keep uploads on disk (served by server/routes/local-uploads). */
+export const LOCAL_UPLOADS_DIR = join(process.cwd(), '.data', 'local-uploads')
+const useLocalUploads = () =>
+  process.env.NODE_ENV === 'development' && !process.env.GCS_KEY_JSON && !existsSync('gcs-key.json')
+
+/**
+ * The AI SDK refuses to download localhost URLs (SSRF protection), so dev local uploads are
+ * handed to the model as data URLs instead. Any other URL is returned unchanged.
+ */
+export async function inlineLocalUploadUrl(url: string, mediaType: string): Promise<string> {
+  const marker = '/local-uploads/'
+  const idx = url.indexOf(marker)
+  if (idx === -1 || !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url)) return url
+  const rel = normalize(decodeURIComponent(url.slice(idx + marker.length)))
+  const file = join(LOCAL_UPLOADS_DIR, rel)
+  if (rel.startsWith('..') || !file.startsWith(LOCAL_UPLOADS_DIR + sep)) return url
+  try {
+    return `data:${mediaType};base64,${(await readFile(file)).toString('base64')}`
+  } catch {
+    return url
+  }
+}
+
+/** Inlines local-upload `file` parts (in place) on UI messages before model conversion. */
+export async function inlineLocalUploadParts<T extends { parts?: any[] }>(
+  messages: T[]
+): Promise<T[]> {
+  for (const message of messages) {
+    for (const part of message?.parts || []) {
+      if (part?.type === 'file' && typeof part.url === 'string') {
+        part.url = await inlineLocalUploadUrl(part.url, part.mediaType)
+      }
+    }
+  }
+  return messages
+}
+
+async function saveLocalUpload(fileBuffer: Buffer | Uint8Array, filename: string) {
+  const target = join(LOCAL_UPLOADS_DIR, filename)
+  await mkdir(dirname(target), { recursive: true })
+  await writeFile(target, fileBuffer)
+  const siteUrl = (process.env.NUXT_PUBLIC_SITE_URL || 'http://localhost:3099').replace(/\/$/, '')
+  return `${siteUrl}/local-uploads/${filename}`
+}
+
 /**
  * Uploads a file to the public assets bucket
  * @param fileBuffer - The file content
@@ -38,6 +86,8 @@ export const uploadPublicAsset = async (
   filename: string,
   contentType?: string
 ): Promise<string> => {
+  if (useLocalUploads()) return saveLocalUpload(fileBuffer, filename)
+
   try {
     const bucket = storage.bucket(BUCKET_NAME)
     const file = bucket.file(filename)
