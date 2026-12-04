@@ -394,7 +394,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   wellness: {
     id: 'wellness',
     description:
-      'Wellness and recovery workflows: inspect recovery metrics, log symptoms or wellness events, and manage wellness history.',
+      'Wellness and recovery workflows: inspect recovery metrics, analyze wellness patterns/trends (sleep, HRV, resting HR, stress, steps), log symptoms or wellness events, and manage wellness history.',
     toolNames: [
       'get_wellness_metrics',
       'record_wellness_event',

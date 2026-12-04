@@ -12,6 +12,16 @@
             </ClientOnly>
 
             <UButton
+              icon="i-heroicons-sparkles"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              @click="analyzeWellnessPatterns"
+            >
+              Analyze patterns
+            </UButton>
+
+            <UButton
               to="/recovery"
               icon="i-lucide-heart-handshake"
               color="neutral"
@@ -243,6 +253,30 @@
               :plugins="[ChartDataLabels]"
               @settings="openChartSettings('bp', 'Blood Pressure')"
             />
+
+            <FitnessTrendChart
+              v-if="showStepsChart"
+              metric-key="steps"
+              title="Daily Steps"
+              :loading="loading"
+              :data="stepsTrendData"
+              :options="getChartOptions('steps')"
+              :settings="chartSettings.steps"
+              :plugins="[ChartDataLabels]"
+              @settings="openChartSettings('steps', 'Steps')"
+            />
+
+            <FitnessTrendChart
+              v-if="showStressChart"
+              metric-key="stress"
+              title="Stress"
+              :loading="loading"
+              :data="stressTrendData"
+              :options="getChartOptions('stress')"
+              :settings="chartSettings.stress"
+              :plugins="[ChartDataLabels]"
+              @settings="openChartSettings('stress', 'Stress')"
+            />
           </div>
 
           <RecoveryContextTimeline :items="recoveryContextItems" @select="openRecoveryItem" />
@@ -458,6 +492,28 @@
       opacity: 0.5,
       yScale: 'dynamic',
       yMin: 0
+    },
+    steps: {
+      type: 'bar',
+      visible: true,
+      smooth: true,
+      showPoints: false,
+      showWellnessEvents: true,
+      showDailyCheckins: false,
+      opacity: 0.8,
+      yScale: 'dynamic',
+      yMin: 0
+    },
+    stress: {
+      type: 'line',
+      visible: true,
+      smooth: true,
+      showPoints: false,
+      showWellnessEvents: true,
+      showDailyCheckins: false,
+      opacity: 0.5,
+      yScale: 'dynamic',
+      yMin: 0
     }
   }
 
@@ -478,6 +534,15 @@
     }
     return merged
   })
+
+  const chatPanel = useChatPanel()
+  function analyzeWellnessPatterns() {
+    const days =
+      selectedPeriod.value === 'YTD' ? 90 : Math.min(90, Number(selectedPeriod.value) || 30)
+    chatPanel.open({
+      initialMessage: `Analyze my wellness patterns over the last ${days} days (sleep, HRV, resting HR, stress, steps) and how they relate to my training.`
+    })
+  }
 
   function openChartSettings(key: string, title: string) {
     activeMetricSettings.value = { key, title }
@@ -1152,6 +1217,34 @@
     }
   })
 
+  // Simple per-metric series: days with a value for `field`, oldest first.
+  function simpleTrendData(key: string, field: string, color: string, label: string) {
+    const recentWellness = [...filteredWellness.value]
+      .filter((w) => w[field] !== null && w[field] !== undefined)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+
+    return {
+      labels: recentWellness.map((w) =>
+        new Date(w.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      ),
+      dates: recentWellness.map((w) => w.date),
+      datasets: getChartDataset(
+        key,
+        recentWellness.map((w) => w[field]),
+        color,
+        label
+      )
+    }
+  }
+
+  const stepsTrendData = computed(() =>
+    simpleTrendData('steps', 'steps', 'rgb(20, 184, 166)', 'Steps')
+  )
+  // Stored on a 0-10 scale (Garmin's 0-100 daily stress / 10).
+  const stressTrendData = computed(() =>
+    simpleTrendData('stress', 'stress', 'rgb(234, 179, 8)', 'Stress (0-10)')
+  )
+
   const bpTrendData = computed(() => {
     const recentWellness = [...filteredWellness.value]
       .filter((w) => w.systolic || w.diastolic)
@@ -1220,7 +1313,9 @@
     hrv: hrvTrendData.value,
     restingHr: restingHrTrendData.value,
     weight: weightTrendData.value,
-    bp: bpTrendData.value
+    bp: bpTrendData.value,
+    steps: stepsTrendData.value,
+    stress: stressTrendData.value
   }))
 
   const hasRecoveryChartData = computed(() => (recoveryTrendData.value?.labels?.length || 0) > 0)
@@ -1232,6 +1327,8 @@
   const hasRestingHrChartData = computed(() => (restingHrTrendData.value?.labels?.length || 0) > 0)
   const hasWeightChartData = computed(() => (weightTrendData.value?.labels?.length || 0) > 0)
   const hasBpChartData = computed(() => (bpTrendData.value?.labels?.length || 0) > 0)
+  const hasStepsChartData = computed(() => (stepsTrendData.value?.labels?.length || 0) > 0)
+  const hasStressChartData = computed(() => (stressTrendData.value?.labels?.length || 0) > 0)
 
   const showRecoveryChart = computed(
     () =>
@@ -1261,6 +1358,13 @@
   const showBpChart = computed(
     () => chartSettings.value.bp?.visible !== false && (loading.value || hasBpChartData.value)
   )
+  const showStepsChart = computed(
+    () => chartSettings.value.steps?.visible !== false && (loading.value || hasStepsChartData.value)
+  )
+  const showStressChart = computed(
+    () =>
+      chartSettings.value.stress?.visible !== false && (loading.value || hasStressChartData.value)
+  )
 
   const showSecondaryChartsGrid = computed(
     () =>
@@ -1270,7 +1374,9 @@
       showHrvChart.value ||
       showRestingHrChart.value ||
       showWeightChart.value ||
-      showBpChart.value
+      showBpChart.value ||
+      showStepsChart.value ||
+      showStressChart.value
   )
 
   // Chart options

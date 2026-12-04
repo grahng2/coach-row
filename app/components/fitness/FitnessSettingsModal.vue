@@ -91,6 +91,8 @@
     sleep: { type: 'bar', visible: true },
     hrv: { type: 'line', visible: true },
     restingHr: { type: 'line', visible: true },
+    steps: { type: 'bar', visible: true },
+    stress: { type: 'line', visible: true },
     weight: { type: 'line', visible: true },
     bp: { type: 'line', visible: true }
   }
@@ -162,6 +164,8 @@
     { key: 'sleep', label: 'Sleep Duration' },
     { key: 'hrv', label: 'Heart Rate Variability' },
     { key: 'restingHr', label: 'Resting Heart Rate' },
+    { key: 'steps', label: 'Daily Steps' },
+    { key: 'stress', label: 'Stress' },
     { key: 'weight', label: 'Mass Progression' },
     { key: 'bp', label: 'Blood Pressure' }
   ] as const
