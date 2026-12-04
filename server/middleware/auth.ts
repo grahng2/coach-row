@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, deleteCookie, getCookie, sendRedirect } from 'h3'
 import { prisma } from '../utils/db'
+import { getCachedBaseSession } from '../utils/session'
 
 const SESSION_COOKIE_NAMES = [
   'next-auth.session-token',
@@ -37,24 +38,19 @@ export default defineEventHandler(async (event) => {
     return
   }
 
-  const session = await prisma.session.findUnique({
-    where: { sessionToken },
-    select: {
-      userId: true,
-      user: {
-        select: {
-          deactivatedAt: true
-        }
-      }
-    }
-  })
+  // Shared with getServerSession() later in the request (one lookup). The
+  // session callback copies deactivatedAt from the user row.
+  const session = (await getCachedBaseSession(event)) as {
+    user?: { id?: string; deactivatedAt?: string | Date | null }
+  } | null
+  const userId = session?.user?.id
 
-  if (!session?.user?.deactivatedAt) {
+  if (!userId || !session?.user?.deactivatedAt) {
     return
   }
 
   await prisma.session.deleteMany({
-    where: { userId: session.userId }
+    where: { userId }
   })
 
   clearSessionCookies(event)

@@ -32,7 +32,7 @@ export default defineNitroPlugin((nitroApp: any) => {
       try {
         const session = await prisma.session.findUnique({
           where: { sessionToken },
-          include: { user: true }
+          select: { expires: true }
         })
 
         if (session && session.expires > new Date()) {

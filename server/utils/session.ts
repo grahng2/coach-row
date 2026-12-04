@@ -24,29 +24,36 @@ export interface CustomSession {
 }
 
 /**
- * Centralized session utility that handles regular authentication
- * and admin impersonation.
+ * The raw NuxtAuth session, resolved once per request. Request cookies can't
+ * change mid-request, so every caller (auth middleware, getServerSession) can
+ * share the same lookup.
  */
-export async function getServerSession(event: H3Event): Promise<CustomSession | null> {
+export function getCachedBaseSession(event: H3Event) {
+  event.context.baseSessionPromise ??= getBaseSession(event)
+  return event.context.baseSessionPromise as ReturnType<typeof getBaseSession>
+}
+
+/**
+ * Centralized session utility that handles regular authentication
+ * and admin impersonation. Resolved once per request.
+ */
+export function getServerSession(event: H3Event): Promise<CustomSession | null> {
+  event.context.serverSessionPromise ??= resolveServerSession(event)
+  return event.context.serverSessionPromise as Promise<CustomSession | null>
+}
+
+async function resolveServerSession(event: H3Event): Promise<CustomSession | null> {
   // 1. Check for standard auth session
-  const session = await getBaseSession(event)
+  const session = await getCachedBaseSession(event)
 
   if (!session || !session.user) {
     return null
   }
 
-  const baseUserId = (session.user as any).id
-  if (baseUserId) {
-    const baseUser = await prisma.user.findUnique({
-      where: { id: baseUserId },
-      select: {
-        deactivatedAt: true
-      }
-    })
-
-    if (!baseUser || baseUser.deactivatedAt) {
-      return null
-    }
+  // The session callback copies deactivatedAt from the user row the adapter
+  // just loaded (getSessionAndUser), so no extra lookup is needed.
+  if ((session.user as any).deactivatedAt) {
+    return null
   }
 
   // 2. Handle Admin Impersonation
