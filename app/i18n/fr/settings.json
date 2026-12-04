@@ -305,7 +305,6 @@
   "identity_nickname_desc": "Comment le coach IA doit-il vous appeler ?",
   "identity_nickname_label": "Pseudonyme",
   "identity_nickname_placeholder": "par ex. Turbo",
-  "quick_capture_preview_header": "Aperçu coach",
   "quotas_desc": "Suivez votre consommation d'IA et les limites de votre forfait actuel.",
   "quotas_empty": "Aucun quota actif trouvé pour votre niveau.",
   "quotas_footer_note": "Les quotas par jour calendaire se réinitialisent à minuit. Les quotas glissants se rechargent progressivement à mesure que l'utilisation plus ancienne sort de la fenêtre temporelle affichée ci-dessus.",

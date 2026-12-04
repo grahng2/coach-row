@@ -305,7 +305,6 @@
   "identity_nickname_desc": "Come dovrebbe chiamarti il coach AI?",
   "identity_nickname_label": "Nickname",
   "identity_nickname_placeholder": "es. Turbo",
-  "quick_capture_preview_header": "Anteprima coach",
   "quotas_desc": "Monitora l'utilizzo dell'IA e i limiti del piano attuale.",
   "quotas_empty": "Nessuna quota attiva trovata per il tuo piano.",
   "quotas_footer_note": "Le quote giornaliere si azzerano a mezzanotte. Le quote mobili si ricaricano gradualmente man mano che l'utilizzo meno recente esce dalla finestra temporale mostrata sopra.",

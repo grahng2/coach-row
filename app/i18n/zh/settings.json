@@ -305,7 +305,6 @@
   "identity_nickname_desc": "AI教练应该怎么称呼你？",
   "identity_nickname_label": "昵称",
   "identity_nickname_placeholder": "例如：涡轮增压",
-  "quick_capture_preview_header": "教练预览",
   "quotas_desc": "监控您的人工智能使用情况和当前套餐限制。",
   "quotas_empty": "未找到您所在级别的有效配额。",
   "quotas_footer_note": "日历日配额会在午夜重置。滚动配额会随着较早的使用量超出上述时间窗口而逐渐补充。",

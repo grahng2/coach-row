@@ -305,7 +305,6 @@
   "identity_nickname_desc": "Hoe moet de AI-coach je noemen?",
   "identity_nickname_label": "Bijnaam",
   "identity_nickname_placeholder": "bijv. Turbo",
-  "quick_capture_preview_header": "Coach-voorvertoning",
   "quotas_desc": "Monitor je AI-verbruik en huidige abonnementlimieten.",
   "quotas_empty": "Geen actieve quota gevonden voor uw niveau.",
   "quotas_footer_note": "Kalenderdag-quota worden om middernacht gereset. Rollende quota worden geleidelijk aangevuld naarmate ouder verbruik buiten het hierboven getoonde tijdsvenster valt.",

@@ -326,7 +326,6 @@
   "identity_nickname_desc": "What should the AI coach call you?",
   "identity_nickname_label": "Nickname",
   "identity_nickname_placeholder": "e.g. Turbo",
-  "quick_capture_preview_header": "Coach Preview",
   "quotas_desc": "Monitor your AI usage and current plan limits.",
   "quotas_empty": "No active quotas found for your tier.",
   "quotas_footer_note": "Calendar-day quotas reset at midnight. Rolling quotas refill gradually as older usage falls out of the time window shown above.",

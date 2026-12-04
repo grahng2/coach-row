@@ -305,7 +305,6 @@
   "identity_nickname_desc": "¿Cómo debería llamarte el entrenador de IA?",
   "identity_nickname_label": "Apodo",
   "identity_nickname_placeholder": "p. ej. Turbo",
-  "quick_capture_preview_header": "Vista previa del entrenador",
   "quotas_desc": "Supervise su uso de IA y los límites del plan actual.",
   "quotas_empty": "No se encontraron cuotas activas para su nivel.",
   "quotas_footer_note": "Las cuotas por día calendario se reinician a medianoche. Las cuotas renovables se recargan gradualmente a medida que el uso anterior se agota dentro del período de tiempo indicado anteriormente.",

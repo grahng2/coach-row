@@ -211,8 +211,6 @@
   "navigation_coaching_calendar": "Calendar",
   "navigation_coaching_athletes": "Athletes",
   "navigation_coaching_team": "Team",
-  "navigation_analytics": "Analytics",
-  "navigation_charts": "Charts",
   "navigation_dashboard": "Dashboard",
   "navigation_events": "Events",
   "navigation_fitness": "Fitness",
@@ -266,13 +264,5 @@
   "navigation_settings_title": "Settings",
   "navigation_todays_wellness": "Today's Wellness",
   "navigation_training_plan": "Training Plan",
-  "navigation_workouts": "Workouts",
-  "quick_capture_ask_coach": "Ask Coach",
-  "quick_capture_error_description": "Could not connect to coach. Please try again.",
-  "quick_capture_error_title": "Error",
-  "quick_capture_full_chat": "Full Chat",
-  "quick_capture_placeholder_ask": "Ask anything or log data...",
-  "quick_capture_placeholder_reply": "Type a reply...",
-  "quick_capture_preview_header": "Coach Preview",
-  "quick_capture_thinking": "Coach is thinking..."
+  "navigation_workouts": "Workouts"
 }

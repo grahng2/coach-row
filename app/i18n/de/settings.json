@@ -305,7 +305,6 @@
   "identity_nickname_desc": "Wie soll der KI-Coach dich nennen?",
   "identity_nickname_label": "Spitzname",
   "identity_nickname_placeholder": "z. B. Turbo",
-  "quick_capture_preview_header": "Coach-Vorschau",
   "quotas_desc": "Überwachen Sie Ihre KI-Nutzung und die aktuellen Plan-Limits.",
   "quotas_empty": "Keine aktiven Kontingente für Ihre Stufe gefunden.",
   "quotas_footer_note": "Kalendertag-Kontingente werden um Mitternacht zurückgesetzt. Rollierende Kontingente füllen sich schrittweise auf, wenn ältere Nutzung aus dem oben gezeigten Zeitfenster fällt.",

@@ -305,7 +305,6 @@
   "identity_nickname_desc": "Hogyan szólítson az AI-edző?",
   "identity_nickname_label": "Becenév",
   "identity_nickname_placeholder": "pl. Turbo",
-  "quick_capture_preview_header": "Coach előnézet",
   "quotas_desc": "Kövesse nyomon AI-használatát és az aktuális csomagkorlátokat.",
   "quotas_empty": "Nem található aktív kvóta az Ön szintjéhez.",
   "quotas_footer_note": "A naptári napra vonatkozó kvóták éjfélkor nullázódnak. A gördülő kvóták fokozatosan töltődnek vissza, ahogy a régebbi használat kikerül a fent látható időkeretből.",

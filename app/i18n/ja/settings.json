@@ -305,7 +305,6 @@
   "identity_nickname_desc": "AI コーチはあなたを何と呼ぶべきでしょうか?",
   "identity_nickname_label": "ニックネーム",
   "identity_nickname_placeholder": "例：ターボ",
-  "quick_capture_preview_header": "コーチプレビュー",
   "quotas_desc": "AI の使用状況と現在のプランの制限を監視します。",
   "quotas_empty": "あなたの層にアクティブな割り当てが見つかりません。",
   "quotas_footer_note": "暦日ごとのクォータは深夜0時にリセットされます。ローリングクォータは、上記の時間枠を超えた古い使用量に応じて徐々に補充されます。",

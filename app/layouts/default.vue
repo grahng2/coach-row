@@ -30,6 +30,7 @@
 
   // Background Task Monitor State
   const { isOpen: showTriggerMonitor } = useTriggerMonitor()
+  const chatPanel = useChatPanel()
 
   const buildVersionDisplay = computed(
     () =>
@@ -1427,7 +1428,18 @@
     <slot />
 
     <ClientOnly>
-      <AiQuickCapture />
+      <USlideover
+        v-model:open="chatPanel.isOpen.value"
+        side="right"
+        :modal="false"
+        :overlay="false"
+        :dismissible="false"
+        title="Coach chat"
+        description="Chat with your AI coach"
+        :ui="{ content: 'w-full sm:max-w-xl' }"
+      >
+        <template #content><ChatPanel @close="chatPanel.close()" /></template>
+      </USlideover>
       <DashboardTriggerMonitor v-model="showTriggerMonitor" />
       <ImpersonationBanner />
       <!-- CoachingBanner is mounted once in app/app.vue (CW-541) -->
