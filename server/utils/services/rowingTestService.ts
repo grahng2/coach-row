@@ -9,7 +9,7 @@ import {
 const TEST_TYPES = ROWING_TESTS.map((t) => t.type)
 
 export const rowingTestService = {
-  list(userId: string) {
+  async list(userId: string) {
     return prisma.metricHistory.findMany({
       where: { userId, type: { in: TEST_TYPES } },
       orderBy: { date: 'desc' },

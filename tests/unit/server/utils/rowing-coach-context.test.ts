@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildRowingAthleteContext,
   buildRowingMetricsSection,
   predictSplitFrom2k,
   rowingBandForPower,
@@ -52,5 +53,38 @@ describe('rowing coach context', () => {
     expect(water).toContain('On water')
     expect(water).not.toContain('Session Power vs 2k')
     expect(buildRowingMetricsSection({ workoutType: 'Ride', durationSec: 3600 })).toBe('')
+  })
+})
+
+describe('buildRowingAthleteContext', () => {
+  it('shows the 2k reference and latest result per test', () => {
+    const ctx = buildRowingAthleteContext({
+      twoKSec: 373,
+      tests: [
+        { type: 'ROWING_TEST_2K', value: 380, date: '2026-09-01' },
+        { type: 'ROWING_TEST_2K', value: 373, date: '2026-11-20', notes: 'r32' },
+        { type: 'ROWING_TEST_30MIN', value: 8200, date: '2026-10-01' }
+      ]
+    })
+    expect(ctx).toContain('primary sport on Coach Row')
+    expect(ctx).toContain('2k reference: 6:13.0 (1:33.3 /500m')
+    expect(ctx).toContain('2k (2026-11-20): 6:13.0, 1:33.3 /500m')
+    expect(ctx).toContain('[r32]')
+    expect(ctx).not.toContain('2026-09-01')
+    expect(ctx).toContain('30 min (2026-10-01): 8200 m')
+  })
+
+  it('asks for a 2k when none is set', () => {
+    const ctx = buildRowingAthleteContext({ tests: [] })
+    expect(ctx).toContain('2k reference: not set')
+    expect(ctx).toContain('none recorded yet')
+  })
+})
+
+describe('rowing logging guidance', () => {
+  it('tells the chat to log completed sessions from photos as manual workouts', () => {
+    const ctx = buildRowingAthleteContext({ tests: [] })
+    expect(ctx).toContain('create_manual_workout')
+    expect(ctx).toContain('date from the screen, not today')
   })
 })

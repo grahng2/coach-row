@@ -2,7 +2,9 @@ import {
   ROWING_BANDS,
   averageSplit,
   formatSplit,
+  getRowingTest,
   isRowingWorkoutType,
+  rowingTestSplit,
   splitToWatts
 } from '../../shared/rowing'
 
@@ -109,4 +111,51 @@ export function buildRowingMetricsSection(input: RowingMetricsInput): string {
   }
 
   return `\n## Rowing Metrics\n${lines.join('\n')}\n`
+}
+
+/**
+ * "### Rowing" block for the chat athlete context: the 2k reference and the latest result per
+ * test type. Coach Row is a rowing-first platform, so this is always included, even when empty.
+ */
+export function buildRowingAthleteContext(input: {
+  twoKSec?: number | null
+  tests: { type: string; value: number; date: Date | string; notes?: string | null }[]
+}): string {
+  const lines = [
+    '\n### Rowing (primary sport on Coach Row)',
+    '- Treat the athlete as a rower unless their data clearly shows otherwise.',
+    '- A session shown in a photo/screenshot (e.g. a PM5 "View Detail" screen) or described in the past tense is COMPLETED: log it with create_manual_workout (type "Rowing"; date from the screen, not today; distance, duration, avg watts/HR/rate if shown; interval splits in the description), never as a planned workout.'
+  ]
+  if (input.twoKSec) {
+    const split = input.twoKSec / 4
+    lines.push(
+      `- 2k reference: ${formatSplit(input.twoKSec, false)} (${formatSplit(split)}, ${Math.round(splitToWatts(split)!)} W); predicted 6k split ${formatSplit(predictSplitFrom2k(split, 6000))}`
+    )
+  } else {
+    lines.push(
+      '- 2k reference: not set. Ask for their 2k time when it matters (it sets UT2/UT1/AT/TR/AN zones).'
+    )
+  }
+
+  const latest = new Map<string, (typeof input.tests)[number]>()
+  for (const t of input.tests) {
+    const prev = latest.get(t.type)
+    if (!prev || new Date(t.date) > new Date(prev.date)) latest.set(t.type, t)
+  }
+  if (latest.size) {
+    lines.push('- Latest test results:')
+    for (const t of latest.values()) {
+      const test = getRowingTest(t.type)
+      const split = rowingTestSplit(t.type, t.value)
+      const result =
+        test?.kind === 'time' ? `${Math.round(t.value)} m` : formatSplit(t.value, false)
+      const date = new Date(t.date).toISOString().slice(0, 10)
+      lines.push(
+        `  - ${test?.label ?? t.type} (${date}): ${result}, ${formatSplit(split)}, ${Math.round(splitToWatts(split) || 0)} W${t.notes ? ` [${t.notes}]` : ''}`
+      )
+    }
+  } else {
+    lines.push('- Test results: none recorded yet.')
+  }
+  return `${lines.join('\n')}\n`
 }
