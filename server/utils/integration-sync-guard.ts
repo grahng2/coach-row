@@ -14,6 +14,8 @@ export const PROVIDER_INGEST_TASKS: Record<string, string> = {
   oura: 'ingest-oura',
   polar: 'ingest-polar',
   garmin: 'ingest-garmin',
+  garmin_personal: 'ingest-garmin-personal',
+  concept2: 'ingest-concept2',
   wahoo: 'ingest-wahoo',
   ultrahuman: 'ingest-ultrahuman'
 }

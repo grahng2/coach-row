@@ -21,6 +21,7 @@ const DATA_PROVIDERS = new Set([
   'whoop',
   'garmin',
   'garmin_personal',
+  'concept2',
   'wahoo',
   'polar',
   'fitbit',

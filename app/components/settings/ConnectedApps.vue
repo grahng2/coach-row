@@ -516,6 +516,58 @@
       </div>
     </UCard>
 
+    <!-- Concept2 Logbook -->
+    <UCard :ui="{ body: 'flex flex-col h-full justify-between gap-4' }">
+      <div class="flex items-start gap-4">
+        <div
+          class="w-12 h-12 flex items-center justify-center shrink-0 rounded-lg bg-[#003a70] text-white font-bold"
+          aria-hidden="true"
+        >
+          C2
+        </div>
+        <div>
+          <h3 class="font-semibold">Concept2 Logbook</h3>
+          <p class="text-sm text-muted">
+            Import erg and on-water results from your Concept2 Logbook (ErgData)
+          </p>
+        </div>
+      </div>
+
+      <div
+        class="flex items-center justify-end gap-2 pt-4 border-t border-gray-100 dark:border-gray-800 mt-auto"
+      >
+        <UButton
+          v-if="!concept2Connected"
+          color="neutral"
+          variant="outline"
+          @click="() => void navigateTo('/connect-concept2')"
+        >
+          Connect
+        </UButton>
+        <div v-else class="flex items-center gap-2">
+          <UButton
+            color="success"
+            variant="solid"
+            size="sm"
+            class="font-bold"
+            icon="i-heroicons-arrow-path"
+            :loading="syncingProviders.has('concept2')"
+            @click="() => void $emit('sync', 'concept2')"
+          >
+            Sync Now
+          </UButton>
+          <UButton
+            color="error"
+            variant="outline"
+            size="sm"
+            icon="i-heroicons-trash"
+            aria-label="Disconnect Concept2 Logbook"
+            @click="$emit('disconnect', 'concept2')"
+          />
+        </div>
+      </div>
+    </UCard>
+
     <!-- Garmin (Personal API key) -->
     <UCard :ui="{ body: 'flex flex-col h-full justify-between gap-4' }">
       <div class="flex items-start gap-4">
@@ -1372,6 +1424,7 @@
     garminConnected: boolean
     garminIngestWorkouts: boolean
     garminPersonalConnected?: boolean
+    concept2Connected?: boolean
     ultrahumanConnected: boolean
     ultrahumanIngestWorkouts: boolean
     telegramConnected: boolean

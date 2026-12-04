@@ -40,6 +40,14 @@
     }
   },
   {
+    "id": "ingest-concept2",
+    "maxDuration": 900,
+    "queue": {
+      "name": "user-ingestion",
+      "concurrencyLimit": 5
+    }
+  },
+  {
     "id": "nutrition-last-call"
   },
   {

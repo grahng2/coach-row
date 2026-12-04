@@ -131,6 +131,7 @@ export default defineEventHandler(async (event) => {
       'polar',
       'garmin',
       'garmin_personal',
+      'concept2',
       'wahoo',
       'ultrahuman',
       'all'
@@ -139,7 +140,7 @@ export default defineEventHandler(async (event) => {
     throw createError({
       statusCode: 400,
       message:
-        'Invalid provider. Must be "intervals", "whoop", "withings", "yazio", "strava", "hevy", "liftosaur", "fitbit", "oura", "polar", "garmin", "garmin_personal", "wahoo", "ultrahuman", or "all"'
+        'Invalid provider. Must be "intervals", "whoop", "withings", "yazio", "strava", "hevy", "liftosaur", "fitbit", "oura", "polar", "garmin", "garmin_personal", "concept2", "wahoo", "ultrahuman", or "all"'
     })
   }
 
@@ -322,9 +323,11 @@ export default defineEventHandler(async (event) => {
                               ? 'ingest-ultrahuman'
                               : provider === 'garmin_personal'
                                 ? 'ingest-garmin-personal'
-                                : provider === 'liftosaur'
-                                  ? 'ingest-liftosaur'
-                                  : 'ingest-hevy'
+                                : provider === 'concept2'
+                                  ? 'ingest-concept2'
+                                  : provider === 'liftosaur'
+                                    ? 'ingest-liftosaur'
+                                    : 'ingest-hevy'
 
   try {
     const handle = await dispatchTask(

@@ -65,6 +65,7 @@
       :garmin-connected="garminConnected"
       :garmin-ingest-workouts="garminIngestWorkouts"
       :garmin-personal-connected="garminPersonalConnected"
+      :concept2-connected="concept2Connected"
       :wahoo-connected="wahooConnected"
       :wahoo-ingest-workouts="wahooIngestWorkouts"
       :ultrahuman-connected="ultrahumanConnected"
@@ -428,6 +429,8 @@
     isIntegrationConnected(integrations.value, 'garmin_personal')
   )
 
+  const concept2Connected = computed(() => isIntegrationConnected(integrations.value, 'concept2'))
+
   const polarConnected = computed(() => isIntegrationConnected(integrations.value, 'polar'))
 
   const polarIngestWorkouts = computed(() => isActivityIngestionEnabled('polar'))
@@ -704,6 +707,8 @@
         return 'Liftosaur'
       case 'garmin_personal':
         return 'Garmin (Personal API)'
+      case 'concept2':
+        return 'Concept2 Logbook'
       case 'polar':
         return 'Polar'
       case 'garmin':

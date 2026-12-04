@@ -136,6 +136,7 @@ async function loadTriggerModules() {
     import('../../trigger/generate-workout-messages'),
     import('../../trigger/hello-world'),
     import('../../trigger/ingest-all'),
+    import('../../trigger/ingest-concept2'),
     import('../../trigger/ingest-fit-file'),
     import('../../trigger/ingest-fitbit'),
     import('../../trigger/ingest-garmin'),
