@@ -226,6 +226,7 @@
 </template>
 
 <script setup lang="ts">
+  import { sharedGet } from '~/utils/shared-get'
   const props = defineProps<{
     nutrition?: any | null
     settings?: any | null
@@ -279,7 +280,8 @@
     if (props.settings) return
 
     try {
-      const response = await ($fetch as any)('/api/profile/nutrition')
+      // Shared with dashboard.vue's identical page-load request.
+      const response = await sharedGet('/api/profile/nutrition', { fresh: false })
       fetchedSettings.value = response?.settings || null
     } catch {
       fetchedSettings.value = null

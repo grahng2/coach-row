@@ -474,6 +474,7 @@
 </template>
 
 <script setup lang="ts">
+  import { sharedGet } from '~/utils/shared-get'
   import { useTranslate } from '@tolgee/vue'
   import { useLocalStorage } from '@vueuse/core'
   import {
@@ -658,18 +659,20 @@
     }
 
     hasLoadedDashboardWidgets.value = true
+    // Onboarding status is already fresh here: canUseDashboardActions is derived from it.
     await Promise.all([
       userStore.fetchProfile(),
-      refreshOnboardingStatus(),
       recommendationStore.fetchTodayRecommendation(),
       activityStore.fetchRecentActivity(),
       fetchUpcomingWorkouts(),
       checkinStore.fetchToday(),
-      nutritionEnabled.value ? fetchTodayNutrition() : Promise.resolve()
+      nutritionEnabled.value ? fetchTodayNutrition({ fresh: false }) : Promise.resolve()
     ])
   }
 
-  async function fetchTodayNutrition() {
+  // `fresh: false` on page load reuses AthleteProfileCard/HydrationQuickCard's just-started
+  // requests for the same data; refreshes after a change always refetch.
+  async function fetchTodayNutrition({ fresh = true }: { fresh?: boolean } = {}) {
     if (!nutritionEnabled.value) {
       todayNutrition.value = null
       nutritionSettings.value = null
@@ -680,11 +683,11 @@
     try {
       const dateStr = formatDateUTC(getUserLocalDate(), 'yyyy-MM-dd')
       const [nData, calendarData, sData] = await Promise.all([
-        ($fetch as any)(`/api/nutrition/${dateStr}`),
+        sharedGet(`/api/nutrition/${dateStr}`, { fresh }),
         ($fetch as any)('/api/calendar', {
           query: { startDate: dateStr, endDate: dateStr }
         }),
-        ($fetch as any)('/api/profile/nutrition')
+        sharedGet('/api/profile/nutrition', { fresh })
       ])
       todayNutrition.value = nData
 

@@ -1,4 +1,5 @@
 import { clearChatOutgoingQueue } from './chat-outgoing-queue'
+import { clearSharedGets } from './shared-get'
 
 const LOGOUT_LOCAL_STORAGE_PREFIXES = ['library-source:', 'workout-comparison:']
 const LOGOUT_LOCAL_STORAGE_KEYS = new Set([
@@ -27,6 +28,8 @@ function clearLogoutScopedLocalStorage() {
 
 export function resetClientState() {
   if (!import.meta.client) return
+
+  clearSharedGets()
 
   const userStore = useUserStore()
   userStore.user = null

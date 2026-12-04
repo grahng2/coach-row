@@ -160,6 +160,7 @@
 </template>
 
 <script setup lang="ts">
+  import { sharedGet } from '~/utils/shared-get'
   import { useTranslate } from '@tolgee/vue'
 
   const { t } = useTranslate('dashboard')
@@ -211,21 +212,31 @@
     () => userStore.user?.dashboardSettings?.trainingLoad?.displayMode || 'adjusted'
   )
 
-  // Fetch PMC data for TL/ATL/TSB if enabled
+  // Fetch PMC data for TL/ATL/TSB if enabled. The page-load request is shared with
+  // AthleteProfileCard's identical one; an explicit refresh always refetches.
+  let pmcFresh = false
   const {
     data: pmcData,
     pending: loadingPMC,
-    refresh: refreshPmc
-  } = (useFetch as any)('/api/performance/pmc', {
-    lazy: true,
-    server: false,
-    query: computed(() => ({
-      days: 7,
-      displayMode: trainingLoadDisplayMode.value
-    })),
-    immediate: true,
-    watch: [isOnboarded, trainingLoadDisplayMode]
-  })
+    refresh: refreshPmcData
+  } = (useAsyncData as any)(
+    'dashboard-performance-scores-pmc',
+    () =>
+      sharedGet('/api/performance/pmc', {
+        query: { days: 7, displayMode: trainingLoadDisplayMode.value },
+        fresh: pmcFresh
+      }),
+    {
+      lazy: true,
+      server: false,
+      immediate: true,
+      watch: [isOnboarded, trainingLoadDisplayMode]
+    }
+  )
+  const refreshPmc = () => {
+    pmcFresh = true
+    return refreshPmcData()
+  }
 
   defineExpose({
     refresh: () => Promise.all([refreshScores(), refreshPmc()])

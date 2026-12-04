@@ -681,7 +681,7 @@
           :loading="loadingNutrition"
           embedded
           embedded-plain
-          @refresh="fetchTodayNutrition"
+          @refresh="fetchTodayNutrition()"
         />
       </div>
 
@@ -749,6 +749,7 @@
 </template>
 
 <script setup lang="ts">
+  import { sharedGet } from '~/utils/shared-get'
   import { useTranslate } from '@tolgee/vue'
   import { countries } from '~/utils/countries'
   import { formatHeight, LBS_TO_KG } from '~/utils/metrics'
@@ -1114,7 +1115,8 @@
     return Math.max(1, Math.round(Math.max(fromSleepHours, fromStages)))
   })
 
-  async function fetchHistoryData() {
+  // `fresh: false` (page load) shares the identical requests other dashboard widgets start.
+  async function fetchHistoryData({ fresh = true }: { fresh?: boolean } = {}) {
     // Attempt to fetch even if not connected, as some data might exist
     pmcLoading.value = true
     try {
@@ -1126,8 +1128,9 @@
       const endDate = today.toISOString().split('T')[0]
 
       const [pmc, ftp, wellness, weight, events] = await Promise.all([
-        ($fetch as any)('/api/performance/pmc', {
-          query: { days: 7, displayMode: trainingLoadDisplayMode.value }
+        sharedGet('/api/performance/pmc', {
+          query: { days: 7, displayMode: trainingLoadDisplayMode.value },
+          fresh
         }).catch(() => null),
         integrationStore.intervalsConnected
           ? ($fetch as any)('/api/performance/ftp-evolution')
@@ -1159,7 +1162,7 @@
     }
   }
 
-  async function fetchTodayNutrition() {
+  async function fetchTodayNutrition({ fresh = true }: { fresh?: boolean } = {}) {
     if (!nutritionEnabled.value) {
       todayNutrition.value = null
       loadingNutrition.value = false
@@ -1168,7 +1171,9 @@
 
     loadingNutrition.value = true
     try {
-      todayNutrition.value = await ($fetch as any)(`/api/nutrition/${todayNutritionDate.value}`)
+      todayNutrition.value = await sharedGet(`/api/nutrition/${todayNutritionDate.value}`, {
+        fresh
+      })
     } catch (error: any) {
       if (error?.statusCode !== 404) {
         console.error('Failed to load athlete profile hydration data:', error)
@@ -1254,15 +1259,16 @@
   }
 
   onMounted(() => {
-    fetchHistoryData()
-    fetchTodayNutrition()
+    fetchHistoryData({ fresh: false })
+    fetchTodayNutrition({ fresh: false })
   })
 
   watch(
     () => [integrationStore.intervalsConnected, integrationStore.whoopConnected],
     () => {
-      fetchHistoryData()
-      fetchTodayNutrition()
+      // Fires once integration status first loads; reuse the page-load responses.
+      fetchHistoryData({ fresh: false })
+      fetchTodayNutrition({ fresh: false })
     }
   )
 
