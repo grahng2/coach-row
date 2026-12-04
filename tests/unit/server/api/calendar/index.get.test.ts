@@ -16,6 +16,11 @@ import { wellnessRepository } from '../../../../../server/utils/repositories/wel
 import { calendarNoteRepository } from '../../../../../server/utils/repositories/calendarNoteRepository'
 import { workoutRepository } from '../../../../../server/utils/repositories/workoutRepository'
 
+import { metabolicService } from '../../../../../server/utils/services/metabolicService'
+import { getUserNutritionSettings } from '../../../../../server/utils/nutrition/settings'
+
+import { bodyMetricResolver } from '../../../../../server/utils/services/bodyMetricResolver'
+
 vi.stubGlobal('defineEventHandler', (fn: any) => fn)
 vi.stubGlobal('defineRouteMeta', () => {})
 vi.stubGlobal('getQuery', (event: any) => event.query || {})
@@ -92,7 +97,8 @@ vi.mock('../../../../../server/utils/nutrition/settings', () => ({
 
 vi.mock('../../../../../server/utils/services/metabolicService', () => ({
   metabolicService: {
-    getMetabolicStatesForRange: vi.fn()
+    getMetabolicStatesForRange: vi.fn(),
+    calculateFuelingPlansForRange: vi.fn()
   }
 }))
 
@@ -202,5 +208,48 @@ describe('GET /api/calendar threshold milestones', () => {
         })
       })
     )
+  })
+
+  it('estimates fueling plans for planned days in one batched range call', async () => {
+    const handler = await getHandler()
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      timezone: 'UTC',
+      weight: 72,
+      nutritionTrackingEnabled: true
+    } as any)
+    vi.mocked(getUserNutritionSettings).mockResolvedValue({} as any)
+    vi.mocked(bodyMetricResolver.resolveEffectiveWeight).mockResolvedValue({ value: 72 } as any)
+    vi.mocked(metabolicService.getMetabolicStatesForRange).mockResolvedValue(new Map())
+    vi.mocked(prisma.plannedWorkout.findMany).mockResolvedValue([
+      { id: 'p1', date: new Date('2026-07-17T00:00:00Z') },
+      { id: 'p2', date: new Date('2026-07-19T00:00:00Z') }
+    ] as any)
+    const plan = (calories: number) => ({
+      success: true,
+      skipped: false,
+      plan: { dailyTotals: { calories, protein: 1, carbs: 2, fat: 3 } }
+    })
+    vi.mocked(metabolicService.calculateFuelingPlansForRange).mockResolvedValue(
+      new Map([
+        ['2026-07-17', plan(2500)],
+        ['2026-07-18', plan(2000)],
+        ['2026-07-19', plan(2700)]
+      ])
+    )
+
+    const result: any = await handler({
+      query: { startDate: '2026-07-16T00:00:00Z', endDate: '2026-07-20T00:00:00Z' }
+    } as any)
+
+    expect(metabolicService.calculateFuelingPlansForRange).toHaveBeenCalledTimes(1)
+    expect(metabolicService.calculateFuelingPlansForRange).toHaveBeenCalledWith(
+      'user-1',
+      new Date('2026-07-17T00:00:00Z'),
+      new Date('2026-07-19T00:00:00Z'),
+      { persist: false }
+    )
+    expect(result.nutritionByDate['2026-07-17'].caloriesGoal).toBe(2500)
+    expect(result.nutritionByDate['2026-07-19'].caloriesGoal).toBe(2700)
+    expect(result.nutritionByDate['2026-07-18']).toBeUndefined()
   })
 })

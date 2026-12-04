@@ -2,7 +2,7 @@ import { requireAuth } from '../../utils/auth-guard'
 import { prisma } from '../../utils/db'
 import { nutritionRepository } from '../../utils/repositories/nutritionRepository'
 import { applyCanonicalNutritionTargets } from '../../utils/nutrition/canonical-targets'
-import { metabolicService } from '../../utils/services/metabolicService'
+import { createMetabolicReadCache, metabolicService } from '../../utils/services/metabolicService'
 
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['nutrition:read'])
@@ -45,7 +45,14 @@ export default defineEventHandler(async (event) => {
   let chainCalibration: any = null
 
   if (dateObj) {
-    const state = await metabolicService.getMetabolicStateForDate(userId, dateObj)
+    // Both calls are read-only, so they can share one set of user/nutrition lookups.
+    const metabolicCache = createMetabolicReadCache()
+    const state = await metabolicService.getMetabolicStateForDate(
+      userId,
+      dateObj,
+      0,
+      metabolicCache
+    )
     startingGlycogen = state.startingGlycogen
     startingFluid = state.startingFluid
 
@@ -55,7 +62,8 @@ export default defineEventHandler(async (event) => {
       dateObj,
       startingGlycogen,
       startingFluid,
-      currentTime
+      currentTime,
+      metabolicCache
     )
     energyPoints = timelineResult.points
     glycogenState = timelineResult.liveStatus

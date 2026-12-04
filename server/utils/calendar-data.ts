@@ -232,15 +232,32 @@ export async function getCalendarDataForUser(
       plannedByDate.get(dateKey)!.push(p)
     }
 
+    const needsPlan = (dateKey: string, dayWorkouts: any[]) => {
+      const existing = nutritionByDate.get(dateKey)
+      return (
+        dayWorkouts.length > 0 && (!existing || (!existing.fuelingPlan && !existing.isManualLock))
+      )
+    }
+    // One batched computation for the span of days that need a plan instead of a
+    // calculateFuelingPlanForDate (≈7 queries) per day; both build days with the same helper.
+    const planDateKeys = [...plannedByDate.entries()]
+      .filter(([dateKey, dayWorkouts]) => needsPlan(dateKey, dayWorkouts))
+      .map(([dateKey]) => dateKey)
+      .sort()
+    const plansByDate = planDateKeys.length
+      ? await metabolicService.calculateFuelingPlansForRange(
+          userId,
+          new Date(`${planDateKeys[0]}T00:00:00Z`),
+          new Date(`${planDateKeys[planDateKeys.length - 1]}T00:00:00Z`),
+          { persist: false }
+        )
+      : new Map()
+
     for (const [dateKey, dayWorkouts] of plannedByDate.entries()) {
       const existing = nutritionByDate.get(dateKey)
       if (!existing || (!existing.fuelingPlan && !existing.isManualLock)) {
         if (dayWorkouts.length > 0) {
-          const date = new Date(`${dateKey}T00:00:00Z`)
-          const planResult = await metabolicService.calculateFuelingPlanForDate(userId, date, {
-            persist: false
-          })
-          const estimate = planResult.plan as any
+          const estimate = plansByDate.get(dateKey)?.plan as any
 
           nutritionByDate.set(dateKey, {
             calories: existing?.calories ?? 0,

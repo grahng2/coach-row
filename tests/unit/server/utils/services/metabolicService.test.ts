@@ -166,6 +166,27 @@ describe('metabolicService smoke coverage', () => {
     expect(result.startingFluid).toBe(120)
   })
 
+  it('getMetabolicStateForDate loads per-user data and each nutrition day once across the walk-back', async () => {
+    vi.mocked(getUserNutritionSettings).mockResolvedValue({ metabolicFloor: 0.6 } as any)
+    vi.mocked(nutritionRepository.getByDate).mockResolvedValue(null as any)
+    vi.mocked(workoutRepository.getForUser).mockResolvedValue([] as any)
+    vi.mocked(plannedWorkoutRepository.list).mockResolvedValue([] as any)
+    vi.mocked(selectRelevantWorkouts).mockReturnValue([] as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ weight: 70 } as any)
+    vi.mocked(calculateEnergyTimeline).mockReturnValue([{ level: 70, fluidDeficit: 10 }] as any)
+
+    const result = await metabolicService.getMetabolicStateForDate(userId, date)
+
+    expect(result).toEqual({ startingGlycogen: 70, startingFluid: 10 })
+    // 5 simulated days back, plus the depth-5 fallback day: 7 distinct dates, 1 lookup each.
+    expect(calculateEnergyTimeline).toHaveBeenCalledTimes(5)
+    expect(nutritionRepository.getByDate).toHaveBeenCalledTimes(7)
+    expect(getUserNutritionSettings).toHaveBeenCalledTimes(1)
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(bodyMetricResolver.resolveEffectiveWeight).toHaveBeenCalledTimes(1)
+    expect(prisma.athleteJourneyEvent.findMany).not.toHaveBeenCalled()
+  })
+
   it('repairMetabolicChain should not throw in base-case fallback path', async () => {
     vi.mocked(getUserNutritionSettings).mockResolvedValue({
       metabolicFloor: 0.5

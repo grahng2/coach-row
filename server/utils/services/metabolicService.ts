@@ -57,6 +57,52 @@ async function resolveWeightKg(
   return effectiveWeight.value || 75
 }
 
+/**
+ * Per-call memo for read-only metabolic lookups. getMetabolicStateForDate walks back up to 5 days
+ * and simulates each one; without this every day re-read timezone/settings/user/weight and the
+ * same Nutrition rows (~90 queries per /api/nutrition/:date). Only share one across calls that
+ * don't write nutrition in between.
+ */
+export interface MetabolicReadCache {
+  userContext?: Promise<{
+    timezone: string
+    settings: any
+    user: { weight?: number | null; weightSourceMode?: string | null; ftp?: number | null } | null
+    weightKg: number
+  }>
+  nutritionByDate: Map<string, Promise<any>>
+}
+
+export function createMetabolicReadCache(): MetabolicReadCache {
+  return { nutritionByDate: new Map() }
+}
+
+function loadUserContext(userId: string, cache: MetabolicReadCache) {
+  cache.userContext ??= (async () => {
+    const [timezone, settings, user] = await Promise.all([
+      getUserTimezone(userId),
+      getUserNutritionSettings(userId),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { weight: true, weightSourceMode: true, ftp: true }
+      })
+    ])
+    const weightKg = await resolveWeightKg(userId, user)
+    return { timezone, settings, user, weightKg }
+  })()
+  return cache.userContext
+}
+
+function getNutritionByDate(userId: string, date: Date, cache: MetabolicReadCache) {
+  const key = date.toISOString()
+  let record = cache.nutritionByDate.get(key)
+  if (!record) {
+    record = nutritionRepository.getByDate(userId, date)
+    cache.nutritionByDate.set(key, record)
+  }
+  return record
+}
+
 interface NutritionPlanSummary {
   windows?: FuelingWindow[]
   dailyTotals?: {
@@ -270,7 +316,8 @@ export const metabolicService = {
     startingGlycogen: number,
     startingFluid: number,
     policy: { includePlannedWorkouts: boolean; synthesizeMealsIfUnlogged: boolean },
-    currentTime: Date = new Date()
+    currentTime: Date = new Date(),
+    cache: MetabolicReadCache = createMetabolicReadCache()
   ): Promise<{
     points: any[]
     dayNutrition: any
@@ -280,20 +327,14 @@ export const metabolicService = {
     weightKg: number
     user: { weight?: number | null; weightSourceMode?: string | null; ftp?: number | null } | null
   }> {
-    const timezone = await getUserTimezone(userId)
-    const settings = await getUserNutritionSettings(userId)
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { weight: true, weightSourceMode: true, ftp: true }
-    })
+    const { timezone, settings, user, weightKg } = await loadUserContext(userId, cache)
 
-    const weightKg = await resolveWeightKg(userId, user)
-
-    const dayWorkouts = policy.includePlannedWorkouts
-      ? await this.getRelevantWorkouts(userId, date, timezone)
-      : await this.getCompletedWorkoutsOnly(userId, date, timezone)
-
-    const dayNutrition = await nutritionRepository.getByDate(userId, date)
+    const [dayWorkouts, dayNutrition] = await Promise.all([
+      policy.includePlannedWorkouts
+        ? this.getRelevantWorkouts(userId, date, timezone)
+        : this.getCompletedWorkoutsOnly(userId, date, timezone),
+      getNutritionByDate(userId, date, cache)
+    ])
 
     const hasLogs = !!(
       dayNutrition &&
@@ -334,6 +375,32 @@ export const metabolicService = {
   },
 
   /**
+   * simulateDayCore with the policy getDailyTimeline uses: CW-76: a day that has already ended
+   * agrees with `finalizeDay` - completed workouts and real logged nutrition only. Today/future
+   * behavior (planned workouts + synthetic meal projection when unlogged) is unchanged.
+   */
+  async simulateDay(
+    userId: string,
+    date: Date,
+    startingGlycogen: number,
+    startingFluid: number,
+    currentTime: Date,
+    cache: MetabolicReadCache
+  ) {
+    const { timezone } = await loadUserContext(userId, cache)
+    const isPast = date < getUserLocalDate(timezone)
+    return this.simulateDayCore(
+      userId,
+      date,
+      startingGlycogen,
+      startingFluid,
+      { includePlannedWorkouts: !isPast, synthesizeMealsIfUnlogged: !isPast },
+      currentTime,
+      cache
+    )
+  },
+
+  /**
    * Calculates the full energy timeline for a specific day.
    * Centralizes logic for workout merging, meal synthesis policy, and timeline generation.
    * Returns both the points (for charts) and the liveStatus (for the tank).
@@ -343,24 +410,11 @@ export const metabolicService = {
     date: Date,
     startingGlycogen: number,
     startingFluid: number,
-    currentTime: Date = new Date()
+    currentTime: Date = new Date(),
+    cache: MetabolicReadCache = createMetabolicReadCache()
   ) {
-    const timezone = await getUserTimezone(userId)
-    const todayLocal = getUserLocalDate(timezone)
-    // CW-76: a day that has already ended agrees with `finalizeDay` - completed workouts and real
-    // logged nutrition only. Today/future behavior (planned workouts + synthetic meal projection
-    // when unlogged) is unchanged.
-    const isPast = date < todayLocal
-
-    const { points, dayNutrition, dayWorkouts, settings, weightKg, user } =
-      await this.simulateDayCore(
-        userId,
-        date,
-        startingGlycogen,
-        startingFluid,
-        { includePlannedWorkouts: !isPast, synthesizeMealsIfUnlogged: !isPast },
-        currentTime
-      )
+    const { points, dayNutrition, dayWorkouts, timezone, settings, weightKg, user } =
+      await this.simulateDay(userId, date, startingGlycogen, startingFluid, currentTime, cache)
 
     const rangeStart = getStartOfDayUTC(timezone, date)
     const rangeEnd = getEndOfDayUTC(timezone, date)
@@ -421,13 +475,15 @@ export const metabolicService = {
    */
   async getMealTargetContext(userId: string, date: Date, now: Date = new Date()) {
     const timezone = await getUserTimezone(userId)
-    const state = await this.getMetabolicStateForDate(userId, date)
+    const cache = createMetabolicReadCache()
+    const state = await this.getMetabolicStateForDate(userId, date, 0, cache)
     const { points, dayNutrition, liveStatus } = await this.getDailyTimeline(
       userId,
       date,
       state.startingGlycogen,
       state.startingFluid,
-      now
+      now,
+      cache
     )
 
     const currentPoint =
@@ -667,15 +723,18 @@ export const metabolicService = {
   async getMetabolicStateForDate(
     userId: string,
     targetDate: Date,
-    recursionDepth: number = 0
+    recursionDepth: number = 0,
+    cache: MetabolicReadCache = createMetabolicReadCache()
   ): Promise<{
     startingGlycogen: number
     startingFluid: number
   }> {
-    const targetRecord = await nutritionRepository.getByDate(userId, targetDate)
     const yesterday = new Date(targetDate)
     yesterday.setUTCDate(targetDate.getUTCDate() - 1)
-    const yesterdayRecord = await nutritionRepository.getByDate(userId, yesterday)
+    const [targetRecord, yesterdayRecord] = await Promise.all([
+      getNutritionByDate(userId, targetDate, cache),
+      getNutritionByDate(userId, yesterday, cache)
+    ])
 
     if (
       targetRecord?.startingGlycogenPercentage != null &&
@@ -698,13 +757,16 @@ export const metabolicService = {
       const yesterdayState = await this.getMetabolicStateForDate(
         userId,
         yesterday,
-        recursionDepth + 1
+        recursionDepth + 1,
+        cache
       )
-      const { points } = await this.getDailyTimeline(
+      const { points } = await this.simulateDay(
         userId,
         yesterday,
         yesterdayState.startingGlycogen,
-        yesterdayState.startingFluid
+        yesterdayState.startingFluid,
+        new Date(),
+        cache
       )
       const lastPoint = points[points.length - 1]
 
@@ -733,7 +795,7 @@ export const metabolicService = {
 
     if (recursionDepth >= 5) {
       const dbValue = yesterdayRecord?.endingGlycogenPercentage
-      const settings = await getUserNutritionSettings(userId)
+      const { settings } = await loadUserContext(userId, cache)
       const metabolicFloor = settings?.metabolicFloor || 0.6
       return {
         startingGlycogen:
@@ -745,18 +807,21 @@ export const metabolicService = {
     const yesterdayState = await this.getMetabolicStateForDate(
       userId,
       yesterday,
-      recursionDepth + 1
+      recursionDepth + 1,
+      cache
     )
-    const { points } = await this.getDailyTimeline(
+    const { points } = await this.simulateDay(
       userId,
       yesterday,
       yesterdayState.startingGlycogen,
-      yesterdayState.startingFluid
+      yesterdayState.startingFluid,
+      new Date(),
+      cache
     )
 
     const lastPoint = points[points.length - 1]
     if (!lastPoint) {
-      const settings = await getUserNutritionSettings(userId)
+      const { settings } = await loadUserContext(userId, cache)
       const metabolicFloor = settings?.metabolicFloor || 0.6
       return {
         startingGlycogen: metabolicFloor * 100,
@@ -1855,17 +1920,11 @@ export const metabolicService = {
    */
   async getMetabolicStatesForRange(userId: string, startDate: Date, endDate: Date) {
     const startTime = Date.now()
-    const timezone = await getUserTimezone(userId)
-    const settings = await getUserNutritionSettings(userId)
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { weight: true, weightSourceMode: true, ftp: true }
-    })
-
-    const weightKg = await resolveWeightKg(userId, user)
+    const cache = createMetabolicReadCache()
+    const { timezone, settings, weightKg } = await loadUserContext(userId, cache)
 
     // 1. Get starting state for the range (recursive but only once)
-    const initialDayState = await this.getMetabolicStateForDate(userId, startDate)
+    const initialDayState = await this.getMetabolicStateForDate(userId, startDate, 0, cache)
 
     // 2. Fetch ALL nutrition and workouts for the entire range upfront
     const rangeStart = getStartOfDayUTC(timezone, startDate)
