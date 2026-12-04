@@ -444,7 +444,11 @@
         <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4">
           Intervals & Peak Efforts
         </h2>
-        <IntervalsAnalysis :workout-id="workout.id" :public-token="token" />
+        <IntervalsAnalysis
+          :workout-id="workout.id"
+          :public-token="token"
+          :rowing="isRowingWorkoutType(workout.type)"
+        />
       </div>
 
       <!-- Advanced Analytics Section -->
@@ -537,6 +541,7 @@
 </template>
 
 <script setup lang="ts">
+  import { isRowingWorkoutType } from '#shared/rowing'
   import { getWorkoutSourceLabel } from '~/utils/workout-source'
   import { getAnalysisStatusColor } from '~/utils/analysis-status'
 

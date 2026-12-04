@@ -2711,6 +2711,7 @@
             >
               <IntervalsAnalysis
                 :workout-id="workout.id"
+                :rowing="isRowing"
                 class="!bg-transparent !border-none !shadow-none !p-6 sm:!p-10"
               />
             </div>
@@ -5898,12 +5899,7 @@
   function shouldShowPowerCurve(workout: any) {
     if (!workout) return false
     // Show power curve if workout has power data (watts stream)
-    const supportedSources = ['strava', 'rouvy', 'intervals', 'fit_file']
-    return (
-      supportedSources.includes(workout.source) &&
-      workout.streams &&
-      (workout.averageWatts || workout.maxWatts)
-    )
+    return Boolean(workout.streams && (workout.averageWatts || workout.maxWatts))
   }
 
   function shouldShowMap(workout: any) {
@@ -5917,18 +5913,13 @@
 
   function shouldShowIntervals(workout: any) {
     if (!workout || !workout.streams) return false
-    const supportedSources = ['strava', 'rouvy', 'intervals', 'fit_file']
-    return (
-      supportedSources.includes(workout.source) &&
-      (workout.streams.watts || workout.streams.heartrate || workout.streams.velocity)
-    )
+    return Boolean(workout.streams.watts || workout.streams.heartrate || workout.streams.velocity)
   }
 
   function shouldShowPacing(workout: any) {
     if (!workout) return false
     // Show timeline/zones if workout has stream data (time-series HR, power, velocity, etc.)
     // OR if it has cached zone data in rawJson (fallback for Whoop, etc.)
-    const supportedSources = ['strava', 'rouvy', 'intervals', 'fit_file', 'whoop']
     const hasRawZones = workout.rawJson?.score?.zone_durations?.length > 0
     const hasStreams =
       workout.streams &&
@@ -5937,7 +5928,7 @@
         workout.streams.velocity ||
         workout.streams.hrZoneTimes ||
         workout.streams.powerZoneTimes)
-    return (supportedSources.includes(workout.source) && hasStreams) || hasRawZones
+    return Boolean(hasStreams || hasRawZones)
   }
 
   function shouldShowDetailedPacing(workout: any) {

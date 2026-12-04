@@ -337,14 +337,15 @@ export default defineEventHandler(async (event) => {
     return stats
   })
 
-  // Sample data for chart (return ~500 points for performance)
-  const sampleRate = Math.max(1, Math.floor(time.length / 500))
+  // Sample data for chart (~2000 points: enough for per-interval charts)
+  const sampleRate = Math.max(1, Math.floor(time.length / 2000))
   const sample = (data: number[]) => (data ? data.filter((_, i) => i % sampleRate === 0) : [])
 
   const chartData = {
     time: sample(time),
     power: hasWatts ? sample(wattsStream!) : [],
     heartrate: hasHr ? sample(hrStream!) : [],
+    cadence: hasCadence ? sample(cadenceStream!) : [],
     pace: velocityStream ? sample(velocityStream!) : [],
     wPrime: wPrime ? sample(wPrime.wPrimeBalance) : [],
     ef: efDecay ? sample(efDecay.efStream) : []

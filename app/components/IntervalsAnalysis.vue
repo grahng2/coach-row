@@ -22,24 +22,6 @@
 
     <!-- Data Display -->
     <div v-else-if="data" class="space-y-12">
-      <!-- Visual Chart -->
-      <div v-if="chartConfig" class="space-y-6">
-        <h3 class="font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.3em]">
-          Dynamic Interval Audit
-        </h3>
-        <div
-          class="h-64 relative bg-white/[0.02] dark:bg-black rounded-2xl border border-white/5 p-4 shadow-inner"
-        >
-          <Line
-            v-if="isChartActive"
-            :data="chartConfig.data"
-            :options="chartConfig.options"
-            :height="250"
-            :destroy-delay="0"
-          />
-        </div>
-      </div>
-
       <!-- Metrics Overview Cards -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <!-- Intervals Count -->
@@ -127,132 +109,97 @@
         </div>
       </div>
 
-      <!-- Intervals Table -->
-      <div class="space-y-6">
-        <div
-          class="flex justify-between items-center group cursor-pointer"
-          @click="
-            () => {
-              showTable = !showTable
-            }
-          "
-        >
-          <div class="flex items-center gap-3">
-            <h3 class="font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.3em]">
-              Telemetry Event Log
-            </h3>
-            <UIcon
-              :name="showTable ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'"
-              class="w-4 h-4 text-zinc-500 group-hover:text-primary-500 transition-colors"
-            />
-          </div>
+      <!-- Interval list: click a row for that interval's chart -->
+      <div class="space-y-4">
+        <div class="flex justify-between items-center">
+          <h3 class="font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.3em]">
+            Intervals
+          </h3>
           <div
             class="px-2 py-0.5 rounded border border-white/10 bg-white/5 font-black uppercase tracking-widest text-[8px] text-zinc-400"
           >
-            Audit Mode: {{ data.detectionMetric }}
+            Source: {{ data.detectionMetric }}
           </div>
         </div>
 
-        <div v-if="showTable" class="overflow-hidden rounded-2xl border border-white/5 shadow-2xl">
-          <table class="min-w-full divide-y divide-white/5">
-            <thead class="bg-white/[0.03] dark:bg-black">
-              <tr>
-                <th
-                  scope="col"
-                  class="px-6 py-4 text-left font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]"
-                >
-                  Metric
-                </th>
-                <th
-                  scope="col"
-                  class="px-6 py-4 text-left font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]"
-                >
-                  Start
-                </th>
-                <th
-                  scope="col"
-                  class="px-6 py-4 text-left font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]"
-                >
-                  Duration
-                </th>
-                <th
-                  scope="col"
-                  class="px-6 py-4 text-left font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]"
-                >
-                  Avg Power
-                </th>
-                <th
-                  scope="col"
-                  class="px-6 py-4 text-left font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em]"
-                >
-                  Avg HR
-                </th>
-              </tr>
-            </thead>
-            <tbody class="bg-white dark:bg-[#09090B] divide-y divide-white/5">
-              <tr
-                v-for="(interval, index) in data.intervals"
-                :key="index"
-                :class="
-                  interval.type === 'WORK'
-                    ? 'bg-primary-500/[0.02]'
-                    : interval.type === 'STEADY'
-                      ? 'bg-cyan-500/[0.02]'
-                      : ''
+        <div
+          class="overflow-hidden rounded-2xl border border-gray-200 dark:border-white/5 divide-y divide-gray-200 dark:divide-white/5"
+        >
+          <div
+            class="hidden md:grid grid-cols-[1.5rem_7rem_repeat(6,minmax(0,1fr))] gap-3 px-4 py-3 font-mono text-[9px] font-black text-zinc-500 uppercase tracking-[0.2em] bg-gray-50 dark:bg-black"
+          >
+            <span />
+            <span>Interval</span>
+            <span>Time</span>
+            <span>Distance</span>
+            <span>{{ rowing ? 'Split' : 'Pace' }}</span>
+            <span>Power</span>
+            <span>HR</span>
+            <span>{{ rowing ? 'SPM' : 'Cadence' }}</span>
+          </div>
+
+          <div v-for="(interval, index) in data.intervals as any[]" :key="index">
+            <button
+              type="button"
+              class="w-full grid grid-cols-[1.5rem_1fr_1fr] md:grid-cols-[1.5rem_7rem_repeat(6,minmax(0,1fr))] gap-x-3 gap-y-1 px-4 py-3 text-left items-center hover:bg-gray-50 dark:hover:bg-white/[0.03] transition-colors"
+              :class="isRestLike(interval.type) ? 'opacity-60' : ''"
+              :aria-expanded="expanded === index"
+              @click="expanded = expanded === index ? null : index"
+            >
+              <UIcon
+                :name="
+                  expanded === index ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'
                 "
-                class="hover:bg-white/[0.02] transition-colors"
+                class="w-4 h-4 text-zinc-500"
+              />
+              <span class="flex flex-col gap-1">
+                <span class="text-sm font-black text-gray-900 dark:text-white">
+                  {{ interval.label || `#${index + 1}` }}
+                </span>
+                <span
+                  class="w-fit px-1.5 py-0.5 rounded border font-black uppercase tracking-widest text-[8px]"
+                  :class="typeBadgeClass(interval.type)"
+                >
+                  {{ interval.type }}
+                </span>
+              </span>
+              <IntervalStat
+                label="Time"
+                :value="formatDuration(interval.duration)"
+                :sub="`@ ${formatTime(interval.start_time)}`"
+              />
+              <IntervalStat label="Distance" :value="formatDistance(interval.distance)" />
+              <IntervalStat :label="rowing ? 'Split' : 'Pace'" :value="formatSpeed(interval)" />
+              <IntervalStat
+                label="Power"
+                :value="interval.avg_power ? `${Math.round(interval.avg_power)} W` : '-'"
+                :sub="interval.max_power ? `max ${Math.round(interval.max_power)}` : ''"
+              />
+              <IntervalStat
+                label="HR"
+                :value="interval.avg_heartrate ? `${Math.round(interval.avg_heartrate)} bpm` : '-'"
+                :sub="interval.max_heartrate ? `max ${Math.round(interval.max_heartrate)}` : ''"
+              />
+              <IntervalStat
+                :label="rowing ? 'SPM' : 'Cadence'"
+                :value="interval.avg_cadence ? String(Math.round(interval.avg_cadence)) : '-'"
+              />
+            </button>
+
+            <div v-if="expanded === index" class="px-4 pb-4">
+              <div
+                v-if="intervalChart(interval)"
+                class="h-56 bg-gray-50 dark:bg-black rounded-xl border border-gray-200 dark:border-white/5 p-3"
               >
-                <td class="px-6 py-4 whitespace-nowrap">
-                  <div
-                    class="inline-block px-2 py-0.5 rounded border font-black uppercase tracking-widest text-[8px]"
-                    :class="[
-                      interval.type === 'WORK'
-                        ? 'border-primary-500/30 text-primary-500 bg-primary-500/5'
-                        : interval.type === 'STEADY'
-                          ? 'border-cyan-500/30 text-cyan-700 dark:text-cyan-400 bg-cyan-500/5'
-                          : interval.type === 'RECOVERY'
-                            ? 'border-blue-500/30 text-blue-400 bg-blue-500/5'
-                            : 'border-zinc-500/30 text-zinc-400 bg-zinc-500/5'
-                    ]"
-                  >
-                    {{ interval.type }}
-                  </div>
-                </td>
-                <td
-                  class="px-6 py-4 whitespace-nowrap font-mono text-xs font-medium text-zinc-500 tabular-nums"
-                >
-                  {{ formatTime(interval.start_time) }}
-                </td>
-                <td
-                  class="px-6 py-4 whitespace-nowrap text-sm font-black text-gray-900 dark:text-white tabular-nums"
-                >
-                  {{ formatDuration(interval.duration) }}
-                </td>
-                <td
-                  class="px-6 py-4 whitespace-nowrap text-sm font-black text-gray-900 dark:text-white tabular-nums"
-                >
-                  <span v-if="interval.avg_power"
-                    >{{ Math.round(interval.avg_power)
-                    }}<span class="text-[10px] ml-1 text-zinc-500 font-bold uppercase opacity-60"
-                      >W</span
-                    ></span
-                  >
-                  <span v-else class="text-zinc-600">-</span>
-                </td>
-                <td
-                  class="px-6 py-4 whitespace-nowrap text-sm font-black text-gray-900 dark:text-white tabular-nums"
-                >
-                  <span v-if="interval.avg_heartrate"
-                    >{{ Math.round(interval.avg_heartrate) }}
-                    <span class="text-[10px] ml-1 text-zinc-500 font-bold uppercase opacity-60"
-                      >bpm</span
-                    ></span
-                  >
-                  <span v-else class="text-zinc-600">-</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                <Line
+                  :data="intervalChart(interval)!.data"
+                  :options="intervalChart(interval)!.options"
+                  :destroy-delay="0"
+                />
+              </div>
+              <p v-else class="text-xs text-zinc-500 py-4">No stream data for this interval.</p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -305,8 +252,26 @@
     Legend,
     Filler
   } from 'chart.js'
-  import { ensureChartJsAnnotationDefaults } from '~/utils/chartjs-annotation'
+  import { formatSplit, speedToSplit } from '#shared/rowing'
   import { formatPace as formatPaceShared } from '~/utils/metrics'
+
+  /** One cell of an interval row; the label shows only on mobile, where there's no header. */
+  const IntervalStat = (p: { label: string; value: string; sub?: string }) =>
+    h('span', { class: 'flex flex-col' }, [
+      h(
+        'span',
+        {
+          class: 'md:hidden font-mono text-[8px] font-black text-zinc-500 uppercase tracking-widest'
+        },
+        p.label
+      ),
+      h(
+        'span',
+        { class: 'text-sm font-black text-gray-900 dark:text-white tabular-nums' },
+        p.value
+      ),
+      p.sub ? h('span', { class: 'font-mono text-[10px] text-zinc-500 tabular-nums' }, p.sub) : null
+    ])
 
   ChartJS.register(
     CategoryScale,
@@ -319,17 +284,11 @@
     Filler
   )
 
-  ensureChartJsAnnotationDefaults()
-
-  const isChartActive = ref(true)
-
-  onBeforeUnmount(() => {
-    isChartActive.value = false
-  })
-
   const props = defineProps<{
     workoutId: string
     publicToken?: string
+    /** Rowing: show split /500m and SPM. */
+    rowing?: boolean
   }>()
 
   const userStore = useUserStore()
@@ -338,7 +297,7 @@
   const loading = ref(true)
   const error = ref<string | null>(null)
   const data = ref<any>(null)
-  const showTable = ref(false)
+  const expanded = ref<number | null>(null)
 
   // Fetch interval data
   async function fetchIntervals() {
@@ -350,6 +309,7 @@
         : `/api/workouts/${props.workoutId}/intervals`
 
       data.value = await $fetch<any, string & {}>(endpoint)
+      chartCache.clear()
     } catch (e: any) {
       console.error('Error fetching intervals:', e)
       error.value = e.data?.message || 'Failed to load interval analysis'
@@ -358,170 +318,115 @@
     }
   }
 
-  // Chart Configuration
-  const chartConfig = computed(() => {
-    if (!data.value?.chartData) return null
+  /** Chart for one interval: power (left axis), HR and stroke rate (right), sliced from chartData. */
+  const chartCache = new Map<number, any>()
+  function intervalChart(interval: any) {
+    const key = interval.start_time
+    if (chartCache.has(key)) return chartCache.get(key)
+
+    const cd = data.value?.chartData
+    const times: number[] = cd?.time || []
+    const idx = times
+      .map((t, i) => (t >= interval.start_time && t <= interval.end_time ? i : -1))
+      .filter((i) => i >= 0)
+    if (idx.length < 2) return null
 
     const isDark = import.meta.client && document.documentElement.classList.contains('dark')
-    const metric = data.value.detectionMetric || 'power'
-
-    // Choose dataset based on detection metric
-    let datasetLabel = 'Power'
-    let datasetData = data.value.chartData.power
-    let color = 'rgb(168, 85, 247)' // Purple
-    let unit = 'W'
-
-    if (metric === 'heartrate' || (!datasetData.length && data.value.chartData.heartrate.length)) {
-      datasetLabel = 'Heart Rate'
-      datasetData = data.value.chartData.heartrate
-      color = 'rgb(239, 68, 68)' // Red
-      unit = 'bpm'
-    } else if (metric === 'pace' || (!datasetData.length && data.value.chartData.pace.length)) {
-      datasetLabel = 'Pace'
-      datasetData = data.value.chartData.pace
-      color = 'rgb(59, 130, 246)' // Blue
-      unit = 'm/s'
-    }
-
-    // Create annotations for intervals.
-    // The chart series is downsampled, and `formatTime` collapses everything past the
-    // first hour to whole minutes, so label strings are ambiguous/duplicated and the
-    // annotation plugin cannot resolve them. Resolve the category index instead.
-    const chartTimes: number[] = data.value.chartData.time || []
-    const indexForTime = (seconds: number) => {
-      if (!chartTimes.length) return 0
-      let lo = 0
-      let hi = chartTimes.length - 1
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if ((chartTimes[mid] as number) < seconds) lo = mid + 1
-        else hi = mid
+    const pick = (series?: number[]) => (series?.length ? idx.map((i) => series[i]) : null)
+    const series = [
+      { label: 'Power', unit: 'W', data: pick(cd.power), color: 'rgb(168, 85, 247)', axis: 'y' },
+      {
+        label: 'Heart Rate',
+        unit: 'bpm',
+        data: pick(cd.heartrate),
+        color: 'rgb(239, 68, 68)',
+        axis: 'y1'
+      },
+      {
+        label: props.rowing ? 'Stroke Rate' : 'Cadence',
+        unit: props.rowing ? 'spm' : 'rpm',
+        data: pick(cd.cadence),
+        color: 'rgb(34, 211, 238)',
+        axis: 'y2'
       }
-      return lo
-    }
+    ].filter((s) => s.data)
+    const tick = isDark ? '#9CA3AF' : '#6B7280'
 
-    const annotations: any = {}
-
-    if (data.value.intervals) {
-      data.value.intervals.forEach((interval: any, index: number) => {
-        // STEADY is the whole-session block emitted for a continuous ride/run; it is
-        // the athlete's entire effort, so it has to be shaded too - just in its own
-        // hue so it never reads as a work rep.
-        const shading =
-          interval.type === 'WORK'
-            ? isDark
-              ? 'rgba(74, 222, 128, 0.1)'
-              : 'rgba(74, 222, 128, 0.2)' // Green tint
-            : interval.type === 'STEADY'
-              ? isDark
-                ? 'rgba(34, 211, 238, 0.18)'
-                : 'rgba(34, 211, 238, 0.22)' // Cyan tint - a STEADY box covers the whole
-              : null // trace, so it needs enough alpha to read against the black panel
-
-        if (shading) {
-          annotations[`box${index}`] = {
-            type: 'box',
-            xMin: indexForTime(interval.start_time),
-            xMax: indexForTime(interval.end_time),
-            backgroundColor: shading,
-            // No `drawTime` here on purpose: `ensureChartJsAnnotationDefaults` now merges
-            // into the plugin's defaults instead of replacing them, so the plugin's own
-            // `afterDatasetsDraw` default applies (CW-422). One source of truth.
-            borderWidth: 0
-          }
-        }
-      })
-    }
-
-    return {
+    const chart = {
       data: {
-        labels: data.value.chartData.time.map((t: number) => formatTime(t)),
-        datasets: [
-          {
-            label: datasetLabel,
-            data: datasetData,
-            borderColor: color,
-            backgroundColor: color.replace('rgb', 'rgba').replace(')', ', 0.1)'),
-            borderWidth: 1.5,
-            pointRadius: 0,
-            pointHoverRadius: 4,
-            fill: true,
-            tension: 0.2
-          }
-        ]
+        labels: idx.map((i) => formatTime((times[i] as number) - interval.start_time)),
+        datasets: series.map((s) => ({
+          label: s.label,
+          data: s.data,
+          yAxisID: s.axis,
+          borderColor: s.color,
+          backgroundColor: s.color,
+          borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 3,
+          tension: 0.2
+        }))
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: {
-          mode: 'index' as const,
-          intersect: false
-        },
+        animation: false as const,
+        interaction: { mode: 'index' as const, intersect: false },
         plugins: {
-          annotation: {
-            annotations
-          },
-          legend: {
-            display: true,
-            labels: {
-              color: isDark ? '#9CA3AF' : '#4B5563'
-            }
-          },
+          legend: { display: true, labels: { color: tick, boxWidth: 10 } },
           tooltip: {
             callbacks: {
-              label: function (context: any) {
-                return `${context.dataset.label}: ${Math.round(context.parsed.y)} ${unit}`
-              },
-              afterBody: function (tooltipItems: any[]) {
-                // Find if we are hovering over an interval
-                const index = tooltipItems[0].dataIndex
-                const time = data.value.chartData.time[index]
-
-                const interval = data.value.intervals.find(
-                  (i: any) =>
-                    i.start_time <= time &&
-                    i.end_time >= time &&
-                    (i.type === 'WORK' || i.type === 'STEADY')
-                )
-
-                if (interval) {
-                  const lines = [
-                    '',
-                    `${interval.type === 'STEADY' ? 'Steady block' : 'Interval'}: ${formatDuration(interval.duration)}`
-                  ]
-                  if (interval.avg_power)
-                    lines.push(`Avg Power: ${Math.round(interval.avg_power)}W`)
-                  if (interval.avg_heartrate)
-                    lines.push(`Avg HR: ${Math.round(interval.avg_heartrate)} bpm`)
-                  return lines
-                }
-                return []
-              }
+              label: (ctx: any) =>
+                `${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} ${series[ctx.datasetIndex]?.unit}`
             }
           }
         },
         scales: {
-          x: {
-            grid: {
-              display: false
-            },
-            ticks: {
-              color: isDark ? '#9CA3AF' : '#6B7280',
-              maxTicksLimit: 8
-            }
-          },
+          x: { grid: { display: false }, ticks: { color: tick, maxTicksLimit: 8 } },
           y: {
-            grid: {
-              color: isDark ? 'rgba(75, 85, 99, 0.2)' : 'rgba(209, 213, 219, 0.4)'
-            },
-            ticks: {
-              color: isDark ? '#9CA3AF' : '#6B7280'
-            }
-          }
+            display: series.some((s) => s.axis === 'y'),
+            position: 'left' as const,
+            grid: { color: isDark ? 'rgba(75, 85, 99, 0.2)' : 'rgba(209, 213, 219, 0.4)' },
+            ticks: { color: tick }
+          },
+          y1: {
+            display: series.some((s) => s.axis === 'y1'),
+            position: 'right' as const,
+            grid: { display: false },
+            ticks: { color: tick }
+          },
+          y2: { display: false }
         }
       }
     }
-  })
+    chartCache.set(key, chart)
+    return chart
+  }
+
+  function isRestLike(type: string) {
+    return type === 'RECOVERY' || type === 'REST'
+  }
+
+  function typeBadgeClass(type: string) {
+    if (type === 'WORK') return 'border-primary-500/30 text-primary-500 bg-primary-500/5'
+    if (type === 'STEADY')
+      return 'border-cyan-500/30 text-cyan-700 dark:text-cyan-400 bg-cyan-500/5'
+    if (isRestLike(type)) return 'border-blue-500/30 text-blue-400 bg-blue-500/5'
+    return 'border-zinc-500/30 text-zinc-400 bg-zinc-500/5'
+  }
+
+  function formatDistance(meters?: number) {
+    if (!meters) return '-'
+    return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`
+  }
+
+  function formatSpeed(interval: any) {
+    const mps =
+      interval.avg_pace ||
+      (interval.distance && interval.duration ? interval.distance / interval.duration : null)
+    if (!mps) return '-'
+    return props.rowing ? formatSplit(speedToSplit(mps)) : formatPace(mps)
+  }
 
   // Computed properties for display logic
   const workIntervals = computed(() => {

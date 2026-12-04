@@ -232,9 +232,14 @@ export default defineEventHandler(async (event) => {
         avgSpeed: Number(i.average_speed)
       }))
     )
+    // Laps that carry only times (Concept2) get stream indices from the time axis.
+    const indexAt = (t: number) => {
+      const idx = time.findIndex((v: number) => v >= t)
+      return idx === -1 ? time.length - 1 : idx
+    }
     return intervals.map((i: any, index: number) => ({
-      start_index: i.start_index,
-      end_index: i.end_index,
+      start_index: i.start_index ?? indexAt(i.start_time),
+      end_index: i.end_index ?? Math.max(indexAt(i.start_time), indexAt(i.end_time) - 1),
       start_time: i.start_time,
       end_time: i.end_time,
       duration: i.duration || i.end_time - i.start_time,
@@ -406,7 +411,7 @@ export default defineEventHandler(async (event) => {
   const enrichedIntervals = enrich(finalIntervals)
 
   // 5. CHART DATA
-  const sampleRate = Math.max(1, Math.floor(time.length / 500))
+  const sampleRate = Math.max(1, Math.floor(time.length / 2000))
   const sample = (data: number[]) => (data ? data.filter((_, i) => i % sampleRate === 0) : [])
 
   const chartData: {
@@ -414,6 +419,7 @@ export default defineEventHandler(async (event) => {
     power: number[]
     smoothedPower: number[]
     heartrate: number[]
+    cadence: number[]
     pace: number[]
     wPrime: number[]
     ef: number[]
@@ -423,6 +429,7 @@ export default defineEventHandler(async (event) => {
     power: hasWatts ? sample(wattsStream!) : [],
     smoothedPower: hasWatts ? sample(calculateRollingNormalizedPower(wattsStream!)) : [],
     heartrate: hasHr ? sample(hrStream!) : [],
+    cadence: hasCadence ? sample(cadenceStream!) : [],
     pace: velocityStream ? sample(velocityStream!) : [],
     wPrime: wPrime ? sample(wPrime.wPrimeBalance) : [],
     ef: efDecay ? sample(efDecay.efStream) : []
