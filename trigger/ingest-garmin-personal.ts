@@ -51,7 +51,15 @@ export const ingestGarminPersonalTask = task({
 
     await prisma.integration.update({
       where: { id: integration.id },
-      data: { syncStatus: 'SYNCING', errorMessage: null }
+      data: {
+        syncStatus: 'SYNCING',
+        errorMessage: null,
+        // ingest-all throttles on this (lastSyncAt only moves on success).
+        settings: {
+          ...((integration.settings as Record<string, any>) || {}),
+          lastAttemptAt: new Date().toISOString()
+        }
+      }
     })
 
     let imported = 0

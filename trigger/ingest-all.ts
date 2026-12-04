@@ -14,6 +14,8 @@ import {
   isTaskRunningForUser
 } from '../server/utils/task-dispatcher'
 
+const GARMIN_PERSONAL_MIN_GAP_MS = 30 * 60 * 1000
+
 export const ingestAllTask = task({
   id: 'ingest-all',
   maxDuration: 21600, // 6 hours to allow for sequential sub-tasks (especially historical syncs)
@@ -160,6 +162,28 @@ export const ingestAllTask = task({
             payload: { userId, startDate, endDate }
           })
           break
+        case 'garmin_personal': {
+          // ~20 requests per sync against a ~100-request Garmin rate window; the app syncs
+          // all every 5 min, so Garmin is only included every 30 min. "Sync Now" on its card
+          // still syncs right away.
+          // ponytail: fixed 30-min gap; make it a setting if someone wants fresher Garmin data.
+          const lastAttempt = (integration.settings as any)?.lastAttemptAt
+          if (lastAttempt && Date.now() - Date.parse(lastAttempt) < GARMIN_PERSONAL_MIN_GAP_MS) {
+            logger.log('⏭️ garmin_personal: attempted < 30 min ago, skipping (rate limit)')
+            break
+          }
+          tasksTrigger.push({
+            taskId: 'ingest-garmin-personal',
+            payload: { userId, startDate, endDate }
+          })
+          break
+        }
+        case 'concept2':
+          tasksTrigger.push({
+            taskId: 'ingest-concept2',
+            payload: { userId, startDate, endDate }
+          })
+          break
         default:
           logger.warn(`Unknown provider: ${integration.provider}`)
       }
@@ -200,6 +224,9 @@ export const ingestAllTask = task({
         if (item.taskId === 'ingest-rouvy' && i.provider === 'rouvy') return true
         if (item.taskId === 'ingest-wahoo' && i.provider === 'wahoo') return true
         if (item.taskId === 'ingest-ultrahuman' && i.provider === 'ultrahuman') return true
+        if (item.taskId === 'ingest-garmin-personal' && i.provider === 'garmin_personal')
+          return true
+        if (item.taskId === 'ingest-concept2' && i.provider === 'concept2') return true
         return false
       })
 
