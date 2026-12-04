@@ -31,25 +31,33 @@ export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['chat:write'])
   const userId = user.id
 
-  // Create a new chat room
-  const newRoom = await prisma.chatRoom.create({
-    data: {
-      name: 'New Chat', // Could be dynamic or user-provided
-      avatar: '/media/logo.webp',
-      lastMessageAt: new Date(),
-      users: {
-        create: [{ userId: userId }]
-      }
+  // Reuse an untouched empty room instead of piling up empty "New Chat" rooms.
+  const roomInclude = { users: { include: { user: true } }, messages: true } as const
+  const emptyRoom = await prisma.chatRoom.findFirst({
+    where: {
+      deletedAt: null,
+      name: 'New Chat',
+      users: { some: { userId } },
+      messages: { none: {} },
+      turns: { none: {} }
     },
-    include: {
-      users: {
-        include: {
-          user: true
+    orderBy: { createdAt: 'desc' },
+    include: roomInclude
+  })
+
+  const newRoom =
+    emptyRoom ??
+    (await prisma.chatRoom.create({
+      data: {
+        name: 'New Chat', // Could be dynamic or user-provided
+        avatar: '/media/logo.webp',
+        lastMessageAt: new Date(),
+        users: {
+          create: [{ userId: userId }]
         }
       },
-      messages: true
-    }
-  })
+      include: roomInclude
+    }))
 
   // Format for vue-advanced-chat
   return {

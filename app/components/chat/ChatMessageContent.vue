@@ -188,6 +188,8 @@
     if (typeof value !== 'string') return ''
     // Escape Vue-style double curly braces to prevent MDC from trying to evaluate them
     let sanitized = value.replaceAll('{{', '&#123;&#123;').replaceAll('}}', '&#125;&#125;')
+    // A bare number answer like "18." would parse as an empty ordered list starting at 18.
+    sanitized = sanitized.replace(/^(\s*\d+)\.(\s*)$/, '$1\\.$2')
     // Ensure code blocks are properly closed to avoid MDC parsing errors (basic check)
     const codeBlockCount = (sanitized.match(/```/g) || []).length
     if (codeBlockCount % 2 !== 0) {
@@ -228,7 +230,10 @@
         <div
           class="prose prose-sm dark:prose-invert max-w-none [&_p]:my-1 [&_p]:leading-7 [&_p]:text-pretty"
         >
-          <ChatMdcContent :value="toMdcSafeText(part.text)" />
+          <ChatMdcContent
+            :value="toMdcSafeText(part.text)"
+            :cache-key="`chat-mdc-${message.id}-${index}`"
+          />
         </div>
         <div
           v-if="isUserMessage && message.metadata?.editedAt"

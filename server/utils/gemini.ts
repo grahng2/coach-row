@@ -793,8 +793,8 @@ export function buildGoogleProviderOptions(
   const resolvedModelId = resolveModelId(modelId)
   const providerOptions: any = {}
 
-  if (resolvedModelId.includes('gemini-3')) {
-    // Gemini 3 uses level.
+  if (/gemini-[3-9]/.test(resolvedModelId)) {
+    // Gemini 3+ (incl. Gemini 4) uses level.
     // Gemini 3 Pro supports 'low' and 'high'
     // Gemini 3 Flash supports 'minimal', 'low', 'medium', 'high'
     let level = thinkingLevel

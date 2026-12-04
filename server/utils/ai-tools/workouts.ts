@@ -564,7 +564,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
   }),
 
   create_manual_workout: tool({
-    description: 'Log a completed workout manually when it was not imported from a device or app.',
+    description:
+      'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put the interval splits in the description. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
     inputSchema: z.object({
       title: z.string().describe('Workout title'),
       date: z.string().describe('Workout date/time (ISO string or YYYY-MM-DD)'),
@@ -574,6 +575,14 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       distance_meters: z.number().optional().describe('Distance in meters'),
       tss: z.number().optional().describe('Training Stress Score'),
       rpe: z.number().int().min(1).max(10).optional().describe('Rate of perceived exertion (1-10)'),
+      average_watts: z.number().positive().optional().describe('Average power (W)'),
+      average_hr: z.number().int().positive().optional().describe('Average heart rate (bpm)'),
+      max_hr: z.number().int().positive().optional().describe('Max heart rate (bpm)'),
+      average_cadence: z
+        .number()
+        .positive()
+        .optional()
+        .describe('Average cadence; stroke rate (spm) for rowing'),
       planned_workout_id: z
         .string()
         .optional()
@@ -589,6 +598,10 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       distance_meters,
       tss,
       rpe,
+      average_watts,
+      average_hr,
+      max_hr,
+      average_cadence,
       planned_workout_id
     }) => {
       const parsedDate = new Date(date)
@@ -610,6 +623,11 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           tss: tss ?? null,
           rpe: rpe ?? null,
           sessionRpe: rpe ? Math.round(rpe * (duration_seconds / 60)) : null,
+          averageWatts: average_watts ? Math.round(average_watts) : null,
+          averageHr: average_hr ?? null,
+          maxHr: max_hr ?? null,
+          averageCadence: average_cadence ? Math.round(average_cadence) : null,
+          averageSpeed: distance_meters ? distance_meters / duration_seconds : null,
           plannedWorkoutId: planned_workout_id || null
         })
 
@@ -648,6 +666,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
             type: workout.type,
             date: formatUserDate(workout.date, timezone),
             duration_seconds: workout.durationSec,
+            distance_meters: workout.distanceMeters,
             tss: workout.tss,
             rpe: workout.rpe
           }

@@ -212,7 +212,13 @@
   const normalizedStatus = computed(() =>
     typeof props.status === 'string' ? props.status : String(props.status || '')
   )
-  const showTypingIndicator = computed(() => normalizedStatus.value === 'streaming')
+  // Only one "typing" indicator: skip ours when the list already shows the page's typing
+  // placeholder or the in-progress assistant reply.
+  const showTypingIndicator = computed(() => {
+    if (normalizedStatus.value !== 'streaming') return false
+    const last = (filteredMessages.value as any[]).at(-1)
+    return !(last?.role === 'assistant' || last?.metadata?.syntheticTyping)
+  })
   const getToolArtifactSignature = (entries: any[]) =>
     (Array.isArray(entries) ? entries : []).map((entry: any) => ({
       id: entry?.id || entry?.toolCallId || null,

@@ -39,8 +39,8 @@ describe('selectToolsForSkills', () => {
       { useTools: true }
     )
 
-    expect(Object.keys(tools)).toEqual(['ticket_create', 'ticket_get'])
-    expect(tools).not.toHaveProperty('get_planned_workouts')
+    // get_planned_workouts is a core tool; sync_data stays disabled for chat.
+    expect(Object.keys(tools)).toEqual(['ticket_create', 'ticket_get', 'get_planned_workouts'])
     expect(tools).not.toHaveProperty('sync_data')
   })
 

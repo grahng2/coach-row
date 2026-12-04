@@ -13,6 +13,7 @@ const {
   buildEmptyResponseFallbackFromToolResults,
   buildReadRepairSystemInstruction,
   getHardcodedChatProviderOptions,
+  dropInvalidModelMessages,
   buildWriteRepairSystemInstruction,
   buildTurnExecutionSkillConfig,
   findApprovedToolContinuation,
@@ -304,7 +305,7 @@ describe('normalizeMessagesForSdk', () => {
 })
 
 describe('buildTurnExecutionSkillConfig', () => {
-  it('scopes tools and prompt fragments to the selected skills', async () => {
+  it('scopes tools (routed skills + core tools) and prompt fragments', async () => {
     const result = await buildTurnExecutionSkillConfig({
       allTools: {
         ticket_create: { needsApproval: async () => true },
@@ -320,18 +321,22 @@ describe('buildTurnExecutionSkillConfig', () => {
       aiRequireToolApproval: true
     })
 
-    expect(result.selectedToolNames).toEqual(['ticket_create', 'ticket_get'])
+    expect(result.selectedToolNames).toEqual([
+      'ticket_create',
+      'ticket_get',
+      'get_planned_workouts'
+    ])
     expect(result.tools).toMatchObject({
       ticket_create: {},
-      ticket_get: {}
+      ticket_get: {},
+      get_planned_workouts: {}
     })
-    expect(result.tools).not.toHaveProperty('get_planned_workouts')
     expect(result.systemInstruction).toContain('## Support Skill')
     expect(result.systemInstruction).toContain('## Active Approval Rules')
     expect(result.systemInstruction).toContain('`ticket_create`')
   })
 
-  it('keeps the fallback skill tool-free', async () => {
+  it('exposes every tool on a fallback plain-chat turn', async () => {
     const result = await buildTurnExecutionSkillConfig({
       allTools: {
         ticket_create: {},
@@ -347,8 +352,7 @@ describe('buildTurnExecutionSkillConfig', () => {
       }
     })
 
-    expect(result.selectedToolNames).toEqual([])
-    expect(result.tools).toEqual({})
+    expect(result.selectedToolNames).toEqual(['ticket_create', 'get_planned_workouts'])
     expect(result.systemInstruction).toContain('## General Chat Skill')
     expect(result.systemInstruction).not.toContain('Use planning read tools')
   })
@@ -788,5 +792,57 @@ describe('chat room summary scheduling', () => {
     ).resolves.toBe(false)
 
     expect(dispatchTaskMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('dropInvalidModelMessages', () => {
+  it('keeps valid model messages and reports the malformed ones', () => {
+    const { valid, dropped } = dropInvalidModelMessages([
+      { role: 'user', content: 'hej' },
+      { role: 'tool', content: [{ type: 'tool-approval-response', approvalId: 'a1' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'svar' }] },
+      { role: 'bogus', content: 'x' }
+    ])
+    expect(valid.map((m: any) => m.role)).toEqual(['user', 'assistant'])
+    expect(dropped.map((d) => d.index)).toEqual([1, 3])
+  })
+})
+
+describe('buildApprovedContinuationConfirmation for workouts', () => {
+  it('confirms workout writes in the athlete language', () => {
+    const result = { success: true, workout: { title: 'UT2 30 min', date: '2026-11-30' } }
+    expect(buildApprovedContinuationConfirmation('create_manual_workout', result, 'Swedish')).toBe(
+      'Passet är sparat: UT2 30 min (2026-11-30).'
+    )
+    expect(buildApprovedContinuationConfirmation('update_workout', result, 'English')).toBe(
+      'Workout updated: UT2 30 min (2026-11-30).'
+    )
+  })
+})
+
+describe('dropInvalidModelMessages orphan handling', () => {
+  it('removes tool calls whose (invalid) tool result was dropped', () => {
+    const { valid } = dropInvalidModelMessages([
+      { role: 'user', content: 'Visa passet' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', toolCallId: 'c1', toolName: 'get_workout_details', input: {} }
+        ]
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'c1',
+            toolName: 'get_workout_details',
+            output: { type: 'Rowing' }
+          }
+        ]
+      },
+      { role: 'user', content: 'Tack' }
+    ])
+    expect(valid.map((m: any) => m.role)).toEqual(['user', 'user'])
   })
 })

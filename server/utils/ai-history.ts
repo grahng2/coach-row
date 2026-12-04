@@ -1,4 +1,5 @@
 import { convertToModelMessages } from 'ai'
+import { inlineLocalUploadParts } from './storage'
 
 function toJsonSafe(value: any, seen: WeakSet<object> = new WeakSet()): any {
   if (value === null) return null
@@ -95,6 +96,29 @@ function buildCoreToolCallPart(
   }
 }
 
+const TOOL_OUTPUT_TYPES = new Set([
+  'text',
+  'json',
+  'error-text',
+  'error-json',
+  'content',
+  'execution-denied'
+])
+
+/**
+ * True only for an AI SDK tool output wrapper ({ type: 'json', value } etc.). A raw result that
+ * merely has its own `type` field (e.g. a workout: { type: 'Rowing', ... }) is NOT a wrapper;
+ * treating it as one produced an invalid tool message and failed every later turn in the room.
+ */
+export function isToolOutputWrapper(value: any): boolean {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    TOOL_OUTPUT_TYPES.has(value.type) &&
+    ('value' in value || value.type === 'execution-denied')
+  )
+}
+
 function normalizeToolResultPart(part: any) {
   const rawOutput =
     part?.result !== undefined
@@ -105,12 +129,11 @@ function normalizeToolResultPart(part: any) {
           ? part.output
           : undefined
 
-  const output =
-    rawOutput && typeof rawOutput === 'object' && typeof rawOutput.type === 'string'
-      ? rawOutput
-      : typeof rawOutput === 'string'
-        ? { type: 'text', value: rawOutput }
-        : { type: 'json', value: rawOutput ?? null }
+  const output = isToolOutputWrapper(rawOutput)
+    ? rawOutput
+    : typeof rawOutput === 'string'
+      ? { type: 'text', value: rawOutput }
+      : { type: 'json', value: rawOutput ?? null }
 
   return {
     type: 'tool-result',
@@ -234,6 +257,8 @@ export async function transformHistoryToCoreMessages(historyMessages: any[]) {
     // values like Date objects. History messages can contain Date fields
     // (createdAt/updatedAt) and tool outputs may include Dates too.
     const safeMsg = toJsonSafe(msg)
+    // Dev local uploads live on localhost, which the AI SDK won't download: inline them.
+    await inlineLocalUploadParts([safeMsg])
 
     // Use SDK helper
     const converted = await convertToModelMessages([safeMsg])

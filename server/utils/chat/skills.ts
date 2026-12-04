@@ -192,7 +192,8 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_current_plan',
       'get_planned_workout_details',
       'get_planned_workout_structure',
-      'get_training_availability'
+      'get_training_availability',
+      'search_workout_library'
     ],
     instructionFragment: `## Planning Read Skill
 
@@ -230,7 +231,9 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'delete_workout',
       'modify_training_plan_structure',
       'get_training_availability',
-      'update_training_availability'
+      'update_training_availability',
+      'search_workout_library',
+      'save_to_workout_library'
     ],
     instructionFragment: `## Planning Write Skill
 
@@ -292,10 +295,11 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   workout_update: {
     id: 'workout_update',
     description:
-      'Completed workout mutation workflows: update an existing workout record, its notes, tags, or metadata.',
+      'Completed workout mutation workflows: log a completed workout that was not imported (e.g. from a photo or screenshot of an erg/PM5 screen or a described past session), or update an existing workout record, its notes, tags, or metadata.',
     toolNames: [
       'search_workouts',
       'get_workout_details',
+      'create_manual_workout',
       'update_workout',
       'update_workout_notes',
       'update_workout_tags',
@@ -370,7 +374,13 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
     id: 'recommendations',
     description:
       'Recommendation workflows: inspect recommendation details, list pending recommendations, or generate a workout recommendation.',
-    toolNames: ['recommend_workout', 'get_recommendation_details', 'list_pending_recommendations'],
+    toolNames: [
+      'recommend_workout',
+      'get_recommendation_details',
+      'list_pending_recommendations',
+      'accept_recommendation',
+      'dismiss_recommendation'
+    ],
     instructionFragment: `## Recommendations Skill
 
 - Use recommendation tools when the athlete asks what workout is recommended, wants recommendation details, or wants to review pending recommendations.
@@ -416,7 +426,9 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'generate_report',
       'create_chart',
       'calculate_training_metrics',
-      'perform_calculation'
+      'perform_calculation',
+      'get_daily_summary',
+      'get_integrations_status'
     ],
     instructionFragment: `## Analysis Skill
 
@@ -449,7 +461,14 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_metabolic_strategy',
       'get_daily_fueling_status',
       'get_meal_recommendations',
-      'lock_meal_to_plan'
+      'lock_meal_to_plan',
+      'search_food_database',
+      'lookup_food_barcode',
+      'show_nutrition_plan',
+      'create_nutrition_plan',
+      'swap_planned_meal',
+      'complete_planned_meal',
+      'export_grocery_list'
     ],
     instructionFragment: `## Nutrition Skill
 
@@ -1386,10 +1405,26 @@ export async function classifyChatSkills(
   }
 }
 
+/** Tools every tool-enabled turn gets regardless of routing (Coach Row agent basics). */
+export const CHAT_CORE_TOOL_NAMES = [
+  'get_current_time',
+  'resolve_temporal_reference',
+  'get_user_profile',
+  'get_sport_settings',
+  'get_recent_workouts',
+  'search_workouts',
+  'get_workout_details',
+  'create_manual_workout',
+  'update_workout',
+  'get_planned_workouts',
+  'create_planned_workout',
+  'update_planned_workout'
+]
+
 export function selectToolsForSkills(
   allTools: Record<string, any>,
   skillIds: ChatSkillId[],
-  options: { useTools?: boolean } = {}
+  options: { useTools?: boolean; exposeAll?: boolean } = {}
 ) {
   if (!options.useTools) return {}
 
@@ -1403,14 +1438,22 @@ export function selectToolsForSkills(
     selectedSkillIds.flatMap((skillId) => CHAT_SKILL_MANIFESTS[skillId]?.contextFlags || [])
   )
 
-  const selectedToolNames = uniq([
-    ...selectedSkillIds.flatMap((skillId) => CHAT_SKILL_MANIFESTS[skillId]?.toolNames || []),
-    ...(contextFlags.includes('time') ? ['get_current_time'] : []),
-    ...(contextFlags.includes('date_context') ? ['resolve_temporal_reference'] : [])
-  ]).filter((toolName) => !isChatToolTemporarilyDisabled(toolName))
-
+  // exposeAll: plain-chat / uncertain routing gets every tool so nothing is unreachable.
+  // Otherwise: the routed skills' tools plus a small core that common requests need, which
+  // keeps the prompt (tool schemas are ~15k tokens in total) small and the reply fast.
+  const selectedToolNames = options.exposeAll
+    ? Object.keys(allTools)
+    : uniq([
+        ...CHAT_CORE_TOOL_NAMES,
+        ...selectedSkillIds.flatMap((skillId) => CHAT_SKILL_MANIFESTS[skillId]?.toolNames || []),
+        ...(contextFlags.includes('time') ? ['get_current_time'] : []),
+        ...(contextFlags.includes('date_context') ? ['resolve_temporal_reference'] : [])
+      ])
   const selectedTools = Object.fromEntries(
-    Object.entries(allTools).filter(([toolName]) => selectedToolNames.includes(toolName))
+    Object.entries(allTools).filter(
+      ([toolName]) =>
+        selectedToolNames.includes(toolName) && !isChatToolTemporarilyDisabled(toolName)
+    )
   )
 
   return filterChatToolsForChat(selectedTools)

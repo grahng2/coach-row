@@ -1,4 +1,5 @@
 import { convertToModelMessages } from 'ai'
+import { inlineLocalUploadParts } from '../storage'
 import { toPrismaInputJsonValue } from '../prisma-json'
 import { normalizeCoreMessagesForGemini } from './core-message-normalizer'
 
@@ -274,6 +275,14 @@ export function expandStoredChatMessage(message: any) {
     parts.push({ type: 'text', text: message.content })
   } else if (metadata.turnStatus === 'INTERRUPTED' && !shouldHideEmptyFailure) {
     parts.push({ type: 'text', text: 'Response interrupted before completion.' })
+  } else if (
+    (metadata.turnStatus === 'FAILED' || metadata.turnStatus === 'INTERRUPTED') &&
+    parts.length === 0
+  ) {
+    // A message with no parts isn't rendered at all, which also hid its status row (error +
+    // Retry) and left the user's question unanswered with no way forward. (Failed replies are
+    // excluded from model history, so this text never reaches the model.)
+    parts.push({ type: 'text', text: "This reply couldn't be completed." })
   }
 
   if (parts.length === 0 && !shouldHideEmptyFailure && !shouldHideUntilContent) {
@@ -302,6 +311,8 @@ export function expandStoredChatMessages(messages: any[]) {
 
 export async function buildModelMessagesFromStoredChatMessages(messages: any[], tools: any) {
   const historyMessages = expandStoredChatMessages(messages)
+  // Dev local uploads live on localhost, which the AI SDK won't download: inline them.
+  await inlineLocalUploadParts(historyMessages as any[])
   const coreMessages = await convertToModelMessages(historyMessages as any, { tools: tools as any })
   return normalizeCoreMessagesForGemini(coreMessages)
 }

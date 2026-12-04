@@ -158,7 +158,7 @@ export const summarizeChatTask = task({
       const { text: title, usage: titleUsage } = await generateText({
         model: google('gemini-flash-lite-latest'),
         instructions:
-          'Generate a 2-4 word catchy title for this conversation based on the user prompt. No quotes, just the title.',
+          'Generate a 2-4 word catchy title for this conversation based on the user prompt, written in the same language as the conversation. No quotes, just the title.',
         prompt: conversationText
       })
       newTitle = title.trim().replace(/^"|"$/g, '')

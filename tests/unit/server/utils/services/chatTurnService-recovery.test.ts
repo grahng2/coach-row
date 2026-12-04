@@ -318,3 +318,12 @@ describe('chat turn restart recovery', () => {
     expect(mocks.updateMany).not.toHaveBeenCalled()
   })
 })
+
+describe('stoppedReplyText', () => {
+  it('marks a stopped reply and drops dangling markdown', async () => {
+    const { stoppedReplyText } =
+      await import('../../../../../server/utils/services/chatTurnService')
+    expect(stoppedReplyText('Vecka 1: UT2\n\n*')).toBe('Vecka 1: UT2\n\n_Stopped._')
+    expect(stoppedReplyText(' ')).toBe('Stopped.')
+  })
+})

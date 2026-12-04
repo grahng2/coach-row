@@ -463,3 +463,37 @@ describe('transformHistoryToCoreMessages', () => {
     expect((toolMessage!.content as any[])[0].toolName).toBe('log_meal')
   })
 })
+
+describe('tool results with their own `type` field', () => {
+  it('wraps a raw workout result instead of mistaking it for an output wrapper', async () => {
+    const { modelMessageSchema } = await import('ai')
+    const { transformHistoryToCoreMessages, isToolOutputWrapper } = await import('./ai-history')
+    expect(isToolOutputWrapper({ type: 'Rowing', title: 'UT2' })).toBe(false)
+    expect(isToolOutputWrapper({ type: 'json', value: {} })).toBe(true)
+
+    const core = await transformHistoryToCoreMessages([
+      { role: 'user', parts: [{ type: 'text', text: 'Visa passet' }] },
+      {
+        role: 'assistant',
+        parts: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'get_workout_details', input: {} }]
+      },
+      {
+        role: 'tool',
+        parts: [
+          {
+            type: 'tool-result',
+            toolCallId: 'c1',
+            toolName: 'get_workout_details',
+            result: { id: 'w1', type: 'Rowing', title: 'UT2', tss: null }
+          }
+        ]
+      }
+    ])
+    const toolMessage = core.find((m: any) => m.role === 'tool')
+    expect(toolMessage.content[0].output).toEqual({
+      type: 'json',
+      value: { id: 'w1', type: 'Rowing', title: 'UT2', tss: null }
+    })
+    expect(modelMessageSchema.safeParse(toolMessage).success).toBe(true)
+  })
+})

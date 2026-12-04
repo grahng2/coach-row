@@ -3,7 +3,9 @@ import { executeChatTurn } from './turn-executor'
 import { chatTurnService } from '../services/chatTurnService'
 import { formatErrorForLog } from '../errorFormatter'
 
-const DEFAULT_POLL_INTERVAL_MS = 250
+// Each idle poll costs 2 queries; dev polls 1/s to keep the DB log quiet (a new turn
+// starts up to 1 s later). Production keeps 250 ms for chat latency.
+const DEFAULT_POLL_INTERVAL_MS = process.env.NODE_ENV === 'development' ? 1000 : 250
 const DEFAULT_RECOVERY_INTERVAL_MS = 30_000
 const DEFAULT_CONCURRENCY = 2
 
@@ -40,7 +42,11 @@ class ChatTurnRunner {
     }, this.recoveryIntervalMs)
 
     void this.pump()
-    void this.recoverStaleTurns()
+    // Dev: a code reload replaces the server worker and kills its in-flight turns. A fresh
+    // runner owns nothing yet, so anything still "running" from before it started is dead;
+    // requeue it now instead of after the 2-minute heartbeat timeout.
+    // ponytail: assumes a single dev process; never enabled outside development.
+    void this.recoverStaleTurns(process.env.NODE_ENV === 'development' ? 0 : undefined)
   }
 
   stop() {
@@ -88,12 +94,16 @@ class ChatTurnRunner {
     }
   }
 
-  private async recoverStaleTurns() {
+  private async recoverStaleTurns(heartbeatTimeoutMs?: number) {
     if (this.recovering) return
     this.recovering = true
 
     try {
-      const recoveredCount = await chatTurnService.recoverStaleTurns(new Date(), this.workerId)
+      const recoveredCount = await chatTurnService.recoverStaleTurns(
+        new Date(),
+        this.workerId,
+        heartbeatTimeoutMs
+      )
       if (recoveredCount > 0) {
         void this.pump()
       }

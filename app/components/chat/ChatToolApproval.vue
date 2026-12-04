@@ -40,11 +40,60 @@
     return String(props.result)
   })
   const resultLabel = computed(() => resultText.value.toLowerCase())
-  const isApprovedResult = computed(
-    () =>
-      resultLabel.value.includes('confirmed') ||
-      resultLabel.value.includes('approved') ||
-      resultLabel.value === 'approved'
+  // After approval the card receives the tool's result object; treat it as approved unless it
+  // reports an error or an explicit denial (it used to fall through and render raw JSON).
+  const resultObject = computed(() =>
+    props.result && typeof props.result === 'object' ? (props.result as Record<string, any>) : null
+  )
+  const resultError = computed(() => {
+    const error = resultObject.value?.error
+    return typeof error === 'string' ? error : error ? 'The action failed.' : ''
+  })
+  const isApprovedResult = computed(() =>
+    resultObject.value
+      ? !resultError.value && resultObject.value.approved !== false
+      : resultLabel.value.includes('confirmed') || resultLabel.value.includes('approved')
+  )
+  const resultDisplay = computed(() => {
+    if (isApprovedResult.value) return 'Approved'
+    if (resultError.value) return resultError.value
+    if (/cancel|denied|declin/.test(resultLabel.value)) return 'Cancelled'
+    return resultText.value
+  })
+
+  // Human-readable argument rows instead of a raw JSON dump.
+  const argRows = computed(() =>
+    Object.entries(props.toolCall.args || {})
+      .filter(([, value]) => value !== null && value !== undefined && value !== '')
+      .map(([key, value]) => {
+        // Friendlier units: duration_seconds → "30 min", distance_meters → "7.0 km".
+        if (/_seconds$/.test(key) && typeof value === 'number') {
+          const minutes = value / 60
+          return {
+            label: key
+              .replace(/_seconds$/, '')
+              .replace(/_/g, ' ')
+              .replace(/^./, (c) => c.toUpperCase()),
+            value: minutes >= 1 ? `${Number(minutes.toFixed(1))} min` : `${value} s`
+          }
+        }
+        if (/_meters$/.test(key) && typeof value === 'number') {
+          return {
+            label: key
+              .replace(/_meters$/, '')
+              .replace(/_/g, ' ')
+              .replace(/^./, (c) => c.toUpperCase()),
+            value: value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${value} m`
+          }
+        }
+        return {
+          label: key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+          value:
+            typeof value === 'object'
+              ? JSON.stringify(value).slice(0, 160)
+              : String(value).slice(0, 240)
+        }
+      })
   )
 
   // Format tool name for display
@@ -53,11 +102,6 @@
       .split('_')
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ')
-  }
-
-  // Format JSON for display
-  const formatJson = (obj: any) => {
-    return JSON.stringify(obj, null, 2)
   }
 
   // Reset submitting if the parent provides a result (approval was processed)
@@ -169,10 +213,12 @@
             compact
             class="mb-2"
           />
-          <pre
-            v-if="!isSupportTicketTool"
-            class="text-[10px] text-gray-600 dark:text-gray-400 overflow-x-auto"
-          ><code>{{ formatJson(toolCall.args) }}</code></pre>
+          <dl v-if="!isSupportTicketTool" class="space-y-0.5 text-xs">
+            <div v-for="row in argRows" :key="row.label" class="flex gap-2">
+              <dt class="shrink-0 text-gray-500 dark:text-gray-400">{{ row.label }}:</dt>
+              <dd class="min-w-0 break-words text-gray-800 dark:text-gray-200">{{ row.value }}</dd>
+            </div>
+          </dl>
         </div>
 
         <!-- Result State -->
@@ -183,7 +229,7 @@
             class="w-5 h-5"
           />
           <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
-            {{ isApprovedResult ? 'Approved' : resultText }}
+            {{ resultDisplay }}
           </span>
         </div>
 

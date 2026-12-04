@@ -27,7 +27,12 @@ export function wrapChatToolsForExecution(
 
     wrapped[toolName] = {
       ...toolDef,
-      execute: async (args: any, options: any) => {
+      execute: async (args: any, options: any) =>
+        toModelSafeToolResult(await executeTracked(args, options))
+    }
+
+    async function executeTracked(args: any, options: any) {
+      {
         const runtimeContext = (options?.context || {}) as Partial<ChatToolExecutionContext>
         const context = {
           ...fallbackContext,
@@ -221,4 +226,31 @@ export function wrapChatToolsForExecution(
   }
 
   return wrapped
+}
+
+/**
+ * Tool results go back to the model as JSON. Dates, undefined, BigInt and especially NaN /
+ * Infinity (e.g. computed training metrics) make the AI SDK reject the next step with
+ * "Invalid prompt: The messages do not match the ModelMessage[] schema", failing the reply.
+ */
+export function toModelSafeToolResult(value: any, seen: WeakSet<object> = new WeakSet()): any {
+  if (value === null || value === undefined) return null
+  const t = typeof value
+  if (t === 'number') return Number.isFinite(value) ? value : null
+  if (t === 'string' || t === 'boolean') return value
+  if (t === 'bigint') return value.toString()
+  if (t === 'function' || t === 'symbol') return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString()
+  if (Array.isArray(value)) return value.map((v) => toModelSafeToolResult(v, seen))
+  if (t === 'object') {
+    if (seen.has(value)) return null
+    seen.add(value)
+    if (typeof value.toJSON === 'function') return toModelSafeToolResult(value.toJSON(), seen)
+    const out: Record<string, any> = {}
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = toModelSafeToolResult(v, seen)
+    }
+    return out
+  }
+  return null
 }

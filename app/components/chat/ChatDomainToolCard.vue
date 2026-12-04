@@ -99,6 +99,21 @@
 
   const payload = computed(() => props.response || {})
 
+  // Completed-workout tools the AI used to add or change a workout: link to it.
+  const workoutLinkToolNames = new Set([
+    'create_manual_workout',
+    'update_workout',
+    'update_workout_notes',
+    'update_workout_tags'
+  ])
+  const openWorkoutLink = computed(() => {
+    if (!workoutLinkToolNames.has(props.toolName) || props.status !== 'success') return null
+    const data = payload.value as Record<string, any>
+    if (data?.error) return null
+    const id = data?.workout?.id || data?.workoutId || data?.workout_id || props.args?.workout_id
+    return typeof id === 'string' && id ? `/workouts/${id}` : null
+  })
+
   const formatToolName = (name: string) =>
     name
       .split('_')
@@ -984,6 +999,18 @@
         />
       </div>
     </button>
+
+    <div v-if="openWorkoutLink" class="flex justify-end px-4 pb-3" :class="{ 'pt-3': isExpanded }">
+      <UButton
+        :to="openWorkoutLink"
+        size="xs"
+        color="primary"
+        variant="soft"
+        icon="i-heroicons-arrow-top-right-on-square"
+      >
+        Open workout
+      </UButton>
+    </div>
 
     <div v-if="isExpanded" class="space-y-4 px-4 py-3">
       <div

@@ -7,6 +7,8 @@ export interface LlmOperationSettings {
   thinkingBudget: number
   thinkingLevel: 'minimal' | 'low' | 'medium' | 'high'
   maxSteps: number
+  /** True when the settings came from LlmAnalysisLevelSettings / an override row. */
+  fromDatabase?: boolean
 }
 
 // Memory cache to avoid DB hits on every LLM call
@@ -63,12 +65,15 @@ export async function getLlmOperationSettings(
   if (operation) {
     const overrideKey = `${level}:${operation}`
     if (settingsCache[overrideKey]) {
-      return withResolvedModelId(settingsCache[overrideKey])
+      return { ...withResolvedModelId(settingsCache[overrideKey]), fromDatabase: true }
     }
   }
 
   const defaultKey = `${level}:default`
-  return withResolvedModelId(settingsCache[defaultKey] || DEFAULT_FLASH_SETTINGS)
+  const fromDb = settingsCache[defaultKey]
+  return fromDb
+    ? { ...withResolvedModelId(fromDb), fromDatabase: true }
+    : withResolvedModelId(DEFAULT_FLASH_SETTINGS)
 }
 
 /**

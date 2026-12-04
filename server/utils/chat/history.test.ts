@@ -200,7 +200,7 @@ describe('chat history helpers', () => {
     expect(result.map((message) => message.id)).toEqual(['u1', 'a1', 'u2'])
   })
 
-  it('does not inject interrupted fallback text for hidden empty failure drafts', () => {
+  it('shows a short failure text for empty failed drafts so their Retry row renders', () => {
     const [expanded] = expandStoredChatMessages([
       {
         id: 'msg-hidden',
@@ -214,7 +214,8 @@ describe('chat history helpers', () => {
       }
     ])
 
-    expect(expanded!.parts).toEqual([])
+    // An assistant message with no parts isn't rendered at all, which hid the status row.
+    expect(expanded!.parts).toEqual([{ type: 'text', text: "This reply couldn't be completed." }])
   })
 
   it('keeps interrupted assistant drafts visible when they have tool approval artifacts', () => {

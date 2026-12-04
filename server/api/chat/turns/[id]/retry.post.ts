@@ -60,6 +60,24 @@ export default defineEventHandler(async (event) => {
     data: { lastMessageAt: new Date() }
   })
 
+  // The retry re-posts the question at the bottom; hide the original question and its failed
+  // reply so the chat shows one clean exchange (and the model doesn't see it twice).
+  const supersededMessages = await prisma.chatMessage.findMany({
+    where: { OR: [{ id: originalMessage.id }, { turnId: turn.id, senderId: 'ai_agent' }] },
+    select: { id: true, metadata: true }
+  })
+  for (const message of supersededMessages) {
+    await prisma.chatMessage.update({
+      where: { id: message.id },
+      data: {
+        metadata: {
+          ...((message.metadata as any) || {}),
+          supersededByRetry: clonedMessage.id
+        } as any
+      }
+    })
+  }
+
   const requestSnapshot = chatTurnService.getRequestSnapshot(turn)
   const rebuiltMessages = await chatTurnService.buildStableRequestMessages(
     turn.roomId,

@@ -46,6 +46,14 @@ function buildRecoveredMutationConfirmation(execution: any) {
   return `Completed ${String(execution?.toolName || 'the requested action').replaceAll('_', ' ')}.`
 }
 
+/** Partial reply + a clear "Stopped." marker, without a dangling markdown fragment ("*", "-"). */
+export function stoppedReplyText(content: unknown) {
+  const partial = (typeof content === 'string' ? content : '')
+    .replace(/[\s*_#>`~-]+$/u, '')
+    .trimEnd()
+  return partial ? `${partial}\n\n_Stopped._` : 'Stopped.'
+}
+
 class ChatTurnService {
   private readonly maxRecoveryAttempts = Math.max(
     0,
@@ -554,6 +562,15 @@ class ChatTurnService {
         return false
       }
 
+      if ((message.metadata as any)?.supersededByRetry) {
+        return false
+      }
+
+      // A stopped request (and its partial reply) must not be answered again by the next turn.
+      if (message.turn?.status === CHAT_TURN_STATUS.CANCELLED) {
+        return false
+      }
+
       if (!message.turn) {
         return true
       }
@@ -572,7 +589,8 @@ class ChatTurnService {
     now: Date,
     reason: 'heartbeat_timeout',
     requireStaleHeartbeat = false,
-    recoveryClaimant = 'unknown'
+    recoveryClaimant = 'unknown',
+    heartbeatTimeoutMs = CHAT_TURN_HEARTBEAT_TIMEOUT_MS
   ) {
     if (!turn) return 'skipped' as const
 
@@ -601,7 +619,7 @@ class ChatTurnService {
       CHAT_TURN_STATUS.STREAMING,
       CHAT_TURN_STATUS.WAITING_FOR_TOOLS
     ]
-    const cutoff = new Date(now.getTime() - CHAT_TURN_HEARTBEAT_TIMEOUT_MS)
+    const cutoff = new Date(now.getTime() - heartbeatTimeoutMs)
 
     const result = await prisma.$transaction(async (tx) => {
       const claimed = await tx.chatTurn.updateMany({
@@ -795,8 +813,87 @@ class ChatTurnService {
     return result
   }
 
-  async recoverStaleTurns(now = new Date(), recoveryClaimant = 'unknown') {
-    const cutoff = new Date(now.getTime() - CHAT_TURN_HEARTBEAT_TIMEOUT_MS)
+  /**
+   * Cancels every queued/active turn in a room for this user ("Stop" button). Clears runId so
+   * an execution elsewhere loses ownership at its next heartbeat, and closes the draft reply.
+   */
+  async cancelActiveTurnsForRoom(userId: string, roomId: string, reason = 'Stopped by user') {
+    const statuses = [
+      CHAT_TURN_STATUS.QUEUED,
+      CHAT_TURN_STATUS.RECEIVED,
+      CHAT_TURN_STATUS.RUNNING,
+      CHAT_TURN_STATUS.STREAMING,
+      CHAT_TURN_STATUS.WAITING_FOR_TOOLS
+    ]
+    const turns = await prisma.chatTurn.findMany({
+      where: { userId, roomId, status: { in: statuses } },
+      include: {
+        messages: { where: { senderId: 'ai_agent' }, orderBy: { createdAt: 'desc' }, take: 1 }
+      }
+    })
+    const now = new Date()
+    const cancelled: string[] = []
+    for (const turn of turns) {
+      const { count } = await prisma.chatTurn.updateMany({
+        where: { id: turn.id, status: { in: statuses } },
+        data: {
+          status: CHAT_TURN_STATUS.CANCELLED,
+          runId: null,
+          finishedAt: now,
+          failureReason: reason,
+          lastHeartbeatAt: now
+        }
+      })
+      if (!count) continue
+      cancelled.push(turn.id)
+      const draft = turn.messages?.[0]
+      if (!draft) {
+        // Stopped before the reply existed: still show that it was stopped.
+        const stoppedMessage = await prisma.chatMessage.create({
+          data: {
+            content: 'Stopped.',
+            roomId,
+            senderId: 'ai_agent',
+            seen: {},
+            turnId: turn.id,
+            metadata: {
+              isDraft: false,
+              turnId: turn.id,
+              turnStatus: CHAT_TURN_STATUS.CANCELLED,
+              failureReason: reason
+            } as any
+          }
+        })
+        await prisma.chatTurn.update({
+          where: { id: turn.id },
+          data: { assistantMessageId: stoppedMessage.id }
+        })
+      }
+      if (draft) {
+        await prisma.chatMessage.update({
+          where: { id: draft.id },
+          data: {
+            content: stoppedReplyText(draft.content),
+            metadata: {
+              ...(((draft.metadata as any) || {}) as Record<string, any>),
+              isDraft: false,
+              turnStatus: CHAT_TURN_STATUS.CANCELLED,
+              hideUntilContent: false,
+              failureReason: reason
+            } as any
+          }
+        })
+      }
+    }
+    return cancelled
+  }
+
+  async recoverStaleTurns(
+    now = new Date(),
+    recoveryClaimant = 'unknown',
+    heartbeatTimeoutMs = CHAT_TURN_HEARTBEAT_TIMEOUT_MS
+  ) {
+    const cutoff = new Date(now.getTime() - heartbeatTimeoutMs)
     const turns = await prisma.chatTurn.findMany({
       where: {
         status: {
@@ -828,7 +925,14 @@ class ChatTurnService {
 
     let recoveredCount = 0
     for (const turn of turns) {
-      const result = await this.recoverTurn(turn, now, 'heartbeat_timeout', true, recoveryClaimant)
+      const result = await this.recoverTurn(
+        turn,
+        now,
+        'heartbeat_timeout',
+        true,
+        recoveryClaimant,
+        heartbeatTimeoutMs
+      )
       if (result !== 'skipped') recoveredCount += 1
     }
 

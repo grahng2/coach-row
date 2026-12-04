@@ -34,6 +34,7 @@
   const emit = defineEmits<{
     (e: 'update:modelValue', value: string): void
     (e: 'submit', payload: { text: string; attachments: ChatAttachment[] }, event?: Event): void
+    (e: 'stop'): void
   }>()
 
   const promptRef = ref<any>(null)
@@ -144,6 +145,10 @@
   }
 
   const resolveTextarea = (): HTMLTextAreaElement | null => {
+    // UChatPrompt exposes `textareaRef` (a ref or the element), not `textarea`.
+    const exposed = promptRef.value?.textareaRef
+    const viaRef = exposed?.value ?? exposed
+    if (viaRef instanceof HTMLTextAreaElement) return viaRef
     const direct = promptRef.value?.textarea
     if (direct instanceof HTMLTextAreaElement) return direct
 
@@ -697,6 +702,83 @@
     attachments.value = []
   }
 
+  // Drag & drop (e.g. from the macOS Photos app) anywhere on the page attaches the files.
+  // ponytail: window-level listeners assume one mounted ChatInput; scope to a container if a
+  // second instance (e.g. a side panel next to the full chat page) is ever shown at once.
+  const isDraggingFiles = ref(false)
+  const DROP_MIME_BY_EXT: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    avif: 'image/avif',
+    tif: 'image/tiff',
+    tiff: 'image/tiff',
+    bmp: 'image/bmp',
+    mov: 'video/quicktime',
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    webm: 'video/webm'
+  }
+
+  /** Photos drags sometimes arrive with an empty MIME type; infer it from the extension. */
+  const withInferredType = (file: File) => {
+    if (file.type) return file
+    const ext = file.name.split('.').pop()?.toLowerCase() || ''
+    const type = DROP_MIME_BY_EXT[ext]
+    return type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
+  }
+
+  const isFileDrag = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types || []).includes('Files')
+
+  // The chat lives in a side panel next to other pages: only handle drags over the panel so
+  // drops meant for the page beside it still reach their own targets.
+  const isOverChatPanel = (target: EventTarget | null) =>
+    !!(target as Element | null)?.closest?.('[data-chat-panel]')
+
+  const handleWindowDragEnter = (event: DragEvent) => {
+    if (!isFileDrag(event) || props.disabled) return
+    const over = isOverChatPanel(event.target)
+    isDraggingFiles.value = over
+    if (over) event.preventDefault()
+  }
+
+  const handleWindowDragOver = (event: DragEvent) => {
+    if (!isFileDrag(event) || props.disabled) return
+    const over = isOverChatPanel(event.target)
+    isDraggingFiles.value = over
+    if (!over) return
+    event.preventDefault() // required for the drop event to fire
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleWindowDragLeave = (event: DragEvent) => {
+    if (!isFileDrag(event)) return
+    // relatedTarget is the element being entered (null when leaving the window).
+    if (!isOverChatPanel(event.relatedTarget)) isDraggingFiles.value = false
+  }
+
+  const handleWindowDrop = async (event: DragEvent) => {
+    if (!isFileDrag(event)) return
+    isDraggingFiles.value = false
+    if (!isOverChatPanel(event.target)) return
+    event.preventDefault() // stop the browser from opening the file
+    if (props.disabled) return
+    const files = Array.from(event.dataTransfer?.files || []).map(withInferredType)
+    await uploadMediaFiles(files)
+  }
+
+  onMounted(() => {
+    window.addEventListener('dragenter', handleWindowDragEnter)
+    window.addEventListener('dragover', handleWindowDragOver)
+    window.addEventListener('dragleave', handleWindowDragLeave)
+    window.addEventListener('drop', handleWindowDrop)
+  })
+
   onMounted(() => {
     isLikelyMobileClient.value = isLikelyMobile()
     hasHydratedClientCapabilities.value = true
@@ -710,6 +792,10 @@
   })
 
   onBeforeUnmount(() => {
+    window.removeEventListener('dragenter', handleWindowDragEnter)
+    window.removeEventListener('dragover', handleWindowDragOver)
+    window.removeEventListener('dragleave', handleWindowDragLeave)
+    window.removeEventListener('drop', handleWindowDrop)
     if (attachedTextarea) {
       attachedTextarea.removeEventListener('keydown', handleTextareaKeydown, true)
       attachedTextarea.removeEventListener('paste', handlePaste, true)
@@ -727,18 +813,31 @@
     clearAttachments: () => {
       attachments.value = []
     },
+    // UChatPrompt exposes no `textarea`/`focus`, so the old branches were no-ops.
     focus: () => {
-      if (promptRef.value?.textarea) {
-        promptRef.value.textarea.focus()
-      } else if (typeof promptRef.value?.focus === 'function') {
-        promptRef.value.focus()
-      }
+      resolveTextarea()?.focus()
     }
   })
 </script>
 
 <template>
   <div class="flex-shrink-0 border-t border-gray-200 dark:border-gray-800">
+    <Teleport to="body">
+      <div
+        v-if="isDraggingFiles"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm pointer-events-none"
+        role="status"
+        aria-live="polite"
+      >
+        <div
+          class="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-primary-400 bg-white/90 px-10 py-8 dark:bg-gray-900/90"
+        >
+          <UIcon name="i-heroicons-photo" class="h-10 w-10 text-primary-500" />
+          <p class="font-semibold text-gray-900 dark:text-white">Drop to attach</p>
+          <p class="text-xs text-gray-500">Photos and videos, up to 4 at a time</p>
+        </div>
+      </div>
+    </Teleport>
     <UContainer
       class="space-y-3 px-2 py-2 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:px-4 sm:py-4 sm:pb-4"
     >
@@ -877,12 +976,23 @@
           :status="status"
           :disabled="composerDisabled"
           :on-click="handleSubmit"
+          @stop="emit('stop')"
         />
         <UChatPromptSubmit
           v-else-if="!showInlineMic"
           class="ml-1"
           :status="status"
           :disabled="composerDisabled"
+          @stop="emit('stop')"
+        />
+        <UButton
+          v-else-if="props.hasActiveTurn"
+          class="ml-1"
+          icon="i-heroicons-stop-solid"
+          color="neutral"
+          variant="soft"
+          aria-label="Stop the current reply"
+          @click="emit('stop')"
         />
       </UChatPrompt>
     </UContainer>

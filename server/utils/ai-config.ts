@@ -18,6 +18,18 @@ export const MODEL_NAMES = {
 
 export const MODEL_LIST = [
   {
+    group: 'Gemini 3.8',
+    label: 'Gemini 3.8 Flash',
+    id: 'gemini-3.8-flash',
+    version: '3.8'
+  },
+  {
+    group: 'Gemini 4',
+    label: 'Gemini 4 Argon',
+    id: 'gemini-4-argon',
+    version: '4'
+  },
+  {
     group: 'Gemini 3.0',
     label: 'Gemini 3.0 Flash (Preview)',
     id: 'gemini-3-flash-preview',
