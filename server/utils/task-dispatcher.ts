@@ -411,12 +411,7 @@ export async function listTaskRunsForUser(userId: string, limit = 20): Promise<T
     // During the migration some tasks intentionally remain Trigger-only. If
     // Trigger is configured, include those runs so the active-run UI does not
     // lose them merely because Redis is the default for new supported tasks.
-    const triggerRuns = process.env.TRIGGER_SECRET_KEY
-      ? await listTriggerRunsForUser(userId, limit).catch((error) => {
-          console.warn('[TaskDispatcher] Failed to list legacy Trigger runs:', error)
-          return []
-        })
-      : []
+    const triggerRuns = await listLegacyTriggerRuns(() => listTriggerRunsForUser(userId, limit))
 
     return [...redisRuns, ...triggerRuns]
       .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
@@ -431,6 +426,38 @@ export async function listTaskRunsForUser(userId: string, limit = 20): Promise<T
   }
 
   return listTriggerRunsForUser(userId, limit)
+}
+
+let legacyTriggerAuthFailed = false
+
+/** Test hook: forget a previous Trigger.dev auth failure. */
+export function resetLegacyTriggerListing() {
+  legacyTriggerAuthFailed = false
+}
+
+/**
+ * Lists legacy Trigger.dev runs alongside Redis/inline runs when a Trigger key is
+ * configured. A rejected key (401/403, e.g. the .env.example placeholder) can't
+ * start working without a restart, so stop calling Trigger.dev after the first one
+ * instead of paying a failing round-trip on every /api/runs/active poll.
+ */
+async function listLegacyTriggerRuns(
+  list: () => Promise<TaskRunRecord[]>
+): Promise<TaskRunRecord[]> {
+  if (!process.env.TRIGGER_SECRET_KEY || legacyTriggerAuthFailed) return []
+  try {
+    return await list()
+  } catch (error: any) {
+    if (error?.status === 401 || error?.status === 403) {
+      legacyTriggerAuthFailed = true
+      console.warn(
+        '[TaskDispatcher] Trigger.dev rejected TRIGGER_SECRET_KEY; skipping legacy Trigger run listing until restart.'
+      )
+    } else {
+      console.warn('[TaskDispatcher] Failed to list legacy Trigger runs:', error)
+    }
+    return []
+  }
 }
 
 async function listTriggerRunsForUser(userId: string, limit: number): Promise<TaskRunRecord[]> {
@@ -498,9 +525,7 @@ export async function listRecentTaskRuns(limit = 50): Promise<TaskRunRecord[]> {
             )
           ).map(redisJobToRun)
         )
-  const legacyRuns = process.env.TRIGGER_SECRET_KEY
-    ? await listRecentTriggerRuns(limit).catch(() => [])
-    : []
+  const legacyRuns = await listLegacyTriggerRuns(() => listRecentTriggerRuns(limit))
 
   return [...localRuns, ...legacyRuns]
     .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())

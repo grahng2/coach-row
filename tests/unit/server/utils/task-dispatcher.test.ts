@@ -7,7 +7,8 @@ import {
   getTaskStatus,
   isTaskRunningForUser,
   listTaskRunsForUser,
-  parseTaskRunId
+  parseTaskRunId,
+  resetLegacyTriggerListing
 } from '../../../../server/utils/task-dispatcher'
 import { mainTaskQueue } from '../../../../server/utils/queue'
 import { executeRegisteredTask, hasTaskHandler } from '../../../../server/utils/task-registry'
@@ -272,6 +273,50 @@ describe('Task Dispatcher Framework', () => {
         status: 'EXECUTING',
         tags: ['user:u1']
       })
+    })
+
+    it('stops listing legacy Trigger runs after Trigger rejects the key', async () => {
+      process.env.TASK_QUEUE_DRIVER = 'redis'
+      process.env.TRIGGER_SECRET_KEY = 'tr_dev_your-secret-key'
+      resetLegacyTriggerListing()
+      vi.mocked(mainTaskQueue.getJobs).mockResolvedValue([])
+      vi.mocked(runs.list).mockRejectedValue(
+        Object.assign(new Error('Invalid API key'), { status: 401 })
+      )
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      await expect(listTaskRunsForUser('u1')).resolves.toEqual([])
+      await expect(listTaskRunsForUser('u1')).resolves.toEqual([])
+
+      expect(runs.list).toHaveBeenCalledTimes(1)
+      warn.mockRestore()
+    })
+
+    it('keeps listing legacy Trigger runs after a transient failure', async () => {
+      process.env.TASK_QUEUE_DRIVER = 'redis'
+      process.env.TRIGGER_SECRET_KEY = 'tr_prod_secret_123'
+      resetLegacyTriggerListing()
+      vi.mocked(mainTaskQueue.getJobs).mockResolvedValue([])
+      vi.mocked(runs.list).mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }))
+      vi.mocked(runs.list).mockResolvedValueOnce({
+        data: [
+          {
+            id: 'run_1',
+            taskIdentifier: 'legacy-task',
+            status: 'EXECUTING',
+            createdAt: new Date(),
+            isTest: false,
+            tags: ['user:u1']
+          }
+        ]
+      } as any)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      await expect(listTaskRunsForUser('u1')).resolves.toEqual([])
+      const result = await listTaskRunsForUser('u1')
+
+      expect(result.map((run) => run.id)).toEqual(['run_1'])
+      warn.mockRestore()
     })
 
     it('cancels a queued Redis job but refuses an active one', async () => {
