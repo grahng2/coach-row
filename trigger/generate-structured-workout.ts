@@ -29,7 +29,12 @@ import {
   createZoneProfileSnapshot,
   validateStructuredWorkoutLimits
 } from '../shared/structured-workout-contract'
-import { enforceCyclingCadenceVariation, resolveCyclingCadence } from './utils/cadence'
+import {
+  clampRowingStrokeRate,
+  enforceCyclingCadenceVariation,
+  resolveCyclingCadence
+} from './utils/cadence'
+import { isRowingWorkoutType, rowingThresholdWatts } from '../shared/rowing'
 import {
   resolveWorkoutTargeting,
   type WorkoutTargetingOverride,
@@ -74,6 +79,7 @@ import {
   formatAiContextForStructureGen,
   buildDraftOutputRules,
   buildSportSpecificInstructions,
+  buildPowerReferenceLine,
   buildLegacyStructureInstructions,
   buildLegacyStructureJsonRules,
   buildStructureAiCallOptions,
@@ -106,7 +112,7 @@ const workoutStructureSchema = {
     },
     steps: {
       type: 'array',
-      description: 'Linear sequence of workout steps (Ride, Run, Swim)',
+      description: 'Linear sequence of workout steps (Ride, Run, Swim, Row)',
       items: {
         type: 'object',
         properties: {
@@ -162,7 +168,7 @@ const workoutStructureSchema = {
                 },
                 cadence: {
                   type: 'integer',
-                  description: 'Target cadence in RPM (single integer)'
+                  description: 'Target cadence in RPM (single integer; SPM stroke rate for Rowing)'
                 },
                 cadenceRange: {
                   type: 'object',
@@ -171,7 +177,8 @@ const workoutStructureSchema = {
                     end: { type: 'integer', minimum: 1 }
                   },
                   required: ['start', 'end'],
-                  description: 'Target cadence range for this step (e.g. 85-95 RPM).'
+                  description:
+                    'Target cadence range for this step (e.g. 85-95 RPM; 18-20 SPM stroke rate for Rowing).'
                 }
               },
               required: ['type', 'name', 'durationSeconds']
@@ -186,7 +193,11 @@ const workoutStructureSchema = {
           },
           type: { type: 'string', enum: ['Warmup', 'Active', 'Rest', 'Cooldown'] },
           durationSeconds: { type: 'integer', minimum: 1 },
-          distance: { type: 'integer', minimum: 1, description: 'Distance in meters (Swim/Run)' },
+          distance: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Distance in meters (Swim/Run/Row)'
+          },
           description: { type: 'string', description: 'Pace or stroke description' },
           intent: {
             type: 'string',
@@ -203,7 +214,12 @@ const workoutStructureSchema = {
           power: {
             type: 'object',
             properties: {
-              value: { type: 'number', minimum: 0, description: 'Target % of FTP (e.g. 0.95)' },
+              value: {
+                type: 'number',
+                minimum: 0,
+                description:
+                  'Target % of FTP (e.g. 0.95), or absolute watts when units="w" (always watts for Rowing)'
+              },
               units: {
                 type: 'string',
                 description: 'Target unit. Prefer "%" by default; can also be "w" or zone labels.'
@@ -280,7 +296,8 @@ const workoutStructureSchema = {
           },
           cadence: {
             type: 'integer',
-            description: 'Target cadence in RPM (single integer, no ranges)'
+            description:
+              'Target cadence in RPM (single integer, no ranges; SPM stroke rate for Rowing)'
           },
           cadenceRange: {
             type: 'object',
@@ -289,7 +306,8 @@ const workoutStructureSchema = {
               end: { type: 'integer', minimum: 1 }
             },
             required: ['start', 'end'],
-            description: 'Target cadence range for this step (e.g. 85-95 RPM).'
+            description:
+              'Target cadence range for this step (e.g. 85-95 RPM; 18-20 SPM stroke rate for Rowing).'
           },
           name: { type: 'string', description: "e.g. '5min @ 95%'" },
           stroke: {
@@ -308,7 +326,8 @@ const workoutStructureSchema = {
           },
           targetSplit: {
             type: 'string',
-            description: 'Swim target split (e.g. "1:40/100m").'
+            description:
+              'Swim target split (e.g. "1:40/100m") or rowing split per 500m (e.g. "1:52.0/500m").'
           },
           cssPercent: {
             type: 'number',
@@ -986,7 +1005,13 @@ export async function runGenerateStructuredWorkout(
     logStage('loaded-recent-workouts', { count: recentWorkouts.length, contextProfile })
 
     // Resolve Metrics
-    const ftp = sportSettings?.ftp || workout.user.ftp || 250
+    // Rowing: % targets and TSS use the rowing reference (profile FTP or 80% of 2k watts), not cycling FTP.
+    const ftp =
+      (isRowingWorkoutType(workout.type)
+        ? rowingThresholdWatts(sportSettings)
+        : sportSettings?.ftp) ||
+      workout.user.ftp ||
+      250
     const lthr = sportSettings?.lthr || workout.user.lthr || 160
     const maxHr = sportSettings?.maxHr || workout.user.maxHr || 190
     const thresholdPace = sportSettings?.thresholdPace || 0
@@ -1038,7 +1063,8 @@ export async function runGenerateStructuredWorkout(
     const targetingBlock = formatCompactTargetingBlock(
       targetPolicy,
       targetFormatPolicy,
-      priorityText
+      priorityText,
+      workout.type
     )
     const steadyTargetStyleRule =
       targetPolicy.defaultTargetStyle === 'value'
@@ -1079,7 +1105,7 @@ export async function runGenerateStructuredWorkout(
 DURATION: ${durationMinutes} minutes
 INTENSITY: ${workout.workIntensity || 'Moderate'}
 DESCRIPTION: ${workout.description || 'No specific description'}
-USER FTP: ${ftp}W
+USER ${buildPowerReferenceLine(workout.type, ftp, sportSettings)}
 USER LTHR: ${lthr} bpm
 TYPE: ${workout.type}
 PREFERRED LANGUAGE: ${language} (all text fields must use this language)
@@ -1103,7 +1129,7 @@ For Zone 2 workouts, target the user's defined Z2 range for this sport before ge
 
 ${sharedWorkoutHeader}
 
-${buildDraftOutputRules({ preserveExistingStructure })}
+${buildDraftOutputRules({ preserveExistingStructure, workoutType: workout.type || '' })}
 
 INSTRUCTIONS:
 - Create steps (Warmup, Active, Rest, Cooldown) matching the target duration.
@@ -1470,6 +1496,7 @@ OUTPUT JSON matching the schema.`
             lthr,
             thresholdPace: Number(sportSettings?.thresholdPace || 0)
           })
+          if (isRowingWorkoutType(workout.type)) clampRowingStrokeRate(step)
         }
 
         // 3. Structural Fixes

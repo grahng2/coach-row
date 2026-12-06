@@ -60,6 +60,37 @@ defineRouteMeta({
   }
 })
 
+// Empty form fields arrive as '' — treat them as cleared.
+const num = (schema: z.ZodNumber) =>
+  z.preprocess((v) => (v === '' ? null : v), schema.nullable().optional())
+const str = z.string().max(5000).nullable().optional()
+const date = z.string().nullable().optional()
+
+// Unknown keys are stripped so arbitrary columns (userId, createdAt, ...) can't be written.
+const patchSchema = z.object({
+  type: z.enum(['BODY_COMPOSITION', 'EVENT', 'PERFORMANCE', 'CONSISTENCY']).optional(),
+  title: z.string().min(1).max(500).optional(),
+  description: str,
+  status: z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED']).optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+  metric: z.string().max(100).nullable().optional(),
+  targetValue: num(z.number().positive()),
+  startValue: num(z.number().nonnegative()),
+  currentValue: num(z.number().nonnegative()),
+  targetDate: date,
+  eventDate: date,
+  eventType: str,
+  aiContext: str,
+  distance: num(z.number()),
+  elevation: num(z.number().int()),
+  duration: num(z.number()),
+  terrain: str,
+  phase: str,
+  eventId: z.string().nullable().optional(),
+  eventIds: z.array(z.string()).nullable().optional(),
+  eventData: z.record(z.string(), z.any()).nullable().optional()
+})
+
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['goal:write'])
   const userId = user.id
@@ -92,10 +123,14 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const body = await readBody(event)
+  const parsed = patchSchema.safeParse(await readBody(event))
+  if (!parsed.success) {
+    throw createError({ statusCode: 400, message: 'Invalid input', data: parsed.error.issues })
+  }
+  const body = parsed.data
 
   // Handle Event updates
-  const { eventData, eventId, eventIds, ...goalData } = body
+  const { eventData, eventId, eventIds, ...goalData } = body as any
   const data: any = { ...goalData }
 
   const requestedEventIds: string[] | null =

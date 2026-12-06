@@ -17,7 +17,7 @@ import {
   calculateAge
 } from '../server/utils/date'
 import { getUserAiSettings } from '../server/utils/ai-user-settings'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import {
   formatPromptWeight,
   formatPromptHeight,
@@ -28,6 +28,50 @@ import {
   buildReportAnalysisSchema,
   REPORT_SCORE_SCALE_TEXT
 } from '../server/utils/services/report-analysis-schema'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
+import { sportSettingsRepository } from '../server/utils/repositories/sportSettingsRepository'
+import { rowingTestService } from '../server/utils/services/rowingTestService'
+import { buildRowingAthleteContext } from '../server/utils/rowing-coach-context'
+import {
+  averageSplit,
+  formatSplit,
+  isRowingSportProfile,
+  isRowingWorkoutType
+} from '../shared/rowing'
+
+/** Rowing volume for the period: metres, average split and duration-weighted watts/rate. */
+export function buildRowingWeekTotals(
+  workouts: {
+    type?: string | null
+    durationSec: number
+    distanceMeters?: number | null
+    averageWatts?: number | null
+    averageCadence?: number | null
+  }[]
+): string {
+  const rows = workouts.filter((w) => isRowingWorkoutType(w.type))
+  if (!rows.length) return 'No rowing sessions this period.'
+  const metres = rows.reduce((sum, w) => sum + (w.distanceMeters || 0), 0)
+  const withDistance = rows.filter((w) => w.distanceMeters)
+  const split = averageSplit(
+    withDistance.reduce((sum, w) => sum + w.durationSec, 0),
+    withDistance.reduce((sum, w) => sum + (w.distanceMeters || 0), 0)
+  )
+  const weighted = (key: 'averageWatts' | 'averageCadence') => {
+    const valid = rows.filter((w) => w[key])
+    const sec = valid.reduce((sum, w) => sum + w.durationSec, 0)
+    return sec ? valid.reduce((sum, w) => sum + w[key]! * w.durationSec, 0) / sec : null
+  }
+  const watts = weighted('averageWatts')
+  const rate = weighted('averageCadence')
+  return [
+    `- Sessions: ${rows.length}, ${Math.round(rows.reduce((sum, w) => sum + w.durationSec, 0) / 60)} min`,
+    `- Total Distance: ${Math.round(metres)} m`,
+    `- Average Split: ${formatSplit(split)}`,
+    `- Average Power (time-weighted): ${watts ? `${Math.round(watts)} W` : 'N/A'}`,
+    `- Average Stroke Rate (time-weighted): ${rate ? `${Math.round(rate)} spm` : 'N/A'}`
+  ].join('\n')
+}
 
 /**
  * Analysis schema for structured JSON output.
@@ -38,22 +82,18 @@ import {
  * Only this report's copy is declared here.
  */
 export const weeklyReportAnalysisSchema = buildReportAnalysisSchema({
-  sectionTitleDescription: 'Section title (e.g., Training Load Analysis, Recovery Trends)',
+  sectionTitleDescription:
+    'Section title: "Your week", "How your body is handling it" or "Next week"',
   forbidParagraphBlocks: true,
   scores: {
-    description: `Period performance scores on ${REPORT_SCORE_SCALE_TEXT} for tracking over time, with detailed explanations`,
+    description: `Period performance scores on ${REPORT_SCORE_SCALE_TEXT} for tracking over time, each with a short plain explanation`,
     required: true,
     explanations: {
-      overall:
-        'Detailed explanation of overall assessment: key highlights from the period, major achievements or concerns, and 2-3 specific actions for next period',
-      training_load:
-        'Training load analysis: TSS trends, load appropriateness, fatigue vs fitness balance, and specific recommendations for load management',
-      recovery:
-        'Recovery analysis: HRV trends, sleep quality observations, recovery adequacy relative to training load, and specific recovery optimization strategies',
-      progress:
-        'Progress assessment: performance trends, adaptation signals, whether training is effective, and recommendations for continued progress',
-      consistency:
-        'Consistency analysis: adherence patterns, missed sessions analysis, consistency relative to plan, and strategies to improve adherence'
+      overall: `1-2 sentences: how the week went overall and the one thing to do next week. ${PLAIN_SCHEMA_HINT}`,
+      training_load: `1-2 sentences: was the amount and hardness of training right? ${PLAIN_SCHEMA_HINT}`,
+      recovery: `1-2 sentences: is the body recovering well (sleep, recovery signals)? ${PLAIN_SCHEMA_HINT}`,
+      progress: `1-2 sentences: is the athlete getting fitter or faster? ${PLAIN_SCHEMA_HINT}`,
+      consistency: `1-2 sentences: did the athlete train regularly and as planned? ${PLAIN_SCHEMA_HINT}`
     }
   },
   metricsSummaryDescription: 'Key metrics across the period'
@@ -161,10 +201,8 @@ ${activeGoals
 
     let goalInfo = `- [${g.priority}] ${g.title} (${g.type})`
     if (g.description) goalInfo += ` - ${g.description}`
-    if (g.metric && g.targetValue) {
-      goalInfo += ` | Target: ${g.metric} = ${g.targetValue}`
-      if (g.currentValue) goalInfo += ` (Current: ${g.currentValue})`
-    }
+    const target = formatGoalForPrompt(g, timezone)
+    if (target) goalInfo += ` | Target: ${target}`
     if (daysToTarget) goalInfo += ` | ${daysToTarget} days to target`
     if (daysToEvent) goalInfo += ` | Event in ${daysToEvent} days`
 
@@ -180,17 +218,36 @@ ${activeGoals
         weightUnits: user?.weightUnits
       })
 
+      const [sportSettings, rowingTests] = await Promise.all([
+        sportSettingsRepository.getByUserId(userId),
+        rowingTestService.list(userId).catch(() => [])
+      ])
+      const rowingProfile = sportSettings.find((s: any) => isRowingSportProfile(s.types))
+      const rowingContext = buildRowingAthleteContext(
+        {
+          twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+          tests: rowingTests
+        },
+        { includeChatTools: false }
+      )
+
       // Build prompt for structured analysis
-      const prompt = `You are a **${aiSettings.aiPersona}** expert cycling coach analyzing the previous week of training data (last 7 days).
-Adapt your analysis tone and style to match your persona.
+      const prompt = `You are a rowing coach writing the athlete's weekly report for the previous week (last 7 days).
+Coach Row is a rowing platform: treat the athlete as a rower (erg and/or on-water) and treat other sports as cross-training. For rowing workouts "cadence" is stroke rate in spm.
+
+${buildCoachStyleBlock(aiSettings.aiPersona)}
+
 Preferred Language: ${user?.language || 'English'} (CRITICAL: ALL analysis, summaries, and recommendations MUST be written in this language)
 
 USER PROFILE:
-- FTP: ${user?.ftp || 'Unknown'} watts
 - Weight: ${formatPromptWeight(effectiveWeight.value, user?.weightUnits)}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
 - Max HR: ${user?.maxHr || 'Unknown'} bpm
-- W/kg: ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
+- FTP (cycling, secondary): ${user?.ftp || 'Unknown'} watts
+- W/kg (cycling, secondary): ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
+${rowingContext}
+ROWING TOTALS (Last 7 days):
+${buildRowingWeekTotals(workouts)}
 
 WORKOUTS (Last 7 days):
 ${buildWorkoutSummary(workouts, undefined, user?.distanceUnits)}
@@ -199,21 +256,20 @@ DAILY METRICS (Recovery & Sleep):
 ${metrics.length > 0 ? buildMetricsSummary(metrics) : 'No recovery data available'}
 ${goalsContext}
 
-ANALYSIS INSTRUCTIONS:
-Create a comprehensive weekly training analysis with these sections:
+REPORT INSTRUCTIONS:
+Executive summary: 2-3 short sentences.
+Then exactly these 3 sections, in this order:
 
-1. **Training Load Analysis**: Analyze TSS distribution, intensity balance (easy/moderate/hard), and training load trends
-2. **Recovery Trends**: Evaluate HRV patterns, sleep quality, and recovery adequacy relative to training stress
-3. **Power Progression**: Assess improvements or regressions in power metrics and performance indicators
-4. **Fatigue & Form**: Analyze training stress balance (CTL/ATL), freshness, and readiness
+1. **Your week**: what the athlete did (sessions, metres, how hard), and how rows went (split /500m, watts).
+2. **How your body is handling it**: sleep, recovery signals and tiredness, in plain words.
+3. **Next week**: what to keep and what to change.
 
 For each section:
 - Provide a status assessment (excellent/good/moderate/needs_improvement/poor)
-- List 3-5 specific, data-driven analysis points (each as a separate bullet, 1-2 sentences max)
-- Reference actual numbers and metrics from the data
-${activeGoals.length > 0 ? '- Consider progress toward active goals where relevant' : ''}
+- Give at most 3 short points (one sentence each, separate array items)
+${activeGoals.length > 0 ? '- Mention progress toward an active goal where it matters' : ''}
 
-Then provide 3-5 prioritized recommendations with specific actions${activeGoals.length > 0 ? ' (including goal-related recommendations if applicable)' : ''}.
+Then give at most 2 recommendations: concrete things to do next week${activeGoals.length > 0 ? ' (a goal-related one if useful)' : ''}.
 
 Finally, provide **Performance Scores** (1-10 scale for tracking progress over time):
 - **Overall**: Holistic assessment of the training period quality
@@ -229,7 +285,7 @@ Scoring Guidelines:
 - 3-4: Needs work, several issues to address
 - 1-2: Poor period, significant problems
 
-Maintain your **${aiSettings.aiPersona}** persona throughout. Be specific with numbers. Scores should realistically reflect the period's quality.`
+Keep the persona voice throughout. Scores should realistically reflect the period's quality.`
 
       logger.log(`Generating structured report with Gemini (${aiSettings.aiModelPreference})`)
 

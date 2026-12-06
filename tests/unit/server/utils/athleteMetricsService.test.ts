@@ -9,6 +9,7 @@ const {
   findManySportSettingsMock,
   updateSportSettingsMock,
   findManyGoalMock,
+  updateGoalMock,
   updateManyMock
 } = vi.hoisted(() => ({
   findUniqueUserMock: vi.fn(),
@@ -17,6 +18,7 @@ const {
   findManySportSettingsMock: vi.fn(),
   updateSportSettingsMock: vi.fn(),
   findManyGoalMock: vi.fn(),
+  updateGoalMock: vi.fn(),
   updateManyMock: vi.fn()
 }))
 
@@ -34,7 +36,8 @@ vi.mock('../../../../server/utils/db', () => ({
       update: updateSportSettingsMock
     },
     goal: {
-      findMany: findManyGoalMock
+      findMany: findManyGoalMock,
+      update: updateGoalMock
     },
     recommendation: {
       updateMany: updateManyMock
@@ -153,6 +156,25 @@ describe('athleteMetricsService.resolveThresholdRecommendations', () => {
         userId: 'user-1',
         status: 'ACTIVE'
       }
+    })
+  })
+
+  it('syncs FTP into legacy, AI (ftp_watts) and FTP-titled goals but not rowing goals', async () => {
+    findManyGoalMock.mockResolvedValue([
+      { id: 'legacy', metric: 'FTP (Watts)', title: 'FTP' },
+      { id: 'ai', metric: 'ftp_watts', title: 'Increase FTP to 250W' },
+      { id: 'titled', metric: null, title: 'Increase FTP' },
+      { id: 'rowing', metric: 'ROWING_2K_WATTS', title: 'Raise ftp-ish 2k watts' },
+      { id: 'other', metric: 'weekly_hours', title: 'Ride more' }
+    ])
+
+    await athleteMetricsService.syncGoalProgress('user-1', { ftp: 240 })
+
+    const updated = updateGoalMock.mock.calls.map(([arg]) => arg.where.id)
+    expect(updated).toEqual(['legacy', 'ai', 'titled'])
+    expect(updateGoalMock).toHaveBeenCalledWith({
+      where: { id: 'ai' },
+      data: { currentValue: 240 }
     })
   })
 

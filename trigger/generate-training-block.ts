@@ -26,6 +26,12 @@ import {
   formatViolationsFeedback,
   type WeekVolumeTarget
 } from '../server/utils/plans/block-volume'
+import { rowingTestService } from '../server/utils/services/rowingTestService'
+import { isRowingSportProfile, isRowingWorkoutType } from '../shared/rowing'
+import {
+  buildRowingPlanningContext,
+  ROWING_PLANNING_GUIDANCE
+} from '../server/utils/rowing-coach-context'
 
 const trainingBlockSchema = {
   type: 'object',
@@ -64,8 +70,8 @@ const trainingBlockSchema = {
                 type: {
                   type: 'string',
                   description:
-                    'Type of workout. DO NOT use generic terms like "Active Recovery" - map recovery sessions to a light "Ride"/"Run" or "Rest". "Gym" means strength training.',
-                  enum: ['Ride', 'Run', 'Swim', 'Gym', 'Rest']
+                    'Type of workout. "Rowing" (erg or on-water) is the primary sport. DO NOT use generic terms like "Active Recovery" - map recovery sessions to light "Rowing" (UT2/Recovery) for rowers, otherwise a light "Ride"/"Run", or "Rest". "Gym" means strength training.',
+                  enum: ['Rowing', 'Ride', 'Run', 'Swim', 'Gym', 'Rest']
                 },
                 durationMinutes: { type: 'integer' },
                 tssEstimate: { type: 'integer' },
@@ -324,8 +330,27 @@ ${profile.planning_context?.opportunities?.length ? `Opportunities: ${profile.pl
           .join('\n')
       : `- Primary Event Date: ${formatUserDate(goal.eventDate || block.plan.targetDate || new Date(), timezone)}`
 
-  const allowedTypes = (block.plan as any).activityTypes || ['Ride']
-  const allowedTypesString = Array.isArray(allowedTypes) ? allowedTypes.join(', ') : 'Ride'
+  const allowedTypes = (block.plan as any).activityTypes || ['Rowing']
+  const allowedTypesString = Array.isArray(allowedTypes) ? allowedTypes.join(', ') : 'Rowing'
+
+  const [sportSettings, rowingTests] = await Promise.all([
+    prisma.sportSettings.findMany({
+      where: { userId },
+      select: { types: true, ftp: true, zoneConfiguration: true }
+    }),
+    rowingTestService.list(userId).catch(() => [])
+  ])
+  const rowingProfile = sportSettings.find((s) => isRowingSportProfile(s.types))
+  const athleteRows =
+    !!rowingProfile ||
+    (Array.isArray(allowedTypes) && allowedTypes.some((t: string) => isRowingWorkoutType(t)))
+  const rowingContext = athleteRows
+    ? buildRowingPlanningContext({
+        twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        thresholdWatts: rowingProfile?.ftp ?? null,
+        tests: rowingTests
+      })
+    : ''
 
   const allowedBlockTypes = TRAINING_BLOCK_TYPES.map((t) => `- ${t.value}: ${t.description}`).join(
     '\n'
@@ -348,11 +373,10 @@ ATHLETE PROFILE:
 - Age: ${userAge || 'Unknown'}
 - Sex: ${user?.sex || 'Unknown'}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
-- FTP: ${user?.ftp || 'Unknown'} W
-- Weight: ${user?.weight || 'Unknown'} ${user?.weightUnits === 'Pounds' ? 'lbs' : 'kg'}
+${athleteRows ? '' : `- FTP: ${user?.ftp || 'Unknown'} W\n`}- Weight: ${user?.weight || 'Unknown'} ${user?.weightUnits === 'Pounds' ? 'lbs' : 'kg'}
 - Coach Persona: ${aiSettings.aiPersona}
 - Allowed Workout Types: ${allowedTypesString} (ONLY schedule these types + Rest/Recovery)
-${athleteProfileContext}
+${rowingContext}${athleteProfileContext}
 
 CURRENT FITNESS STATUS (Source of Truth):
 - CTL (Fitness): ${currentFitness.ctl.toFixed(1)}
@@ -429,8 +453,8 @@ Generate a detailed daily training plan for each week in this block (${block.dur
 - Ensure progressive overload from week 1 to ${block.durationWeeks - 1}.
 - Ensure the recovery week (if applicable) has clearly reduced volume and intensity versus prior loading weeks.
 - Quantify recovery intent in your rationale (what was reduced and why).
-- For "Ride" workouts, provide realistic TSS estimates based on duration and intensity.
-- Workout types: ${allowedTypesString}, Rest. DO NOT use generic types like "Active Recovery" - map recovery sessions to a light Ride/Run or Rest.
+- For "Rowing" and "Ride" workouts, provide realistic power-based TSS estimates from duration and intensity (Rowing: relative to the rowing threshold power above, derived from the 2k; Ride: relative to FTP).
+- Workout types: ${allowedTypesString}, Rest. DO NOT use generic types like "Active Recovery" - map recovery sessions to ${athleteRows ? 'light Rowing (Recovery/UT2)' : 'a light Ride/Run'} or Rest.
 - Start each week on a Monday.
 - Provide a summary for each week explaining the focus and volume.
 - Explicitly connect each week focus to event demands and phase goals (base/build/peak/taper).
@@ -439,7 +463,7 @@ Generate a detailed daily training plan for each week in this block (${block.dur
   - focus_key: MUST be selected from the "ALLOWED FOCUS KEYS" list below.
   - focus_label: A friendly, descriptive title for the week.
 
-ALLOWED FOCUS KEYS:
+${athleteRows ? `${ROWING_PLANNING_GUIDANCE}\n\n` : ''}ALLOWED FOCUS KEYS:
 ${allowedFocuses}
 
 ALLOWED BLOCK TYPES:

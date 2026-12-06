@@ -17,7 +17,7 @@ import { adaptStructuredWorkout } from '../../../../shared/structured-workout-co
 const workoutTemplateSchema = z.object({
   title: z.string().min(1),
   description: z.string().optional(),
-  type: z.string().default('Ride'),
+  type: z.string().default('Rowing'),
   sport: z.string().default('Cycling'),
   folderId: z.string().nullable().optional(),
   category: z.string().optional(),

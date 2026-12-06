@@ -1,3 +1,5 @@
+import { formatSplit, isRowingWorkoutType, wattsToSplit } from '../../shared/rowing'
+
 type AnyRecord = Record<string, any>
 
 function isFiniteNumber(value: unknown): value is number {
@@ -36,22 +38,30 @@ function formatPercentOrRatio(value: number): string {
   return `${Math.round(value)}%`
 }
 
-function formatPowerTarget(target: any, ftp?: number | null): string | null {
+/** Rowing intensity is always shown as split + watts: "1:52.3 /500m · 247 W". */
+function rowingPowerLabel(watts: number): string {
+  return `${formatSplit(wattsToSplit(watts))} · ${Math.round(watts)} W`
+}
+
+function formatPowerTarget(target: any, ftp?: number | null, rowing = false): string | null {
   if (!target || typeof target !== 'object') return null
   const units = String(target.units || '').trim()
   const powerLabel = (value: number): string => {
     if (isPowerUnits(units)) {
-      return `${Math.round(value)}W`
+      return rowing ? rowingPowerLabel(value) : `${Math.round(value)}W`
     }
     if (isPercentUnits(units) || value <= 2) {
       const pct = formatPercentOrRatio(value)
       if (isFiniteNumber(ftp) && ftp > 0) {
         const ratio = value <= 2 ? value : value / 100
-        return `${pct} FTP (~${Math.round(ratio * ftp)}W)`
+        const watts = ratio * ftp
+        return rowing
+          ? `${pct} (${rowingPowerLabel(watts)})`
+          : `${pct} FTP (~${Math.round(watts)}W)`
       }
       return `${pct} FTP`
     }
-    return `${Math.round(value)}W`
+    return rowing ? rowingPowerLabel(value) : `${Math.round(value)}W`
   }
 
   if (target.range && typeof target.range === 'object') {
@@ -107,34 +117,36 @@ function formatPaceTarget(target: any): string | null {
   return null
 }
 
-function formatLegacyTarget(step: AnyRecord): string | null {
+function formatLegacyTarget(step: AnyRecord, rowing = false): string | null {
   const raw = toNumber(step.target_value)
   if (raw === null) return null
-  if (String(step.target_type || '').toUpperCase() === 'POWER') return `${Math.round(raw)}W`
+  if (String(step.target_type || '').toUpperCase() === 'POWER') {
+    return rowing ? rowingPowerLabel(raw) : `${Math.round(raw)}W`
+  }
   return String(raw)
 }
 
-function extractTarget(step: AnyRecord, ftp?: number | null): string {
+function extractTarget(step: AnyRecord, ftp?: number | null, rowing = false): string {
   return (
-    formatPowerTarget(step.power, ftp) ||
+    formatPowerTarget(step.power, ftp, rowing) ||
     formatHrTarget(step.heartRate || step.hr) ||
     formatPaceTarget(step.pace) ||
-    formatLegacyTarget(step) ||
+    formatLegacyTarget(step, rowing) ||
     'N/A'
   )
 }
 
-function extractCadence(step: AnyRecord): string | null {
+function extractCadence(step: AnyRecord, unit = 'rpm'): string | null {
   const explicit = toNumber(step.cadence)
-  if (explicit !== null && explicit > 0) return `${Math.round(explicit)}rpm`
+  if (explicit !== null && explicit > 0) return `${Math.round(explicit)}${unit}`
 
   const cadenceValue = toNumber(step.cadence?.value)
-  if (cadenceValue !== null && cadenceValue > 0) return `${Math.round(cadenceValue)}rpm`
+  if (cadenceValue !== null && cadenceValue > 0) return `${Math.round(cadenceValue)}${unit}`
 
   const start = toNumber(step.cadenceRange?.start ?? step.cadence?.start)
   const end = toNumber(step.cadenceRange?.end ?? step.cadence?.end)
   if (start !== null && end !== null && start > 0 && end > 0) {
-    return `${Math.round(start)}-${Math.round(end)}rpm`
+    return `${Math.round(start)}-${Math.round(end)}${unit}`
   }
 
   return null
@@ -188,8 +200,9 @@ function flattenSteps(steps: AnyRecord[], depth = 0): Array<{ step: AnyRecord; d
 
 export function formatStructuredPlanForPrompt(
   structuredWorkout: unknown,
-  options: { ftp?: number | null } = {}
+  options: { ftp?: number | null; workoutType?: string | null } = {}
 ): string {
+  const rowing = isRowingWorkoutType(options.workoutType)
   const steps = extractTopLevelSteps(structuredWorkout)
   if (!steps.length) return 'N/A'
 
@@ -201,8 +214,8 @@ export function formatStructuredPlanForPrompt(
       const indent = '  '.repeat(depth)
       const duration = formatDuration(stepDurationSeconds(step))
       const type = step.type || 'Interval'
-      const target = extractTarget(step, options.ftp)
-      const cadence = extractCadence(step)
+      const target = extractTarget(step, options.ftp, rowing)
+      const cadence = extractCadence(step, rowing ? 'spm' : 'rpm')
       return `${indent}Step ${index + 1} [${type}]: ${duration} @ ${target}${cadence ? ` | cadence ${cadence}` : ''}`
     })
     .join('\n')

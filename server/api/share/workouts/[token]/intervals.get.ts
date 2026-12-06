@@ -19,6 +19,7 @@ import {
   calculateFatigueSensitivity,
   calculateStabilityMetrics
 } from '../../../../utils/performance-metrics'
+import { storedLapsOnlyResponse } from '../../../../utils/workout-laps'
 
 defineRouteMeta({
   openAPI: {
@@ -114,14 +115,16 @@ export default defineEventHandler(async (event) => {
   // Check if workout has stream data
   const streams = (workout as any).streams
   if (!streams) {
-    return {
-      hasData: false,
-      message: 'No timeline data available for this workout',
-      intervals: [],
-      peaks: { power: [], heartrate: [], pace: [] },
-      recovery: null,
-      detectionMetric: null
-    }
+    return (
+      storedLapsOnlyResponse((workout as any).rawJson) || {
+        hasData: false,
+        message: 'No timeline data available for this workout',
+        intervals: [],
+        peaks: { power: [], heartrate: [], pace: [] },
+        recovery: null,
+        detectionMetric: null
+      }
+    )
   }
 
   // Parse streams safely
@@ -136,14 +139,16 @@ export default defineEventHandler(async (event) => {
   const time = getStreamData(streams.time)
 
   if (!time || time.length === 0) {
-    return {
-      hasData: false,
-      message: 'No time stream available',
-      intervals: [],
-      peaks: { power: [], heartrate: [], pace: [] },
-      recovery: null,
-      detectionMetric: null
-    }
+    return (
+      storedLapsOnlyResponse((workout as any).rawJson) || {
+        hasData: false,
+        message: 'No time stream available',
+        intervals: [],
+        peaks: { power: [], heartrate: [], pace: [] },
+        recovery: null,
+        detectionMetric: null
+      }
+    )
   }
 
   const wattsStream = getStreamData(streams.watts)

@@ -21,7 +21,7 @@ const initializePlanSchema = z.object({
   strategy: z
     .enum(['LINEAR', 'UNDULATING', 'BLOCK', 'POLARIZED', 'REVERSE', 'MAINTENANCE'])
     .default('LINEAR'),
-  preferredActivityTypes: z.array(z.string()).default(['Ride']),
+  preferredActivityTypes: z.array(z.string()).default(['Rowing']),
   customInstructions: z.string().optional(),
   recoveryRhythm: z.number().int().min(2).max(5).default(4), // 4 = 3:1 ratio, 3 = 2:1 ratio
   startingPhase: z.enum(['BASE', 'BUILD', 'PEAK']).default('BASE')

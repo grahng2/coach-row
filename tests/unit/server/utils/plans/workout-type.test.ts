@@ -11,4 +11,10 @@ describe('normalizeGeneratedWorkoutType', () => {
       expect(normalizeGeneratedWorkoutType(type)).toBe(type)
     }
   })
+
+  it('maps rowing variants to Rowing', () => {
+    for (const type of ['Row', 'Erg', 'Rowing', 'IndoorRowing', 'VirtualRow', 'VirtualRowing']) {
+      expect(normalizeGeneratedWorkoutType(type)).toBe('Rowing')
+    }
+  })
 })

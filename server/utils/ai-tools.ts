@@ -16,6 +16,7 @@ import { timeTools } from './ai-tools/time'
 import { temporalTools } from './ai-tools/temporal'
 import { summaryTools } from './ai-tools/summary'
 import { integrationTools } from './ai-tools/integrations'
+import { rowingTestTools } from './ai-tools/rowing-tests'
 import type { AiSettings } from './ai-user-settings'
 import type { ChatToolExecutionContext } from './chat/turns'
 import { wrapChatToolsForExecution } from './chat/tool-execution'
@@ -69,7 +70,8 @@ export const getToolsWithContext = (
     ...timeTools(userId, timezone),
     ...temporalTools(userId, timezone),
     ...summaryTools(userId, timezone),
-    ...integrationTools(userId)
+    ...integrationTools(userId),
+    ...rowingTestTools(userId)
   }
 
   const filteredTools = filterChatToolsForChat(tools)

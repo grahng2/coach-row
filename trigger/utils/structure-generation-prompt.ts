@@ -2,10 +2,70 @@ import type { LlmTrackingContext } from '../../server/utils/gemini'
 import type { TargetFormatPolicy } from '../../server/utils/workout-target-format-policy'
 import type { TargetPolicy } from '../../server/utils/workout-target-policy'
 import { formatCompactTargetingBlock } from './workout-targeting'
+import {
+  ROWING_BANDS,
+  formatRowingPace,
+  formatSplit,
+  isRowingWorkoutType,
+  splitToWatts,
+  wattsToSplit
+} from '../../shared/rowing'
 
 const AI_CONTEXT_MAX_CHARS = 500
 const AI_CONTEXT_SKIP_IF_DESCRIPTION_CHARS = 120
 const CORRECTIVE_DRAFT_JSON_MAX_CHARS = 12_000
+
+// Typical stroke-rate caps per band (spm).
+const ROWING_BAND_RATES: Record<string, string> = {
+  Recovery: '16-18',
+  UT2: '18-20',
+  UT1: '20-22',
+  AT: '22-26',
+  TR: '26-32',
+  AN: '32+'
+}
+
+function rowing2kSec(sportSettings: any): number | null {
+  const sec = Number(sportSettings?.zoneConfiguration?.rowing2kSec)
+  return Number.isFinite(sec) && sec > 0 ? sec : null
+}
+
+/** "2K: 6:40.0 (1:40.0 /500m · 350 W)" for rowing, "FTP: 250W" otherwise. */
+export function buildPowerReferenceLine(
+  workoutType: unknown,
+  ftp: number,
+  sportSettings: any
+): string {
+  if (!isRowingWorkoutType(String(workoutType || ''))) return `FTP: ${ftp}W`
+  const twoK = rowing2kSec(sportSettings)
+  return twoK
+    ? `2K: ${formatSplit(twoK, false)} (${formatRowingPace(twoK / 4)})`
+    : '2K: not set (use heart rate/RPE plus stroke rate)'
+}
+
+/**
+ * Rowing band table from the 2k: watts, split /500m and stroke rate per band.
+ * Rowing power targets are absolute watts from this table (not % of FTP).
+ */
+export function buildRowingBandTable(sportSettings: any): string {
+  const twoK = rowing2kSec(sportSettings)
+  if (!twoK) return ''
+  const twoKWatts = splitToWatts(twoK / 4)!
+  const w = (pct: number) => Math.round((twoKWatts * pct) / 100)
+  const s = (watts: number) => formatSplit(wattsToSplit(watts), false)
+  const rows = ROWING_BANDS.map((band, i) => {
+    const lo = i > 0 ? w(ROWING_BANDS[i - 1]!.power!) + 1 : null
+    const hi = band.power ? w(band.power) : null
+    const range =
+      lo === null
+        ? `<=${hi} W (${s(hi!)} /500m or slower)`
+        : hi === null
+          ? `>=${lo} W (${s(lo)} /500m or faster)`
+          : `${lo}-${hi} W (${s(lo)}-${s(hi)} /500m)`
+    return `- ${band.name}: ${range}, ${ROWING_BAND_RATES[band.name]} spm`
+  })
+  return `Rowing bands (from 2k ${formatSplit(twoK, false)}, ${Math.round(twoKWatts)} W):\n${rows.join('\n')}`
+}
 
 export type StructureContextProfile = 'minimal' | 'standard' | 'rich'
 
@@ -137,6 +197,9 @@ export function buildCompactZoneDefinitions(params: {
   const primaryLimit = contextProfile === 'minimal' ? 3 : 5
   const secondaryLimit = contextProfile === 'minimal' ? 2 : 3
 
+  const isRowing = isRowingWorkoutType(workoutType)
+  const rowingBandTable = isRowing ? buildRowingBandTable(sportSettings) : ''
+
   const addZones = (label: string, zones: any[], unit: string, limit: number) => {
     if (!Array.isArray(zones) || zones.length === 0) return
     const scopedZones = workout
@@ -148,7 +211,8 @@ export function buildCompactZoneDefinitions(params: {
 
   if (primaryMetric === 'heartRate')
     addZones(`${workoutType} HR Zones`, sportSettings?.hrZones, ' bpm', primaryLimit)
-  if (primaryMetric === 'power')
+  // The rowing band table replaces the stored power zones when a 2k is known.
+  if (primaryMetric === 'power' && !rowingBandTable)
     addZones(`${workoutType} Power Zones`, sportSettings?.powerZones, ' W', primaryLimit)
   if (primaryMetric === 'pace')
     addZones(`${workoutType} Pace Zones`, sportSettings?.paceZones, ' m/s', primaryLimit)
@@ -162,6 +226,7 @@ export function buildCompactZoneDefinitions(params: {
   }
   if (
     primaryMetric !== 'power' &&
+    !rowingBandTable &&
     Array.isArray(sportSettings?.powerZones) &&
     sportSettings.powerZones.length > 0
   ) {
@@ -176,7 +241,8 @@ export function buildCompactZoneDefinitions(params: {
   }
 
   if (lthr) parts.push(`Reference LTHR: ${lthr} bpm`)
-  if (ftp) parts.push(`Reference FTP: ${ftp} W`)
+  if (rowingBandTable) parts.push(rowingBandTable)
+  if (ftp && !isRowing) parts.push(`Reference FTP: ${ftp} W`)
   if (sportSettings?.thresholdPace) {
     const metersPerSecond = Number(sportSettings.thresholdPace)
     if (metersPerSecond > 0) {
@@ -288,6 +354,16 @@ export function buildSportSpecificInstructions(params: {
   const isStrength = isStrengthWorkoutType(params.workoutType)
   const runPaceUnitInstruction = buildRunPaceUnitInstruction(params.targetFormatPolicy)
 
+  if (isRowingWorkoutType(params.workoutType)) {
+    return `FOR ROWING (Concept2 erg unless the workout says on-water):
+- Power: power.units="w", absolute watts from the rowing band table (based on the 2k). Never % of FTP.
+- Every work step also gets its split /500m in targetSplit (e.g. "1:52.0/500m") and in the name, e.g. "4x500m @ 1:45.0 /500m · 302 W r28".
+- Stroke rate goes in cadence as SPM (strokes per minute), not RPM: UT2 18-20, UT1 20-22, AT 22-26, TR 26-32, AN 32+; warmup/cooldown 18-20.
+- Distance pieces are typical (8x500m, 4x1000m, 2x6000m): set distance (meters) and an estimated durationSeconds from the target split.
+- Rest between pieces as Rest steps (easy paddle or full stop); repeat blocks MUST contain non-zero rest steps.
+- No 2k on file: use heartRate or RPE with stroke rate. On-water: split, rate and HR lead; watts are erg-equivalent only.`
+  }
+
   if (isCycling) {
     return `FOR CYCLING:
 - Use % FTP for power (0.95 = 95%), power.units="%".
@@ -378,12 +454,18 @@ ${draftJson ? `\nPREVIOUS DRAFT:\n${draftJson}\n` : ''}
 Preserve valid steps where possible. ${schemaHint}`
 }
 
-export function buildDraftOutputRules(params: { preserveExistingStructure: boolean }): string {
+export function buildDraftOutputRules(params: {
+  preserveExistingStructure: boolean
+  workoutType?: string
+}): string {
+  const percentRule = isRowingWorkoutType(params.workoutType)
+    ? 'Rowing power uses absolute watts (units "w") with the split /500m in targetSplit; HR percentages use decimal fractions (0.80 LTHR).'
+    : 'Percentages use decimal fractions (0.80 LTHR, 0.95 FTP).'
   return `- Return compact JSON only.
 - Use ONE \`target\` object per step, never multiple metric objects.
 - \`target.metric\` must be one of: power, heartRate, pace, rpe.
 - Use \`target.units\` from: %, w, bpm, LTHR, Pace, /km.
-- Percentages use decimal fractions (0.80 LTHR, 0.95 FTP).
+- ${percentRule}
 - Use \`durationSeconds\` for timed steps; \`distanceMeters\` when distance is central.
 - Use nested \`steps\` plus \`reps\` for repeats. Interval repeat blocks (reps > 1) MUST contain non-zero recovery/rest steps between work steps (e.g. Rest steps or explicit restSeconds).
 - Every step needs a clear purpose and \`intent\`.

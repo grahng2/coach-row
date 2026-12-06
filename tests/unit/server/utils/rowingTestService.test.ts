@@ -7,6 +7,9 @@ const db = vi.hoisted(() => ({
   sportSettings: { findMany: vi.fn(), update: vi.fn() }
 }))
 vi.mock('../../../../server/utils/db', () => ({ prisma: db }))
+vi.mock('../../../../server/utils/services/rowingGoalService', () => ({
+  refreshRowingGoalProgress: vi.fn().mockResolvedValue(0)
+}))
 
 describe('rowingTestService.create', () => {
   beforeEach(() => {
@@ -25,10 +28,12 @@ describe('rowingTestService.create', () => {
       value: 420,
       date: new Date('2026-11-20'),
       strokeRate: 32,
-      notes: ' felt strong '
+      notes: ' felt strong ',
+      workoutId: 'w1'
     })
 
     expect(db.metricHistory.create.mock.calls[0]![0].data.notes).toBe('r32 · felt strong')
+    expect(db.metricHistory.create.mock.calls[0]![0].data.workoutId).toBe('w1')
     expect(result.updatedProfiles).toBe(1)
     expect(db.sportSettings.update).toHaveBeenCalledTimes(1)
     const { where, data } = db.sportSettings.update.mock.calls[0]![0]

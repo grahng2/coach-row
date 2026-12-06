@@ -17,6 +17,35 @@ import { calculateWorkoutStress } from '../calculate-workout-stress'
 import { metabolicService } from '../services/metabolicService'
 import { isNutritionTrackingEnabled } from '../nutrition/feature'
 import { enqueueWorkoutAnalysis } from '../workout-analysis-enqueue'
+import { manualSplitLaps } from '../concept2'
+import { isRowingWorkoutType } from '../../../shared/rowing'
+
+const splitsSchema = z
+  .array(
+    z.object({
+      time_sec: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          'Duration of THIS split in seconds, not the cumulative time ("1:45.3" -> 105.3, "7:02.1" -> 422.1). If the screen shows cumulative times, subtract the previous row.'
+        ),
+      distance_m: z.number().positive().optional().describe('Metres rowed in this split'),
+      split_sec_per_500m: z
+        .number()
+        .positive()
+        .optional()
+        .describe('Split /500m in seconds ("1:45.3" -> 105.3)'),
+      watts: z.number().positive().optional().describe('Average watts of the split'),
+      stroke_rate_spm: z.number().positive().optional().describe('Stroke rate (s/m, spm)'),
+      heart_rate: z.number().positive().optional().describe('Average heart rate (bpm)'),
+      is_rest: z.boolean().optional().describe('True for a rest row between intervals')
+    })
+  )
+  .optional()
+  .describe(
+    'Per-split/per-interval rows, in order. EVERY split row visible on a PM5/Logbook screen or listed by the athlete MUST go here (not only in the description), so they show as split times on the workout. Give time_sec plus distance_m and/or split_sec_per_500m; watts are derived from the split when missing.'
+  )
 
 export const workoutTools = (userId: string, timezone: string, aiSettings: AiSettings) => ({
   get_recent_workouts: tool({
@@ -417,7 +446,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
 
   update_workout: tool({
     description:
-      'Update a completed workout metadata (rename/date/description/metrics). Use update_workout_tags for tag changes.',
+      "Update a completed workout metadata (rename/date/description/metrics/splits). Passing splits replaces the workout's split list. Use update_workout_tags for tag changes.",
     inputSchema: z.object({
       workout_id: z.string().describe('The ID of the workout to update'),
       title: z.string().optional().describe('New workout title'),
@@ -433,7 +462,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       training_load: z.number().nullable().optional().describe('Training load value'),
       tss: z.number().nullable().optional().describe('Training Stress Score'),
       rpe: z.number().int().min(1).max(10).optional().describe('Rate of perceived exertion (1-10)'),
-      feel: z.number().int().min(1).max(10).optional().describe('How the workout felt (1-10)')
+      feel: z.number().int().min(1).max(10).optional().describe('How the workout felt (1-10)'),
+      splits: splitsSchema
     }),
     needsApproval: async () => true,
     execute: async ({
@@ -447,7 +477,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       training_load,
       tss,
       rpe,
-      feel
+      feel,
+      splits
     }) => {
       const workout = await workoutRepository.getById(workout_id, userId)
       if (!workout) {
@@ -474,6 +505,10 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           }
         }
         if (feel !== undefined) updateData.feel = feel
+        if (splits?.length) {
+          const laps = manualSplitLaps(splits, isRowingWorkoutType(type ?? workout.type))
+          updateData.rawJson = { ...((workout.rawJson as any) || {}), intervals: laps }
+        }
 
         if (date !== undefined) {
           const parsedDate = new Date(date)
@@ -565,7 +600,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
 
   create_manual_workout: tool({
     description:
-      'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put the interval splits in the description. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
+      'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put EVERY split/interval row from the screen into `splits` (times in seconds), not only into the description. If the piece is a standard test distance/time (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) done as a max effort, also call log_rowing_test afterwards (with the new workout id) to save it as a test score. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
     inputSchema: z.object({
       title: z.string().describe('Workout title'),
       date: z.string().describe('Workout date/time (ISO string or YYYY-MM-DD)'),
@@ -586,7 +621,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       planned_workout_id: z
         .string()
         .optional()
-        .describe('Optional planned workout ID to mark as completed')
+        .describe('Optional planned workout ID to mark as completed'),
+      splits: splitsSchema
     }),
     needsApproval: async () => true,
     execute: async ({
@@ -602,7 +638,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
       average_hr,
       max_hr,
       average_cadence,
-      planned_workout_id
+      planned_workout_id,
+      splits
     }) => {
       const parsedDate = new Date(date)
       if (Number.isNaN(parsedDate.getTime())) {
@@ -628,7 +665,10 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           maxHr: max_hr ?? null,
           averageCadence: average_cadence ? Math.round(average_cadence) : null,
           averageSpeed: distance_meters ? distance_meters / duration_seconds : null,
-          plannedWorkoutId: planned_workout_id || null
+          plannedWorkoutId: planned_workout_id || null,
+          ...(splits?.length
+            ? { rawJson: { intervals: manualSplitLaps(splits, isRowingWorkoutType(type)) } }
+            : {})
         })
 
         try {
@@ -668,7 +708,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
             duration_seconds: workout.durationSec,
             distance_meters: workout.distanceMeters,
             tss: workout.tss,
-            rpe: workout.rpe
+            rpe: workout.rpe,
+            splits_saved: (workout.rawJson as any)?.intervals?.length ?? 0
           }
         }
       } catch (e: any) {

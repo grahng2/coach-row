@@ -106,4 +106,47 @@ describe('mergeGarminPersonalWellness', () => {
     })
     expect(days.has('2026-10-06')).toBe(false)
   })
+
+  it('maps body battery peak, VO2 max (generic, else cycling) and the all-day HR stream', () => {
+    const days = mergeGarminPersonalWellness({
+      bodyBattery: [
+        {
+          date: '2026-10-11',
+          bodyBatteryValuesArray: [
+            [1, 18],
+            [2, 42],
+            [3, 5]
+          ]
+        },
+        { date: '2026-10-12', bodyBatteryValuesArray: [[1, null]] }
+      ],
+      vo2max: [
+        { generic: { calendarDate: '2026-10-11', vo2MaxPreciseValue: 56.1, vo2MaxValue: 56 } },
+        { generic: null, cycling: { calendarDate: '2026-10-13', vo2MaxValue: 61 } }
+      ],
+      heartRates: {
+        '2026-10-11': {
+          restingHeartRate: 58,
+          minHeartRate: 55,
+          maxHeartRate: 112,
+          heartRateValues: [
+            [100, 60],
+            [200, null],
+            [300, 70]
+          ]
+        }
+      }
+    })
+    expect(days.get('2026-10-11')).toMatchObject({ bodyBattery: 42, vo2max: 56.1, restingHr: 58 })
+    expect(days.get('2026-10-11')!.raw.heartRate).toEqual({
+      min: 55,
+      max: 112,
+      values: [
+        [100, 60],
+        [300, 70]
+      ]
+    })
+    expect(days.has('2026-10-12')).toBe(false)
+    expect(days.get('2026-10-13')!.vo2max).toBe(61)
+  })
 })

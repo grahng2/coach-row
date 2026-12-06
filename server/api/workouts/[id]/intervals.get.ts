@@ -10,9 +10,9 @@ import {
   calculateAerobicDecoupling,
   calculateCoastingStats,
   detectSurgesAndFades,
-  calculateRecoveryRateTrend,
-  resolveProviderIntervalTypes
+  calculateRecoveryRateTrend
 } from '../../../utils/interval-detection'
+import { mapSyncedIntervals, storedLapsOnlyResponse } from '../../../utils/workout-laps'
 import {
   calculateWPrimeBalance,
   calculateEfficiencyFactorDecay,
@@ -139,16 +139,19 @@ export default defineEventHandler(async (event) => {
   )
 
   // Check if workout has stream data
+  // Workouts without streams (e.g. logged manually from a PM5 photo) still list their stored laps.
   if (!workout.streams) {
     console.log(`[Intervals API] Workout ${workoutId} has no streams relation`)
-    return {
-      hasData: false,
-      message: 'No timeline data available for this workout',
-      intervals: [],
-      peaks: { power: [], heartrate: [], pace: [] },
-      recovery: null,
-      detectionMetric: null
-    }
+    return (
+      storedLapsOnlyResponse(workout.rawJson) || {
+        hasData: false,
+        message: 'No timeline data available for this workout',
+        intervals: [],
+        peaks: { power: [], heartrate: [], pace: [] },
+        recovery: null,
+        detectionMetric: null
+      }
+    )
   }
 
   const streams = workout.streams
@@ -164,14 +167,16 @@ export default defineEventHandler(async (event) => {
   const time = getStreamData(streams.time)
 
   if (!time || time.length === 0) {
-    return {
-      hasData: false,
-      message: 'No time stream available',
-      intervals: [],
-      peaks: { power: [], heartrate: [], pace: [] },
-      recovery: null,
-      detectionMetric: null
-    }
+    return (
+      storedLapsOnlyResponse(workout.rawJson) || {
+        hasData: false,
+        message: 'No time stream available',
+        intervals: [],
+        peaks: { power: [], heartrate: [], pace: [] },
+        recovery: null,
+        detectionMetric: null
+      }
+    )
   }
 
   const wattsStream = getStreamData(streams.watts)
@@ -220,42 +225,7 @@ export default defineEventHandler(async (event) => {
   const raw = workout.rawJson as any
   const icuIntervalsRaw = raw?.icu_intervals || raw?.intervals
 
-  const mapSyncedIntervals = (intervals: any[]) => {
-    if (!intervals || !Array.isArray(intervals)) return []
-    // Providers (Intervals.icu especially) label almost every lap WORK, so the
-    // recovery jogs of an interval session would otherwise render as reps.
-    const resolvedTypes = resolveProviderIntervalTypes(
-      intervals.map((i: any) => ({
-        type: i.type,
-        intensity: Number(i.intensity),
-        avgPower: Number(i.average_watts),
-        avgSpeed: Number(i.average_speed)
-      }))
-    )
-    // Laps that carry only times (Concept2) get stream indices from the time axis.
-    const indexAt = (t: number) => {
-      const idx = time.findIndex((v: number) => v >= t)
-      return idx === -1 ? time.length - 1 : idx
-    }
-    return intervals.map((i: any, index: number) => ({
-      start_index: i.start_index ?? indexAt(i.start_time),
-      end_index: i.end_index ?? Math.max(indexAt(i.start_time), indexAt(i.end_time) - 1),
-      start_time: i.start_time,
-      end_time: i.end_time,
-      duration: i.duration || i.end_time - i.start_time,
-      type: resolvedTypes[index] ?? i.type,
-      avg_power: i.average_watts,
-      max_power: i.max_watts,
-      avg_heartrate: i.average_heartrate,
-      max_heartrate: i.max_heartrate,
-      avg_pace: i.average_speed,
-      avg_cadence: i.average_cadence,
-      distance: i.distance,
-      label: i.label
-    }))
-  }
-
-  const syncedIntervals = mapSyncedIntervals(icuIntervalsRaw)
+  const syncedIntervals = mapSyncedIntervals(icuIntervalsRaw, time)
 
   // Audit-only since CW-434: the detection run gets its planned steps from the shared
   // builder (which flattens them through `toDetectionPlannedSteps`), so this raw list is

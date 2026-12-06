@@ -81,7 +81,7 @@ export default defineEventHandler(async (event) => {
   // Prepare the new description (completely replacing the old one)
   const newDescription = `${modifications.description || ''}${modifications.zone_adjustments ? `\n\nZone Adjustments: ${modifications.zone_adjustments}` : ''}`
   const type =
-    modifications.new_type === 'Gym' ? 'WeightTraining' : modifications.new_type || 'Ride'
+    modifications.new_type === 'Gym' ? 'WeightTraining' : modifications.new_type || 'Rowing'
   const title =
     modifications.new_title?.trim() ||
     (type === 'Rest' ? 'Rest Day' : targetWorkout?.title || 'Updated Workout')

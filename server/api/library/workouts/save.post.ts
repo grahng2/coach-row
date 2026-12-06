@@ -93,7 +93,7 @@ export default defineEventHandler(async (event) => {
         userId: ownerUserId,
         title: sourceData.title,
         description: sourceData.description,
-        type: sourceData.type || 'Ride',
+        type: sourceData.type || 'Rowing',
         category: sourceData.category,
         durationSec: sourceData.durationSec || 0,
         tss: sourceData.tss,

@@ -197,6 +197,48 @@ describe('GET /api/workouts/[id]/intervals interval source arbitration (CW-430)'
     } as any)
   })
 
+  it('lists stored laps for a workout without streams (manual PM5 splits)', async () => {
+    const workout = {
+      id: 'workout-1',
+      type: 'Rowing',
+      rawJson: {
+        intervals: [
+          {
+            type: 'WORK',
+            label: 'Split 1',
+            start_time: 0,
+            end_time: 105,
+            duration: 105,
+            distance: 500,
+            average_watts: 302,
+            average_speed: 500 / 105
+          },
+          {
+            type: 'WORK',
+            label: 'Split 2',
+            start_time: 105,
+            end_time: 212,
+            duration: 107,
+            distance: 500,
+            average_watts: 286,
+            average_speed: 500 / 107
+          }
+        ]
+      },
+      plannedWorkout: null
+    }
+    vi.mocked(prisma.workout.findFirst).mockResolvedValue(workout as any)
+    vi.mocked(attachStreamToWorkout).mockResolvedValue({ ...workout, streams: null } as any)
+
+    const result = await (await getHandler())(event() as any)
+
+    expect(result.hasData).toBe(true)
+    expect(result.intervals.map((i: any) => [i.label, i.avg_power, i.distance])).toEqual([
+      ['Split 1', 302, 500],
+      ['Split 2', 286, 500]
+    ])
+  })
+
   it('keeps the provider laps when they describe the plan better than our engine does', async () => {
     // The recorded reps contain a mid-rep coast, so the engine splits each of the four reps
     // in two while the provider's laps still match the plan.

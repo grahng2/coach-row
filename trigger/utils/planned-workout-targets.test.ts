@@ -56,4 +56,20 @@ describe('formatStructuredPlanForPrompt', () => {
     expect(lines[2]).toContain('Step 3 [Rest]: 2m @ 50% FTP (~100W)')
     expect(lines[4]).toContain('Step 5 [Rest]: 2m @ 50% FTP (~100W)')
   })
+
+  it('renders rowing power targets as split /500m and watts, cadence as spm', () => {
+    const output = formatStructuredPlanForPrompt(
+      {
+        steps: [
+          { type: 'Active', durationSeconds: 600, power: { value: 0.8 }, cadence: 20 },
+          { type: 'Active', durationSeconds: 300, power: { value: 300, units: 'W' } }
+        ]
+      },
+      { ftp: 250, workoutType: 'Rowing' }
+    )
+
+    expect(output).toContain('Step 1 [Active]: 10m @ 80% (2:00.5 /500m · 200 W) | cadence 20spm')
+    expect(output).toContain('Step 2 [Active]: 5m @ 1:45.3 /500m · 300 W')
+    expect(output).not.toContain('FTP')
+  })
 })

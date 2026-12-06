@@ -136,7 +136,7 @@ export function extractFitFromZip(zip: Buffer): Buffer {
 }
 
 // ---------------------------------------------------------------------------
-// Wellness (sleep, HRV, resting HR, steps, stress)
+// Wellness (sleep, HRV, resting HR, steps, stress, body battery, VO2 max, all-day HR)
 // Response shapes follow Garmin Connect's own JSON (same endpoints as the `garth` client).
 // Unknown/missing fields map to null; the raw payloads are kept in rawJson.
 // ---------------------------------------------------------------------------
@@ -156,6 +156,8 @@ export interface GarminPersonalWellnessDay {
   steps?: number | null
   distanceMeters?: number | null
   stressLevel?: number | null
+  bodyBattery?: number | null
+  vo2max?: number | null
   raw: Record<string, unknown>
 }
 
@@ -168,6 +170,8 @@ export function mergeGarminPersonalWellness(parts: {
   stress?: any
   sleeps?: Record<string, any>
   heartRates?: Record<string, any>
+  bodyBattery?: any[]
+  vo2max?: any[]
 }): Map<string, GarminPersonalWellnessDay> {
   const days = new Map<string, GarminPersonalWellnessDay>()
   const day = (date: string) => {
@@ -215,7 +219,28 @@ export function mergeGarminPersonalWellness(parts: {
   for (const [date, r] of Object.entries(parts.heartRates ?? {})) {
     const rhr = num(r?.restingHeartRate)
     if (rhr === null) continue
-    day(date).restingHr = rhr
+    const d = day(date)
+    d.restingHr = rhr
+    // All-day HR as [epochMs, bpm] pairs (~2 min resolution); split day/night with raw.sleep timestamps.
+    const values = (r?.heartRateValues ?? []).filter((v: any) => num(v?.[1]) !== null)
+    if (values.length)
+      d.raw.heartRate = { min: num(r.minHeartRate), max: num(r.maxHeartRate), values }
+  }
+  for (const b of Array.isArray(parts.bodyBattery) ? parts.bodyBattery : []) {
+    const levels = (b?.bodyBatteryValuesArray ?? [])
+      .map((v: any) => num(v?.[1]))
+      .filter((v: any) => v !== null)
+    if (!b?.date || !levels.length) continue
+    const d = day(b.date)
+    d.bodyBattery = Math.max(...levels) // daily peak, as the partner Garmin integration stores it
+    d.raw.bodyBattery = b
+  }
+  for (const m of Array.isArray(parts.vo2max) ? parts.vo2max : []) {
+    const v = m?.generic ?? m?.cycling
+    if (!v?.calendarDate) continue
+    const d = day(v.calendarDate)
+    d.vo2max = num(v.vo2MaxPreciseValue) ?? num(v.vo2MaxValue)
+    d.raw.vo2max = m
   }
   // Drop days where Garmin returned only placeholders (e.g. watch not worn).
   for (const [date, d] of days) {
@@ -244,15 +269,23 @@ export async function fetchGarminPersonalWellness(
   const hrv = { hrvSummaries: [] as any[] }
   const steps: any[] = []
   const stress: any[] = []
+  const bodyBattery: any[] = []
+  const vo2max: any[] = []
   for (let from = startDate; from <= endDate;) {
     const chunkEnd = new Date(`${from}T00:00:00Z`)
     chunkEnd.setUTCDate(chunkEnd.getUTCDate() + 27)
     const to = [chunkEnd.toISOString().slice(0, 10), endDate].sort()[0]!
-    const [h, st, sr] = await Promise.all([
+    const [h, st, sr, bb, vo] = await Promise.all([
       safe(json(`/hrv-service/hrv/daily/${from}/${to}`)),
       safe(json(`/usersummary-service/stats/steps/daily/${from}/${to}`)),
-      safe(json(`/usersummary-service/stats/stress/daily/${from}/${to}`))
+      safe(json(`/usersummary-service/stats/stress/daily/${from}/${to}`)),
+      safe(
+        json(`/wellness-service/wellness/bodyBattery/reports/daily?startDate=${from}&endDate=${to}`)
+      ),
+      safe(json(`/metrics-service/metrics/maxmet/daily/${from}/${to}`))
     ])
+    if (Array.isArray(bb)) bodyBattery.push(...bb)
+    if (Array.isArray(vo)) vo2max.push(...vo)
     hrv.hrvSummaries.push(...((h as any)?.hrvSummaries ?? []))
     if (Array.isArray(st)) steps.push(...st)
     if (Array.isArray(sr)) stress.push(...sr)
@@ -272,5 +305,13 @@ export async function fetchGarminPersonalWellness(
     heartRates[date] = await safe(json(`/wellness-service/wellness/dailyHeartRate?date=${date}`))
   }
 
-  return mergeGarminPersonalWellness({ hrv, steps, stress, sleeps, heartRates })
+  return mergeGarminPersonalWellness({
+    hrv,
+    steps,
+    stress,
+    sleeps,
+    heartRates,
+    bodyBattery,
+    vo2max
+  })
 }

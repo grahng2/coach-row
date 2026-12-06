@@ -95,3 +95,39 @@ describe('buildPlanAdherencePrompt', () => {
     )
   })
 })
+
+describe('buildPlanAdherencePrompt (rowing)', () => {
+  it('expresses rowing intensity as split and watts with stroke rate in spm', () => {
+    const prompt = buildPlanAdherencePrompt(
+      {
+        type: 'Rowing',
+        trainer: true,
+        durationSec: 1800,
+        distanceMeters: 7200, // 2:05.0 /500m
+        averageWatts: 180,
+        averageCadence: 20,
+        user: { ftp: 200, language: 'English' },
+        rawJson: {}
+      },
+      { title: 'UT2 30min', type: 'Rowing', durationSec: 1800, structuredWorkout: null },
+      {
+        types: ['Rowing'],
+        zoneConfiguration: { rowing2kSec: 420 },
+        powerZones: [
+          { name: 'Recovery', min: 0, max: 100 },
+          { name: 'AN', min: 300, max: 2000 }
+        ]
+      }
+    )
+
+    expect(prompt).toContain('Average Split: 2:05.0 /500m')
+    expect(prompt).toContain('Average Power: 180 W')
+    expect(prompt).toContain('Avg Cadence: 20spm')
+    expect(prompt).toContain('Athlete 2k Test: 7:00.0')
+    expect(prompt).toContain('+/- 2 spm')
+    expect(prompt).toMatch(/Recovery: 0-100 W \(slower than \d:\d\d\.\d \/500m\)/)
+    expect(prompt).toContain('How to write (plain coach)')
+    expect(prompt).toContain('at most 3')
+    expect(prompt).toMatch(/AN: 300-2000 W \(faster than \d:\d\d\.\d \/500m\)/)
+  })
+})

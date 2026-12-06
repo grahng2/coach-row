@@ -12,7 +12,7 @@ import {
   resolveApprovalOriginLineageId,
   buildCanonicalApprovalResponse
 } from '../../utils/chat/approval-continuation'
-import { sanitizeChatMessagesForToolApprovals } from './sanitize-tool-approval'
+import { sanitizeChatMessagesForToolApprovals } from '../../utils/chat/sanitize-tool-approval'
 
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['chat:write'])

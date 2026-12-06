@@ -6,7 +6,7 @@ import { generateText, isStepCount } from 'ai'
 import { buildPersistedToolCalls, expandStoredChatMessages } from '../../../utils/chat/history'
 import { transformHistoryToCoreMessages } from '../../../utils/ai-history'
 import { normalizeCoreMessagesForGemini } from '../../../utils/chat/core-message-normalizer'
-import { sanitizeCoreMessagesForToolApprovals } from '../../chat/sanitize-tool-approval'
+import { sanitizeCoreMessagesForToolApprovals } from '../../../utils/chat/sanitize-tool-approval'
 
 export default defineEventHandler(async (event) => {
   const secretToken = getHeader(event, 'x-telegram-bot-api-secret-token')

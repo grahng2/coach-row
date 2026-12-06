@@ -1,4 +1,5 @@
 export const WORKOUT_ICONS: Record<string, string> = {
+  Rowing: 'i-lucide-waves',
   Ride: 'i-tabler-bike',
   VirtualRide: 'i-tabler-device-laptop',
   Run: 'i-tabler-run',
@@ -13,6 +14,7 @@ export const WORKOUT_ICONS: Record<string, string> = {
 }
 
 export const WORKOUT_COLORS: Record<string, string> = {
+  Rowing: 'text-cyan-600',
   Ride: 'text-green-500',
   VirtualRide: 'text-green-500',
   Run: 'text-orange-500',

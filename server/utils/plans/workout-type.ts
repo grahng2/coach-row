@@ -8,10 +8,14 @@
  * the same plan ("Gym" and "WeightTraining" rows side by side). (CW-317)
  */
 
+import { isRowingWorkoutType } from '../../../shared/rowing'
+
 const AI_TYPE_TO_CANONICAL: Record<string, string> = {
   Gym: 'WeightTraining'
 }
 
 export function normalizeGeneratedWorkoutType(aiType: string): string {
+  // Row, Erg, IndoorRowing, VirtualRow, ... -> 'Rowing'
+  if (isRowingWorkoutType(aiType)) return 'Rowing'
   return AI_TYPE_TO_CANONICAL[aiType] || aiType
 }

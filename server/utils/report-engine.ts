@@ -144,7 +144,7 @@ export async function fetchReportContext(userId: string, inputConfig: any) {
         case 'sport_settings': {
           data = await sportSettingsRepository.getForActivityType(
             userId,
-            source.activityType || 'Ride'
+            source.activityType || 'Rowing'
           )
           context[key] = data
 

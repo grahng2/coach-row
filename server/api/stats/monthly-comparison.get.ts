@@ -10,6 +10,44 @@ import {
 } from '../../utils/date'
 import { workoutRepository } from '../../utils/repositories/workoutRepository'
 import { prisma } from '../../utils/db'
+import { averageSplit, isRowingWorkoutType } from '../../../shared/rowing'
+
+/**
+ * Month-to-date rowing totals (days 1..limitDay). Split is weighted by distance:
+ * total (moving) time of rows with both time and distance, over their total distance.
+ */
+export function summarizeRowing(
+  workouts: {
+    date: Date
+    type?: string | null
+    durationSec?: number | null
+    distanceMeters?: number | null
+    averageSpeed?: number | null
+  }[],
+  timezone: string,
+  limitDay: number
+) {
+  let meters = 0
+  let sessions = 0
+  let splitSec = 0
+  let splitMeters = 0
+  for (const w of workouts) {
+    if (!isRowingWorkoutType(w.type)) continue
+    if (parseInt(formatUserDate(w.date, timezone, 'd')) > limitDay) continue
+    sessions += 1
+    meters += w.distanceMeters || 0
+    // Moving time from averageSpeed excludes rests on interval sessions; durationSec may not.
+    const sec =
+      w.averageSpeed && w.averageSpeed > 0 && w.distanceMeters
+        ? w.distanceMeters / w.averageSpeed
+        : w.durationSec
+    if (sec && w.distanceMeters) {
+      splitSec += sec
+      splitMeters += w.distanceMeters
+    }
+  }
+  return { meters, sessions, splitSec: averageSplit(splitSec, splitMeters) }
+}
 
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['workout:read'])
@@ -49,9 +87,11 @@ export default defineEventHandler(async (event) => {
       where: sport ? { type: sport } : undefined,
       select: {
         date: true,
+        type: true,
         tss: true,
         durationSec: true,
         distanceMeters: true,
+        averageSpeed: true,
         elevationGain: true
       }
     }),
@@ -62,9 +102,11 @@ export default defineEventHandler(async (event) => {
       where: sport ? { type: sport } : undefined,
       select: {
         date: true,
+        type: true,
         tss: true,
         durationSec: true,
         distanceMeters: true,
+        averageSpeed: true,
         elevationGain: true
       }
     }),
@@ -164,6 +206,11 @@ export default defineEventHandler(async (event) => {
       days: daysInLastMonth,
       daily: lastDaily,
       cumulative: calculateCumulative(lastDaily)
+    },
+    // Same day range in both months, so "faster than last month" compares like with like.
+    rowing: {
+      current: summarizeRowing(currentWorkouts, timezone, todayDay),
+      last: summarizeRowing(lastWorkouts, timezone, todayDay)
     },
     todayDay,
     timezone

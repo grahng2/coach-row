@@ -70,6 +70,30 @@ describe('sportSettingsRepository', () => {
         })
       )
       expect(result[0].isDefault).toBe(true)
+      expect(prisma.sportSettings.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: {},
+          create: expect.objectContaining({
+            name: 'Rowing',
+            isDefault: false,
+            types: ['Rowing', 'VirtualRow'],
+            externalId: `rowing_${userId}`,
+            powerZones: []
+          })
+        })
+      )
+    })
+
+    it('does not create a Rowing profile when one already exists', async () => {
+      vi.mocked(prisma.sportSettings.findMany).mockResolvedValue([
+        { id: 'r-1', isDefault: false, types: ['Rowing'] }
+      ] as any)
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({ ftp: 200 } as any)
+      vi.mocked(prisma.sportSettings.upsert).mockResolvedValue({ isDefault: true } as any)
+
+      await sportSettingsRepository.getByUserId(userId)
+
+      expect(prisma.sportSettings.upsert).toHaveBeenCalledTimes(1)
     })
   })
 

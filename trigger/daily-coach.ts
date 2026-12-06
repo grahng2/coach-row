@@ -17,15 +17,22 @@ import {
   formatUserDate
 } from '../server/utils/date'
 import { getUserAiSettings } from '../server/utils/ai-user-settings'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import { isWithinPreferredEmailTime } from '../server/utils/email-schedule'
 import { getCurrentFitnessSummary } from '../server/utils/training-stress'
 import { evaluateFitbitRecoveryAlert } from '../server/utils/wellness'
 import { dispatchTask } from '../server/utils/task-dispatcher'
+import { formatPromptHeight, formatPromptWeight } from '../server/utils/ai-prompt-format'
+import { sportSettingsRepository } from '../server/utils/repositories/sportSettingsRepository'
+import { rowingTestService } from '../server/utils/services/rowingTestService'
+import { buildRowingAthleteContext } from '../server/utils/rowing-coach-context'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 import {
-  formatPromptHeight,
-  formatPromptWeight
-} from '../server/utils/ai-prompt-format'
+  averageSplit,
+  formatSplit,
+  isRowingSportProfile,
+  isRowingWorkoutType
+} from '../shared/rowing'
 
 const suggestionSchema = {
   type: 'object',
@@ -37,7 +44,7 @@ const suggestionSchema = {
     },
     reason: {
       type: 'string',
-      description: 'Explanation for the recommendation'
+      description: `2–3 short sentences for the athlete: what's going on, what it means, what to do today. ${PLAIN_SCHEMA_HINT}`
     },
     confidence: {
       type: 'number',
@@ -45,7 +52,7 @@ const suggestionSchema = {
     },
     modification: {
       type: 'string',
-      description: 'Specific workout modification if applicable'
+      description: `The adjusted session in one line, e.g. "45 min easy UT2 pace, about 2:05 /500m, rate 18–20". ${PLAIN_SCHEMA_HINT}`
     }
   },
   required: ['action', 'reason', 'confidence']
@@ -63,7 +70,7 @@ export function buildDailyCoachUserInfo(
 ) {
   return `
 USER INFO:
-- FTP: ${user?.ftp || 'Unknown'} watts
+- FTP (cycling / TSS reference): ${user?.ftp || 'Unknown'} watts
 - Weight: ${formatPromptWeight(user?.weight, user?.weightUnits)}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
 - Max HR: ${user?.maxHr || 'Unknown'} bpm
@@ -161,7 +168,11 @@ export const dailyCoachTask = task({
           description: true,
           targetDate: true,
           eventDate: true,
-          priority: true
+          priority: true,
+          metric: true,
+          targetValue: true,
+          currentValue: true,
+          startValue: true
         }
       }),
 
@@ -226,6 +237,20 @@ Current Focus: ${profile.planning_context?.current_focus || 'General training'}
       athleteContext = buildDailyCoachUserInfo(user)
     }
 
+    // Rowing-first: 2k reference + latest test scores (split and watts).
+    const [sportSettings, rowingTests] = await Promise.all([
+      sportSettingsRepository.getByUserId(userId),
+      rowingTestService.list(userId).catch(() => [])
+    ])
+    const rowingProfile = sportSettings.find((s: any) => isRowingSportProfile(s.types))
+    athleteContext += buildRowingAthleteContext(
+      {
+        twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        tests: rowingTests
+      },
+      { includeChatTools: false }
+    )
+
     // Add goals context
     if (activeGoals.length > 0) {
       athleteContext += `
@@ -242,6 +267,8 @@ ${activeGoals
 
     let goalLine = `- [${g.priority}] ${g.title} (${g.type})`
     if (g.description) goalLine += ` - ${g.description}`
+    const target = formatGoalForPrompt(g, timezone)
+    if (target) goalLine += ` | Target: ${target}`
     if (daysToTarget) goalLine += ` | ${daysToTarget} days to target`
     if (daysToEvent) goalLine += ` | Event in ${daysToEvent} days`
 
@@ -258,8 +285,10 @@ ${activeGoals
     })
 
     // Build prompt with comprehensive context
-    const prompt = `You are a **${aiSettings.aiPersona}** cycling coach providing daily workout guidance.
-Adapt your tone and style to match your persona.
+    const prompt = `You are a rowing coach providing daily workout guidance.
+Coach Row is a rowing platform: treat the athlete as a rower (erg and/or on-water) and coach other sports as cross-training. Express rowing intensity as split /500m AND watts (e.g. "easy UT2 pace, about 2:05 /500m, ~179 W, rate 18-20").
+
+${buildCoachStyleBlock(aiSettings.aiPersona)}
 Preferred Language: ${user?.language || 'English'} (ALL analysis and text responses MUST be in this language)
 
 ${athleteContext}
@@ -271,7 +300,11 @@ ${formattedContext}
 YESTERDAY'S TRAINING:
 ${
   yesterdayWorkout
-    ? `${yesterdayWorkout.title} - TSS: ${yesterdayWorkout.tss || 'N/A'}, Duration: ${Math.round(yesterdayWorkout.durationSec / 60)} min, Avg Power: ${yesterdayWorkout.averageWatts || 'N/A'}W`
+    ? `${yesterdayWorkout.title} - TSS: ${yesterdayWorkout.tss || 'N/A'}, Duration: ${Math.round(yesterdayWorkout.durationSec / 60)} min, Avg Power: ${yesterdayWorkout.averageWatts || 'N/A'}W${
+        isRowingWorkoutType(yesterdayWorkout.type)
+          ? `, Avg Split: ${formatSplit(averageSplit(yesterdayWorkout.durationSec, yesterdayWorkout.distanceMeters))}, Distance: ${Math.round(yesterdayWorkout.distanceMeters || 0)} m, Stroke Rate: ${yesterdayWorkout.averageCadence || 'N/A'} spm`
+          : ''
+      }`
     : 'Rest day or no data'
 }
 
@@ -320,7 +353,7 @@ CRITICAL INSTRUCTIONS:
 1. PRIORITIZE the "Training Load & Form" metrics provided in the training context above for any fitness assessment.
 2. IGNORE any conflicting TSB/CTL values found in the "ATHLETE PROFILE" section if they differ from the fresh metrics, as the profile may contain stale summaries.
 3. Base your recommendation on the current TSB and recovery metrics.
-4. Maintain your **${aiSettings.aiPersona}** persona throughout.`
+4. Use the numbers above to decide, but write \`reason\` and \`modification\` in plain words (e.g. "you're carrying fatigue from the last few days", "recovery signals look good"). Never mention TSB, CTL, ATL, TSS or HRV by name.`
 
     logger.log(`Generating suggestion with Gemini (${aiSettings.aiModelPreference})`)
 

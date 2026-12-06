@@ -16,6 +16,17 @@ const profile: FuelingProfile = {
   targetAdjustmentPercent: 0
 }
 
+describe('rowing energy', () => {
+  it('costs rowing from power like cycling, not METs', () => {
+    expect(getEnergyModel('Rowing')).toBe('ROWING')
+    expect(getEnergyModel('VirtualRowing')).toBe('ROWING')
+    // 250 W x 0.65 x 1 h = 585 kJ ~ 585 kcal
+    expect(
+      estimateWorkoutCalories(profile, { type: 'Rowing', intensity: 0.65, durationHours: 1 })
+    ).toBe(585)
+  })
+})
+
 describe('getEnergyModel', () => {
   it('routes each sport to the right cost model', () => {
     expect(getEnergyModel('Ride')).toBe('CYCLING')

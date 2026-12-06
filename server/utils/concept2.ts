@@ -1,4 +1,4 @@
-import { averageSplit, splitToWatts } from '../../shared/rowing'
+import { averageSplit, splitToWatts, wattsToSplit } from '../../shared/rowing'
 
 /**
  * Concept2 Logbook API (https://log.concept2.com/developers/documentation).
@@ -70,49 +70,115 @@ function parseConcept2Date(result: any): Date {
   return new Date(`${String(raw).replace(' ', 'T')}Z`)
 }
 
+/** One lap before it is placed on the time axis. */
+export interface LapPiece {
+  label: string
+  duration: number
+  distance?: number
+  watts?: number | null
+  heartRate?: number | null
+  maxHeartRate?: number | null
+  strokeRate?: number | null
+  rest?: boolean
+}
+
 /**
- * Logbook intervals/splits as provider laps in the Intervals.icu `icu_intervals` shape that the
- * intervals chart and analysis read from `rawJson.intervals`. Intervals get a RECOVERY lap for
- * their rest; times are seconds from the start, matching the FIT stream's elapsed-time axis.
+ * Laps in the Intervals.icu `icu_intervals` shape that the intervals endpoint/list and the
+ * analysis read from `rawJson.intervals`. Pieces are laid end to end from t = 0 (seconds).
+ */
+export function buildLaps(pieces: LapPiece[]): any[] {
+  let t = 0
+  return pieces.map((p) => {
+    const base = { label: p.label, start_time: t, end_time: t + p.duration, duration: p.duration }
+    t += p.duration
+    if (p.rest) return { type: 'RECOVERY', ...base, distance: p.distance || 0 }
+    return {
+      type: 'WORK',
+      ...base,
+      distance: p.distance,
+      average_watts: p.watts ? Math.round(p.watts) : undefined,
+      average_heartrate: p.heartRate || undefined,
+      max_heartrate: p.maxHeartRate || undefined,
+      average_cadence: p.strokeRate || undefined,
+      average_speed: p.distance && p.duration ? p.distance / p.duration : undefined
+    }
+  })
+}
+
+/**
+ * Logbook intervals/splits as provider laps (see `buildLaps`). Intervals get a RECOVERY lap
+ * for their rest; times are seconds from the start, matching the FIT stream's elapsed-time axis.
  */
 export function concept2Intervals(result: any): any[] {
   const intervals = result.workout?.intervals
-  const pieces: any[] = intervals || result.workout?.splits || []
+  const source: any[] = intervals || result.workout?.splits || []
   const hasErgPace = result.type === 'rower' || result.type === 'skierg'
-  const laps: any[] = []
-  let t = 0
-  pieces.forEach((piece, index) => {
+  const pieces: LapPiece[] = []
+  source.forEach((piece, index) => {
     const duration = (piece.time || 0) / 10
-    const watts = hasErgPace ? splitToWatts(averageSplit(duration, piece.distance)) : null
-    laps.push({
-      type: 'WORK',
+    pieces.push({
       label: `${intervals ? 'Interval' : 'Split'} ${index + 1}`,
-      start_time: t,
-      end_time: t + duration,
       duration,
       distance: piece.distance,
-      average_watts: watts ? Math.round(watts) : undefined,
-      average_heartrate: piece.heart_rate?.average || undefined,
-      max_heartrate: piece.heart_rate?.max || undefined,
-      average_cadence: piece.stroke_rate || undefined,
-      average_speed: piece.distance && duration ? piece.distance / duration : undefined
+      watts: hasErgPace ? splitToWatts(averageSplit(duration, piece.distance)) : null,
+      heartRate: piece.heart_rate?.average,
+      maxHeartRate: piece.heart_rate?.max,
+      strokeRate: piece.stroke_rate
     })
-    t += duration
     const rest = (piece.rest_time || 0) / 10
     // The last interval's rest is after the stroke data ends, so it's left out.
-    if (intervals && rest > 0 && index < pieces.length - 1) {
-      laps.push({
-        type: 'RECOVERY',
+    if (intervals && rest > 0 && index < source.length - 1) {
+      pieces.push({
         label: `Rest ${index + 1}`,
-        start_time: t,
-        end_time: t + rest,
         duration: rest,
-        distance: piece.rest_distance || 0
+        distance: piece.rest_distance || 0,
+        rest: true
       })
-      t += rest
     }
   })
-  return laps
+  return buildLaps(pieces)
+}
+
+/** A split row read off a PM5/Logbook screen (the chat tools' `splits` parameter). */
+export interface ManualSplit {
+  time_sec?: number
+  distance_m?: number
+  split_sec_per_500m?: number
+  watts?: number
+  stroke_rate_spm?: number
+  heart_rate?: number
+  is_rest?: boolean
+}
+
+/**
+ * Manual split rows → laps. Missing time/distance/split/watts are derived from each other
+ * with the Concept2 pace formula when `ergPace` (rowing); rows with no duration are dropped.
+ */
+export function manualSplitLaps(splits: ManualSplit[], ergPace: boolean): any[] {
+  let work = 0
+  let rest = 0
+  const pieces: LapPiece[] = []
+  for (const s of splits) {
+    let split = s.split_sec_per_500m || (ergPace ? wattsToSplit(s.watts) : null)
+    const duration = s.time_sec || (split && s.distance_m ? (split * s.distance_m) / 500 : 0)
+    if (!(duration > 0)) continue
+    const distance =
+      s.distance_m || (split ? Math.round(((duration * 500) / split) * 10) / 10 : undefined)
+    split ||= averageSplit(duration, distance)
+    if (s.is_rest) {
+      pieces.push({ label: `Rest ${++rest}`, duration, distance, rest: true })
+      continue
+    }
+    pieces.push({
+      label: `Split ${++work}`,
+      duration,
+      distance,
+      watts: s.watts || (ergPace ? splitToWatts(split) : null),
+      heartRate: s.heart_rate,
+      strokeRate: s.stroke_rate_spm
+    })
+  }
+  return buildLaps(pieces)
 }
 
 const TYPE_PREFIX: Record<string, string> = {

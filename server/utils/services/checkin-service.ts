@@ -14,8 +14,9 @@ import { wellnessRepository } from '../repositories/wellnessRepository'
 import { formatPromptWeight, formatPromptHeight, formatPromptDistance } from '../ai-prompt-format'
 import { calculateProjectedPMC, getCurrentFitnessSummary } from '../training-stress'
 import { getUserAiSettings } from '../ai-user-settings'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 import { checkQuota } from '../quotas/engine'
-import { filterGoalsForContext } from '../goal-context'
+import { filterGoalsForContext, formatGoalDate, formatGoalForPrompt } from '../goal-context'
 import { getCalendarNoteDisplayEndDate } from '../calendar-notes'
 import {
   getMoodLabel,
@@ -37,15 +38,24 @@ import { dispatchTask } from '../task-dispatcher'
 const checkinSchema = {
   type: 'object',
   properties: {
-    openingRemark: { type: 'string' },
+    openingRemark: {
+      type: 'string',
+      description: `One short, friendly sentence. ${PLAIN_SCHEMA_HINT}`
+    },
     questions: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
           id: { type: 'string' },
-          text: { type: 'string' },
-          reasoning: { type: 'string' }
+          text: {
+            type: 'string',
+            description: `A short yes/no question in everyday words. ${PLAIN_SCHEMA_HINT}`
+          },
+          reasoning: {
+            type: 'string',
+            description: `One sentence on why you ask. ${PLAIN_SCHEMA_HINT}`
+          }
         },
         required: ['id', 'text', 'reasoning']
       }
@@ -286,6 +296,10 @@ export async function runGenerateDailyCheckin(payload: GenerateDailyCheckinPaylo
         select: {
           title: true,
           type: true,
+          metric: true,
+          targetValue: true,
+          currentValue: true,
+          startValue: true,
           targetDate: true,
           eventDate: true,
           priority: true
@@ -423,9 +437,10 @@ ATHLETE CONTEXT:
       prompt += `\nACTIVE ATHLETE GOALS:\n`
       activeGoals.forEach((g) => {
         const targetStr = g.targetDate
-          ? formatDateUTC(g.targetDate, 'yyyy-MM-dd')
+          ? formatGoalDate(g.targetDate, userTimezone)
           : 'No target date'
-        prompt += `- [${g.type}] ${g.title} (Target: ${targetStr})\n`
+        const target = formatGoalForPrompt(g, userTimezone)
+        prompt += `- [${g.type}] ${g.title} (Target: ${targetStr})${target ? ` — ${target}` : ''}\n`
       })
     }
 
@@ -508,7 +523,9 @@ ${ATHLETE_AUTONOMY_PROMPT_BLOCK}
 
 ${buildCalendarSourceOfTruthPrompt(plannedWorkout ? [plannedWorkout] : [])}
 
-Generate 3 to 5 YES/NO questions to assess athlete readiness.`
+${buildCoachStyleBlock(aiSettings.aiPersona)}
+
+Generate 3 to 5 short YES/NO questions to assess athlete readiness, in plain everyday words (e.g. "Did you sleep well?", not "Is your HRV suppressed?").`
 
     const analysis = await generateStructuredAnalysis<CheckinAnalysis>(
       prompt,

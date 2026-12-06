@@ -7,12 +7,7 @@ const HIGH_CADENCE_PATTERNS = [
   /\b95\+\s*rpm\b/i
 ]
 
-const RECOVERY_CADENCE_PATTERNS = [
-  /recovery/i,
-  /easy/i,
-  /standard cadence/i,
-  /settle/i
-]
+const RECOVERY_CADENCE_PATTERNS = [/recovery/i, /easy/i, /standard cadence/i, /settle/i]
 
 const VARIATION_INTENT_PATTERNS = [
   /cadence variation/i,
@@ -86,11 +81,7 @@ function joinHintText(step: any, parentStep?: any): string {
     .join(' ')
 }
 
-export function resolveCyclingCadence(
-  step: any,
-  parentStep?: any,
-  stepIndex?: number
-): number {
+export function resolveCyclingCadence(step: any, parentStep?: any, stepIndex?: number): number {
   const explicit = toPositiveNumber(step?.cadence)
   if (explicit) return Math.round(explicit)
 
@@ -238,4 +229,30 @@ export function enforceCyclingCadenceVariation(structure: any): boolean {
 
   const final = new Set(collectActiveLeafCadences(structure))
   return final.size >= 2
+}
+
+const ROWING_RATE_MIN = 14
+const ROWING_RATE_MAX = 50
+
+/**
+ * Rowing cadence is stroke rate (spm). Values outside 14-50 are almost always bike RPM
+ * leaking in, so they are dropped rather than clamped.
+ */
+export function clampRowingStrokeRate(step: any) {
+  if (!step || typeof step !== 'object') return
+  const ok = (v: unknown) => {
+    const n = toPositiveNumber(v)
+    return n !== null && n >= ROWING_RATE_MIN && n <= ROWING_RATE_MAX ? Math.round(n) : null
+  }
+  if (step.cadence !== undefined) {
+    const rate = ok(step.cadence)
+    if (rate === null) delete step.cadence
+    else step.cadence = rate
+  }
+  if (step.cadenceRange) {
+    const start = ok(step.cadenceRange.start)
+    const end = ok(step.cadenceRange.end)
+    if (start === null || end === null) delete step.cadenceRange
+    else step.cadenceRange = { start: Math.min(start, end), end: Math.max(start, end) }
+  }
 }

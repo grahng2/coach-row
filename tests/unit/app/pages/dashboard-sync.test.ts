@@ -2,11 +2,10 @@
 
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { defineComponent, nextTick, ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import DashboardPage from '../../../../app/pages/dashboard.vue'
-import { useIntegrationStore } from '../../../../app/stores/integrations'
 
 // `t` from @tolgee/vue is used both as a plain function in templates
 // (`t('key')`) and as `t.value('key')` inside computed()/plain functions in
@@ -78,17 +77,6 @@ mockNuxtImport('useTriggerMonitor', () => () => ({
   toggle: vi.fn()
 }))
 
-// The performance scores card exposes a `refresh()` that the page's ingest
-// success handler awaits via a template ref. The default shallow-stub has no
-// such method, so give it one explicitly to avoid a spurious TypeError.
-const PerformanceScoresCardStub = defineComponent({
-  name: 'DashboardPerformanceScoresCard',
-  setup(_, { expose }) {
-    expose({ refresh: vi.fn() })
-    return () => null
-  }
-})
-
 async function mountPage() {
   const wrapper = await mountSuspended(DashboardPage, {
     shallow: true,
@@ -101,8 +89,7 @@ async function mountPage() {
         UDashboardNavbar: {
           template:
             '<div><slot name="title" /><slot name="leading" /><slot name="right" /><slot /></div>'
-        },
-        DashboardPerformanceScoresCard: PerformanceScoresCardStub
+        }
       }
     }
   })
@@ -167,61 +154,41 @@ describe('Dashboard sync failure handling (CW-39)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('resets syncingData and shows an error toast when the ingest-all run fails', async () => {
-    await mountPage()
+  // syncingData and the ingest-all "Sync Failed" toast are owned by the integrations
+  // store (tests/unit/app/stores/integrations.test.ts); the page only refreshes its data.
+  const onboardingCalls = () =>
+    fetchMock.mock.calls.filter(([url]) => url === '/api/user/onboarding-status').length
 
-    const integrationStore = useIntegrationStore()
-    integrationStore.syncingData = true
+  it('refreshes onboarding status when the ingest-all run fails', async () => {
+    await mountPage()
+    const before = onboardingCalls()
 
     await fireFailed('ingest-all', { error: { message: 'Ingestion blew up' } })
     await flushPromises()
 
-    expect(integrationStore.syncingData).toBe(false)
-
-    const errorCall = toastAdd.mock.calls.find((call) => call[0]?.color === 'error')
-    expect(errorCall).toBeTruthy()
+    expect(onboardingCalls()).toBeGreaterThan(before)
   })
 
-  it('resets syncingData even when the failed run carries no error message', async () => {
+  it('refreshes dashboard data and shows a success toast when ingest-all completes', async () => {
     await mountPage()
-
-    const integrationStore = useIntegrationStore()
-    integrationStore.syncingData = true
-
-    await fireFailed('ingest-all', {})
-    await flushPromises()
-
-    expect(integrationStore.syncingData).toBe(false)
-    expect(toastAdd.mock.calls.some((call) => call[0]?.color === 'error')).toBe(true)
-  })
-
-  it('still resets syncingData and shows a success toast when ingest-all completes successfully', async () => {
-    await mountPage()
-
-    const integrationStore = useIntegrationStore()
-    integrationStore.syncingData = true
+    fetchMock.mockClear()
 
     await fireCompleted('ingest-all', { output: { success: true, failedCount: 0, results: [] } })
     await flushPromises()
 
-    expect(integrationStore.syncingData).toBe(false)
-
-    const successCall = toastAdd.mock.calls.find((call) => call[0]?.color === 'success')
-    expect(successCall).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith('/api/integrations/status')
+    expect(onboardingCalls()).toBeGreaterThan(0)
+    expect(toastAdd.mock.calls.some((call) => call[0]?.color === 'success')).toBe(true)
   })
 
   it('shows a warning toast (not an error) when ingest-all completes with partial failures', async () => {
     await mountPage()
-
-    const integrationStore = useIntegrationStore()
-    integrationStore.syncingData = true
 
     await fireCompleted('ingest-all', {
       output: { success: false, failedCount: 2, results: [] }
     })
     await flushPromises()
 
-    expect(integrationStore.syncingData).toBe(false)
     expect(toastAdd.mock.calls.some((call) => call[0]?.color === 'warning')).toBe(true)
     expect(toastAdd.mock.calls.some((call) => call[0]?.color === 'error')).toBe(false)
   })

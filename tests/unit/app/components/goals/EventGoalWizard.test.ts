@@ -15,23 +15,20 @@ vi.mock('../../../../../app/composables/useFormat', () => ({
   })
 }))
 
-function mountWizard(goalDistance: number) {
+function mountWizard(goal: Record<string, unknown>) {
   return mount(EventGoalWizard, {
-    props: {
-      goal: {
-        id: 'goal-1',
-        type: 'EVENT',
-        title: 'Autumn Fondo',
-        distance: goalDistance,
-        events: [{ id: 'event-1' }]
-      }
-    },
+    props: { goal: { id: 'goal-1', ...goal } },
     global: {
       stubs: {
         UButton: { template: '<button><slot /></button>' },
         UIcon: { template: '<i />' },
         UFormField: { template: '<div><slot name="label" /><slot /><slot name="help" /></div>' },
-        UInput: { template: '<input />' },
+        UInput: {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template:
+            '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+        },
         UInputNumber: { template: '<input />' },
         USelect: { template: '<select />' },
         UTextarea: { template: '<textarea />' }
@@ -59,19 +56,71 @@ describe('EventGoalWizard', () => {
     fetchMock.mockReset()
   })
 
-  it('uses the saved goal distance when the linked event has no distance', async () => {
-    const wrapper = mountWizard(42.2)
+  const eventGoal = (distance: number, eventType?: string) => ({
+    type: 'EVENT',
+    title: 'Autumn Head',
+    distance,
+    eventType,
+    events: [{ id: 'event-1' }]
+  })
+
+  const rowingEvent = () =>
+    fetchMock.mockResolvedValue([
+      { id: 'event-1', title: 'Autumn Head', date: '2026-10-15T00:00:00.000Z', type: 'Rowing' }
+    ])
+
+  it('shows the saved goal distance in metres for rowing events', async () => {
+    rowingEvent()
+    const wrapper = mountWizard(eventGoal(4.2))
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('4,200 m')
+    expect(wrapper.text()).not.toContain('Elevation')
+  })
+
+  it('does not treat existing events without a type as rowing', async () => {
+    fetchMock.mockResolvedValue([
+      { id: 'event-1', title: 'Autumn Fondo', date: '2026-10-15T00:00:00.000Z', type: null }
+    ])
+    const wrapper = mountWizard(eventGoal(4.2))
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('4.2 km')
+    expect(wrapper.text()).toContain('Elevation')
+  })
+
+  it('renders a zero saved distance instead of N/A', async () => {
+    rowingEvent()
+    const wrapper = mountWizard(eventGoal(0))
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('0 m')
+  })
+
+  it('keeps km and elevation for non-rowing events', async () => {
+    const wrapper = mountWizard(eventGoal(42.2, 'Marathon'))
 
     await flushPromises()
 
     expect(wrapper.text()).toContain('42.2 km')
+    expect(wrapper.text()).toContain('Elevation')
   })
 
-  it('renders a zero saved distance instead of N/A', async () => {
-    const wrapper = mountWizard(0)
+  it('previews a rowing test target as time, split and watts', async () => {
+    const wrapper = mountWizard({
+      type: 'PERFORMANCE',
+      title: 'Sub-7 2k',
+      metric: 'ROWING_TEST_2K'
+    })
 
     await flushPromises()
+    await wrapper.find('[data-testid="rowing-target-input"]').setValue('6:55.0')
 
-    expect(wrapper.text()).toContain('0 km')
+    expect(wrapper.find('[data-testid="rowing-target-preview"]').text()).toBe(
+      '6:55.0 (1:43.8 /500m · 313 W)'
+    )
   })
 })

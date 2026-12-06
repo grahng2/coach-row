@@ -3,6 +3,8 @@ import { prisma } from '../server/utils/db'
 import { getUserLocalDate, getUserTimezone } from '../server/utils/date'
 import { nutritionRepository } from '../server/utils/repositories/nutritionRepository'
 import { workoutRepository } from '../server/utils/repositories/workoutRepository'
+import { sportSettingsRepository } from '../server/utils/repositories/sportSettingsRepository'
+import { isRowingWorkoutType, rowingThresholdWatts } from '../shared/rowing'
 import type {
   SerializedFuelingPlan,
   SerializedFuelingWindow
@@ -129,7 +131,13 @@ export const adjustFuelingPostWorkoutTask = task({
       where: { id: userId },
       select: { ftp: true }
     })
-    const ftp = user?.ftp || DEFAULT_FTP_WATTS
+    const sessionType = planned.type || workout.type
+    const rowingFtp = isRowingWorkoutType(sessionType)
+      ? rowingThresholdWatts(
+          await sportSettingsRepository.getForActivityType(userId, sessionType as string)
+        )
+      : null
+    const ftp = rowingFtp || user?.ftp || DEFAULT_FTP_WATTS
     const intensityFactor = planned.workIntensity ?? DEFAULT_INTENSITY_FACTOR
     const plannedKj = calculatePlannedEnergyKj(ftp, intensityFactor, planned.durationSec || 0)
 

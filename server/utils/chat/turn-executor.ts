@@ -32,7 +32,7 @@ import { transformHistoryToCoreMessages } from '../ai-history'
 import {
   sanitizeChatMessagesForToolApprovals,
   sanitizeCoreMessagesForToolApprovals
-} from '../../api/chat/sanitize-tool-approval'
+} from './sanitize-tool-approval'
 import { normalizeCoreMessagesForGemini } from './core-message-normalizer'
 import { extractMemoryCandidatesFromConversation } from './memory-extraction'
 import { findToolNameRepair } from './tool-call-repair'

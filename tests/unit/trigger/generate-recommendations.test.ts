@@ -174,6 +174,16 @@ describe('runGenerateRecommendations — history column handling (CW-369)', () =
     expect(history[0]).toMatchObject(APPENDED_ENTRY)
   })
 
+  it('uses the plain coach style for the persona in the prompt and schema', async () => {
+    await runUpdateWithHistory(null)
+    const [prompt, schema] = generateStructuredAnalysis.mock.calls[0]!
+    expect(prompt).toContain('How to write (plain coach)')
+    expect(prompt).toContain('Voice: warm, encouraging')
+    expect(
+      schema.properties.new_recommendations.items.properties.description.description
+    ).toContain('no acronyms')
+  })
+
   it('appends to an existing array history without disturbing earlier entries', async () => {
     const previous = {
       date: '2026-08-01T00:00:00.000Z',

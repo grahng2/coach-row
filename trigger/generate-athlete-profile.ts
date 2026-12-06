@@ -21,9 +21,10 @@ import {
 } from '../server/utils/date'
 import { getCheckinHistoryContext } from '../server/utils/services/checkin-service'
 import { getUserAiSettings } from '../server/utils/ai-user-settings'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 import { checkQuota } from '../server/utils/quotas/engine'
 import { recommendTodayActivityTask } from './recommend-today-activity'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import { LBS_TO_KG } from '../server/utils/number'
 import {
   formatPromptWeight,
@@ -31,6 +32,9 @@ import {
   formatPromptDistance
 } from '../server/utils/ai-prompt-format'
 import { bodyMetricResolver } from '../server/utils/services/bodyMetricResolver'
+import { rowingTestService } from '../server/utils/services/rowingTestService'
+import { buildRowingAthleteContext } from '../server/utils/rowing-coach-context'
+import { formatSplit, isRowingSportProfile, splitToWatts } from '../shared/rowing'
 
 import { registerTaskHandler } from '../server/utils/task-registry'
 
@@ -94,8 +98,7 @@ export const athleteProfileSchema = {
     executive_summary: {
       type: 'string',
       maxLength: 600,
-      description:
-        "2-3 sentence overview of the athlete's current status (max 600 characters, not a multi-paragraph essay)"
+      description: `2-3 short sentences on where the athlete stands (max 600 characters, not a multi-paragraph essay). ${PLAIN_SCHEMA_HINT}`
     },
     current_fitness: {
       type: 'object',
@@ -114,8 +117,7 @@ export const athleteProfileSchema = {
         key_points: {
           type: 'array',
           items: { type: 'string', maxLength: 300 },
-          description:
-            'Key fitness indicators (each as separate item, 1-2 sentences, max 300 characters per item)'
+          description: `Key fitness points, one short sentence each (max 300 characters per item). ${PLAIN_SCHEMA_HINT}`
         }
       },
       required: ['status', 'status_label', 'key_points']
@@ -154,7 +156,7 @@ export const athleteProfileSchema = {
         hrv_trend: {
           type: 'string',
           maxLength: 300,
-          description: 'HRV trend analysis, 1-2 sentences (max 300 characters)'
+          description: `How recovery signals (heart rate variability, resting heart rate) are trending, 1 sentence (max 300 characters). ${PLAIN_SCHEMA_HINT}`
         },
         sleep_quality: {
           type: 'string',
@@ -297,7 +299,7 @@ export const athleteProfileSchema = {
         current_fitness_explanation: {
           type: 'string',
           maxLength: 800,
-          description: 'Brief summary of current fitness level (max 800 characters)'
+          description: `1-2 plain sentences on current fitness (max 800 characters). ${PLAIN_SCHEMA_HINT}`
         },
         current_fitness_explanation_json: {
           type: 'object',
@@ -326,7 +328,7 @@ export const athleteProfileSchema = {
                   analysis_points: {
                     type: 'array',
                     items: { type: 'string', maxLength: 400 },
-                    description: 'Analysis points, each 1-2 sentences (max 400 characters per item)'
+                    description: `Short plain points, one sentence each (max 400 characters per item). ${PLAIN_SCHEMA_HINT}`
                   }
                 }
               }
@@ -363,7 +365,7 @@ export const athleteProfileSchema = {
         recovery_capacity_explanation: {
           type: 'string',
           maxLength: 800,
-          description: 'Brief summary of recovery capacity (max 800 characters)'
+          description: `1-2 plain sentences on how well the athlete recovers (max 800 characters). ${PLAIN_SCHEMA_HINT}`
         },
         recovery_capacity_explanation_json: {
           type: 'object',
@@ -392,7 +394,7 @@ export const athleteProfileSchema = {
                   analysis_points: {
                     type: 'array',
                     items: { type: 'string', maxLength: 400 },
-                    description: 'Analysis points, each 1-2 sentences (max 400 characters per item)'
+                    description: `Short plain points, one sentence each (max 400 characters per item). ${PLAIN_SCHEMA_HINT}`
                   }
                 }
               }
@@ -429,8 +431,7 @@ export const athleteProfileSchema = {
         nutrition_compliance_explanation: {
           type: 'string',
           maxLength: 800,
-          description:
-            "Detailed explanation of nutrition quality: calorie adherence patterns, macro balance, meal timing, and specific improvements needed (e.g., 'Increase protein to 2g/kg', 'Improve pre-workout carb intake'). A few sentences, max 800 characters"
+          description: `1-2 plain sentences on how well eating supports training, with one concrete fix (max 800 characters). ${PLAIN_SCHEMA_HINT}`
         },
         training_consistency: {
           type: 'number',
@@ -441,20 +442,18 @@ export const athleteProfileSchema = {
         training_consistency_explanation: {
           type: 'string',
           maxLength: 800,
-          description:
-            "Detailed explanation of training consistency: weekly adherence patterns, missed sessions analysis, and strategies for improvement (e.g., 'Set specific training times', 'Prepare gear night before'). A few sentences, max 800 characters"
+          description: `1-2 plain sentences on how regularly the athlete trains and follows the plan, with one concrete tip (max 800 characters). ${PLAIN_SCHEMA_HINT}`
         },
         hr_power_alignment: {
           type: 'number',
-          description: 'How well do power and HR zones match? (1-10)',
+          description: 'How well heart rate matches power/pace (1-10)',
           minimum: 1,
           maximum: 10
         },
         hr_power_alignment_explanation: {
           type: 'string',
           maxLength: 800,
-          description:
-            "Detailed explanation of HR/Power alignment: analysis of decoupling, HR drift in different activities, and zone correlation (e.g., 'Significant decoupling on long rides', 'MTB power surges not reflected in HR'). A few sentences, max 800 characters"
+          description: `1-2 plain sentences on whether heart rate matches effort, e.g. 'your heart rate runs higher than your pace suggests on easy rows' (max 800 characters). ${PLAIN_SCHEMA_HINT}`
         }
       },
       required: [
@@ -530,7 +529,8 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
       recentRecommendations,
       rawActiveGoals,
       currentPlan,
-      sportSettings
+      sportSettings,
+      rowingTests
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -654,7 +654,8 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
         }
       }),
       // Fetch Sport Settings
-      sportSettingsRepository.getByUserId(userId)
+      sportSettingsRepository.getByUserId(userId),
+      rowingTestService.list(userId).catch(() => [])
     ])
     const activeGoals = filterGoalsForContext(rawActiveGoals, timezone, todayEnd)
 
@@ -675,6 +676,10 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
       const typeLabel = s.isDefault ? 'Fallback/Generic' : s.types.join(', ')
       sportSettingsContext += `### Profile: ${s.name || (s.isDefault ? 'Default' : 'Sport')} (${typeLabel})\n`
       sportSettingsContext += `- FTP: ${s.ftp || 'N/A'}W, LTHR: ${s.lthr || 'N/A'}bpm, MaxHR: ${s.maxHr || 'N/A'}bpm\n`
+      const twoKSec = (s.zoneConfiguration as any)?.rowing2kSec
+      if (isRowingSportProfile(s.types) && twoKSec) {
+        sportSettingsContext += `- 2k Reference: ${formatSplit(twoKSec, false)} (${formatSplit(twoKSec / 4)}, ${Math.round(splitToWatts(twoKSec / 4)!)} W); power zones are rowing bands (% of 2k watts)\n`
+      }
       if (s.loadPreference) {
         sportSettingsContext += `- Preferred Metric: ${s.loadPreference}\n`
       }
@@ -687,6 +692,15 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
       }
       sportSettingsContext += '\n'
     }
+
+    const rowingProfile = sportSettings.find((s: any) => isRowingSportProfile(s.types))
+    const rowingContext = buildRowingAthleteContext(
+      {
+        twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        tests: rowingTests
+      },
+      { includeChatTools: false }
+    )
 
     // Build workout insights from AI analysis
     const workoutInsights = recentWorkouts
@@ -770,11 +784,8 @@ Recent sleep: ${recentWellness
 
               let goalInfo = `[${g.priority}] ${g.title} (${g.type})`
               if (g.description) goalInfo += `\n  Description: ${g.description}`
-              if (g.metric && g.targetValue) {
-                goalInfo += `\n  Target: ${g.metric} = ${g.targetValue}`
-                if (g.currentValue)
-                  goalInfo += ` (Current: ${g.currentValue}, Start: ${g.startValue || 'N/A'})`
-              }
+              const target = formatGoalForPrompt(g, timezone)
+              if (target) goalInfo += `\n  Target: ${target}`
               if (daysToTarget) goalInfo += `\n  Timeline: ${daysToTarget} days remaining`
               if (g.eventDate)
                 goalInfo += `\n  Event: ${g.eventType || 'race'} on ${formatUserDate(g.eventDate, timezone)} (${daysToEvent} days)`
@@ -843,20 +854,22 @@ Plan Summary: ${planData.weekSummary || 'N/A'}
     })
 
     // Build comprehensive prompt
-    const prompt = `You are a **${aiSettings.aiPersona}** expert coach creating a comprehensive Athlete Profile for training planning purposes.
-Analyze all available data to create a complete picture of this athlete.
-Adapt your analysis tone and insights to match your **${aiSettings.aiPersona}** persona.
+    const prompt = `You are a **${aiSettings.aiPersona}** expert rowing coach creating a comprehensive Athlete Profile for training planning purposes.
+Coach Row is a rowing platform: treat the athlete as a rower (erg and/or on-water) and profile other sports as cross-training. Lead with rowing capability (2k and other test scores, splits /500m AND watts, stroke rate in spm); cycling FTP and W/kg are secondary.
+Analyze all available data internally, then write the profile for the athlete in plain coach language.
+
+${buildCoachStyleBlock(aiSettings.aiPersona)}
 
 USER PROFILE:
 - Age: ${userAge || 'Unknown'}
 - Sex: ${user?.sex || 'Unknown'}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
-- FTP: ${user?.ftp || 'Unknown'} watts
 - Weight: ${formatPromptWeight(effectiveWeight.value, user?.weightUnits)}
-- W/kg: ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
 - Max HR: ${user?.maxHr || 'Unknown'} bpm
+- FTP (cycling / TSS reference, secondary): ${user?.ftp || 'Unknown'} watts
+- W/kg (cycling, secondary): ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
 - Preferred Language: ${user?.language || 'English'} (CRITICAL: ALL analysis, summaries, reasoning, and scores explanations MUST be written in this language)
-
+${rowingContext}
 ${aiSettings.aiContext ? `USER PROVIDED CONTEXT / ABOUT ME / SPECIAL INSTRUCTIONS:\n${aiSettings.aiContext}\n` : ''}
 
 ${formattedContext}
@@ -895,7 +908,7 @@ Create a comprehensive athlete profile that synthesizes all this data. This prof
 4. Making informed coaching decisions
 
 **CRITICAL: Metric Prioritization**
-- **Sport-Specific Settings**: ALWAYS use the FTP, LTHR, and Zones defined in the "SPORT SPECIFIC SETTINGS" section for the relevant activity type (e.g., use Running settings for runs). These override the global "USER PROFILE" values which may be outdated or generic.
+- **Sport-Specific Settings**: ALWAYS use the 2k reference, FTP, LTHR, and Zones defined in the "SPORT SPECIFIC SETTINGS" section for the relevant activity type (e.g., use Rowing settings for rowing, Running settings for runs). These override the global "USER PROFILE" values which may be outdated or generic.
 - **Preferred Metrics**: If a sport profile specifies a "Preferred Metric" (e.g., HR_POWER_PACE), prioritize that data stream when analyzing intensity. For example, if "HR" is preferred, judge intensity by Heart Rate Zones even if Power is present.
 
 Focus on:
@@ -906,19 +919,20 @@ Focus on:
 - Key themes from recent recommendations
 - **Current goals and their feasibility** given the athlete's current state
 - **Current Plan Adherence**: How well is the athlete following the current plan? Are they meeting TSS targets?
-- **Dual Intensity View**: Compare/contrast power vs HR distributions. Flag discrepancies (e.g., "74% Endurance power but only 60% Z2 HR -> HR drift in MTB")
-- **HR-Specific Patterns**: Analyze drift, recovery HR drops between intervals, run vs bike differences
-- **Zone Feasibility**: Assess if distributions support goals (e.g., "0% Z4 HR time blocks FTP progress")
+- **Rowing Capability**: 2k and other test scores, recent splits /500m and watts by band (UT2/UT1/AT/TR/AN), stroke rates, erg vs on-water
+- **Power vs heart rate** (analyze internally): compare power and heart-rate distributions. Explain any mismatch in plain words, e.g. "your heart rate runs higher than your pace suggests on easy rows"
+- **Heart-rate patterns** (analyze internally): drift on long pieces, recovery between intervals, erg vs on-water vs cross-training. Write e.g. "your heart rate creeps up late in long rows", not "decoupling"
+- **Training mix vs goals**: does the mix of easy and hard work support the goals? Write e.g. "you're doing almost no hard 2k-pace work, which will hold back your 2k"
 
 Finally, provide **Athlete Profile Scores** (1-10 scale for tracking long-term development):
-- **Current Fitness**: Overall fitness level based on recent training, FTP, and performance
+- **Current Fitness**: Overall fitness level based on recent training, rowing test scores (2k), FTP, and performance
 - **Recovery Capacity**: How well they recover from training stress (HRV rMSSD, sleep, subjective metrics)
 - **Nutrition Compliance**: Overall nutrition quality and adherence (if nutrition data available)
 - **Training Consistency**: Adherence to training plans and consistency over time
 - **HR/Power Alignment**: How well do power and HR zones match? (Critical for mixed-sport athletes).
   - 9-10: Perfect correlation across modalities
   - 5-6: Moderate drift but usable
-  - 1-2: Significant mismatch (e.g., MTB power surges without HR response)
+  - 1-2: Significant mismatch (e.g., erg power surges without HR response)
 
 Scoring Guidelines:
 - 9-10: Elite level in this aspect
@@ -927,8 +941,7 @@ Scoring Guidelines:
 - 3-4: Needs attention and improvement
 - 1-2: Significant weakness requiring focus
 
-Be specific, data-driven, and actionable. Reference actual metrics and patterns observed. Scores should reflect realistic assessment for long-term tracking.
-Maintain your **${aiSettings.aiPersona}** persona throughout.`
+Base every judgement on the data, but write the result in plain words: short sentences, at most 1–2 rounded numbers per point, no acronyms. Give one concrete next step where it helps. Scores should reflect realistic assessment for long-term tracking.`
 
     logger.log('Generating athlete profile with Gemini')
 

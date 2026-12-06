@@ -37,7 +37,7 @@ async function buildWorkoutDoc(userId: string, workout: any, body: any) {
   const structuredWorkout = body?.structuredWorkout ?? workout?.structuredWorkout
   if (!structuredWorkout) return ''
 
-  const intervalsType = normalizeIntervalsSportType(body?.type || workout?.type || 'Ride')
+  const intervalsType = normalizeIntervalsSportType(body?.type || workout?.type || 'Rowing')
   const sportSettings = await sportSettingsRepository.getForActivityType(userId, intervalsType)
 
   return serializeCanonicalForIntervals({
@@ -77,7 +77,7 @@ export async function createPlannedWorkoutForUser(userId: string, body: any) {
 
   const forcedDate = normalizePlannedWorkoutDate(body.date)
   const structureSettings = body.structuredWorkout
-    ? await sportSettingsRepository.getForActivityType(userId, body.type || 'Ride')
+    ? await sportSettingsRepository.getForActivityType(userId, body.type || 'Rowing')
     : null
   const structureWrite = body.structuredWorkout
     ? buildCanonicalPlannedWorkoutWriteData({
@@ -125,7 +125,7 @@ export async function createPlannedWorkoutForUser(userId: string, body: any) {
         startTime: body.startTime,
         title: body.title,
         description: body.description,
-        type: body.type || 'Ride',
+        type: body.type || 'Rowing',
         category: body.category,
         durationSec: body.durationSec,
         tss: body.tss,
@@ -150,7 +150,7 @@ export async function createPlannedWorkoutForUser(userId: string, body: any) {
     startTime: body.startTime,
     title: body.title,
     description: body.description || '',
-    type: body.type || 'Ride',
+    type: body.type || 'Rowing',
     category: body.category,
     durationSec: body.durationSec || 3600,
     tss: body.tss,
@@ -192,7 +192,7 @@ export async function updatePlannedWorkoutForUser(userId: string, workoutId: str
     body.structuredWorkout !== undefined
       ? await sportSettingsRepository.getForActivityType(
           userId,
-          body.type || existing.type || 'Ride'
+          body.type || existing.type || 'Rowing'
         )
       : null
   const { targetPolicy } = resolveWorkoutTargeting(structureSettings || {})

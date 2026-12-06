@@ -2,7 +2,7 @@ import { prisma } from './db'
 import { userRepository } from './repositories/userRepository'
 import { sportSettingsRepository } from './repositories/sportSettingsRepository'
 import { calculatePowerZones, calculateHrZones, calculatePaceZones } from './zones'
-import { isRowingSportProfile, rowingHrZones } from '../../shared/rowing'
+import { getRowingGoalMetric, isRowingSportProfile, rowingHrZones } from '../../shared/rowing'
 import { roundToTwoDecimals } from './number'
 import { metabolicService } from './services/metabolicService'
 import { getUserLocalDate, getUserTimezone } from './date'
@@ -362,11 +362,11 @@ export const athleteMetricsService = {
       }
 
       // Update FTP Goals
-      if (
-        (goal.metric === 'FTP (Watts)' || goal.title?.toLowerCase().includes('ftp')) &&
-        metrics.ftp !== undefined &&
-        metrics.ftp !== null
-      ) {
+      const isFtpGoal =
+        goal.metric === 'FTP (Watts)' ||
+        goal.metric === 'ftp_watts' ||
+        (!getRowingGoalMetric(goal.metric) && goal.title?.toLowerCase().includes('ftp'))
+      if (isFtpGoal && metrics.ftp !== undefined && metrics.ftp !== null) {
         updateData.currentValue = metrics.ftp
       }
 

@@ -20,6 +20,7 @@ import {
   buildReportAnalysisSchema,
   REPORT_SCORE_SCALE_TEXT
 } from '../server/utils/services/report-analysis-schema'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 
 /**
  * Analysis schema for structured JSON output.
@@ -41,11 +42,11 @@ export const customReportAnalysisSchema = buildReportAnalysisSchema({
     description: `Performance scores on ${REPORT_SCORE_SCALE_TEXT}`,
     required: false,
     explanations: {
-      overall: 'Detailed explanation of overall assessment',
-      training_load: 'Training load analysis and recommendations',
-      recovery: 'Recovery analysis and optimization strategies',
-      progress: 'Progress assessment and recommendations',
-      consistency: 'Consistency analysis and improvement strategies'
+      overall: `1-2 sentences: how the period went overall. ${PLAIN_SCHEMA_HINT}`,
+      training_load: `1-2 sentences: was the amount and hardness of training right? ${PLAIN_SCHEMA_HINT}`,
+      recovery: `1-2 sentences: is the body recovering well? ${PLAIN_SCHEMA_HINT}`,
+      progress: `1-2 sentences: is the athlete getting fitter or faster? ${PLAIN_SCHEMA_HINT}`,
+      consistency: `1-2 sentences: did the athlete train regularly? ${PLAIN_SCHEMA_HINT}`
     }
   },
   metricsSummaryDescription: 'Key metrics across the period',
@@ -91,8 +92,7 @@ function buildCustomPrompt(
   const focusAreaPrompts: Record<string, string> = {
     performance:
       'Focus heavily on performance trends, power metrics, pace improvements, and competitive readiness.',
-    recovery:
-      'Emphasize recovery patterns, fatigue management, training stress balance, and readiness optimization.',
+    recovery: 'Emphasize recovery patterns, tiredness, and readiness to train hard.',
     consistency:
       'Analyze training adherence, consistency patterns, missed sessions, and strategies to maintain regular training.',
     nutrition:
@@ -100,7 +100,10 @@ function buildCustomPrompt(
     general: 'Provide a comprehensive, balanced analysis covering all relevant aspects.'
   }
 
-  let prompt = `You are an expert coach analyzing custom ${dataTypeLabel.toLowerCase()} data for ${timeframeDesc}.
+  let prompt = `You are a rowing coach reviewing the athlete's ${dataTypeLabel.toLowerCase()} data for ${timeframeDesc}. Treat other sports as cross-training.
+
+${buildCoachStyleBlock(user?.aiPersona)}
+
 Preferred Language: ${user?.language || 'English'} (ALL analysis and text responses MUST be in this language)
 
 USER PROFILE:
@@ -128,23 +131,22 @@ USER PROFILE:
 
   prompt += `\nANALYSIS FOCUS: ${focusAreaPrompts[config.focusArea] || focusAreaPrompts.general}
 
-Create a comprehensive analysis with:
-- Relevant sections based on the data type and focus area (4-6 sections)
-- Each section should have a status assessment and 3-5 specific analysis points
-- ${config.dataType === 'both' ? 'Analyze the relationship between training and nutrition' : ''}
-- Provide 3-5 prioritized, actionable recommendations
+Write a short report:
+- Executive summary: 2-3 short sentences (what happened, what it means, what to do next)
+- At most 3 sections that fit the data and focus area, each with a status assessment and at most 3 short points
+${config.dataType === 'both' ? '- Say how training and nutrition affect each other\n' : ''}- At most 2 concrete recommendations
 
 ${
   config.dataType === 'workouts' || config.dataType === 'both'
     ? `
 Include Performance Scores (1-10 scale):
 - Overall, Training Load, Recovery, Progress, and Consistency scores
-- Each score must include a detailed explanation
+- Each score gets a 1-2 sentence plain explanation
 `
     : ''
 }
 
-Be specific with data and numbers. Provide supportive, actionable feedback.`
+Keep the persona voice throughout.`
 
   return prompt
 }
@@ -178,7 +180,8 @@ export const generateCustomReportTask = task({
           heightUnits: true,
           maxHr: true,
           language: true,
-          distanceUnits: true
+          distanceUnits: true,
+          aiPersona: true
         }
       })
 

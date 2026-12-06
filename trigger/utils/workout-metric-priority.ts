@@ -1,3 +1,5 @@
+import { isRowingWorkoutType } from '../../shared/rowing'
+
 type MetricKey = 'PACE' | 'HR' | 'POWER'
 
 const DEFAULT_PRIORITY: MetricKey[] = ['HR', 'PACE', 'POWER']
@@ -84,6 +86,8 @@ export interface MetricPriorityContext {
   demotionReason: string | null
   /** Pace has good data but this modality forbids it from leading (CW-437). */
   paceBlockedByModality: boolean
+  /** Rowing: PACE means split /500m, quoted together with watts. */
+  isRowing?: boolean
 }
 
 export function parseLoadPreference(loadPreference?: string | null): MetricKey[] {
@@ -266,6 +270,7 @@ export function resolveMetricPriorityContext(
     availability,
     usability,
     paceBlockedByModality,
+    isRowing: isRowingWorkoutType(workoutData?.type),
     demotedFrom: demoted ? preferredPrimary : null,
     demotionKind,
     demotionReason:
@@ -312,6 +317,11 @@ export function buildMetricPriorityPromptBlock(ctx: MetricPriorityContext): stri
   if (ctx.primaryMetric === 'PACE' && ctx.primaryMetricAvailable) {
     block +=
       '- **Guardrail**: Do not make heart-rate zones the primary narrative when pace data is available.\n'
+  }
+
+  if (ctx.isRowing) {
+    block +=
+      '- **Rowing**: PACE means split /500m and POWER is erg watts; quote intensity as split and watts together (e.g. 1:52.3 /500m · 247 W), stroke rate in spm.\n'
   }
 
   return block

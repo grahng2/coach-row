@@ -27,7 +27,7 @@ import {
 } from '../server/utils/ai-prompt-format'
 import { bodyMetricResolver } from '../server/utils/services/bodyMetricResolver'
 import { buildWorkoutCleanupQuery } from '../server/utils/plans/cleanup'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import { autoUploadPlannedWorkoutToIntervalsIfEnabled } from '../server/utils/intervals-sync'
 import { normalizeGeneratedWorkoutType } from '../server/utils/plans/workout-type'
 import {
@@ -39,6 +39,13 @@ import {
 } from '../server/utils/plans/block-volume'
 
 import { registerTaskHandler } from '../server/utils/task-registry'
+import {
+  ROWING_PLANNING_GUIDANCE,
+  buildRowingPlanningContext
+} from '../server/utils/rowing-coach-context'
+import { rowingTestService } from '../server/utils/services/rowingTestService'
+import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
+import { isRowingSportProfile, isRowingWorkoutType } from '../shared/rowing'
 
 const weeklyPlanSchema = {
   type: 'object',
@@ -64,8 +71,8 @@ const weeklyPlanSchema = {
           workoutType: {
             type: 'string',
             description:
-              'Type of workout: Ride, Run, Gym, Swim, or Rest. DO NOT use generic terms like "Workout" or "Active Recovery". For recovery days, use "Rest" or a light "Ride"/"Run".',
-            enum: ['Ride', 'Run', 'Gym', 'Swim', 'Rest']
+              'Type of workout: Rowing (primary sport, erg or on-water), Ride, Run, Gym, Swim, or Rest. DO NOT use generic terms like "Workout" or "Active Recovery". For recovery days, use "Rest" or light "Rowing" (UT2/Recovery); a light "Ride"/"Run" only for non-rowers.',
+            enum: ['Rowing', 'Ride', 'Run', 'Gym', 'Swim', 'Rest']
           },
           timeOfDay: {
             type: 'string',
@@ -252,6 +259,10 @@ export async function runGenerateWeeklyPlan(payload: {
     daysToPlan: effectiveDaysToPlan
   })
 
+  await refreshRowingGoalProgress(userId).catch((error) =>
+    logger.warn('Failed to refresh rowing goal progress', { userId, error })
+  )
+
   // Fetch user data
   const [
     user,
@@ -262,7 +273,8 @@ export async function runGenerateWeeklyPlan(payload: {
     athleteProfile,
     rawActiveGoals,
     existingPlannedWorkouts,
-    sportSettings
+    sportSettings,
+    rowingTests
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -325,6 +337,7 @@ export async function runGenerateWeeklyPlan(payload: {
         description: true,
         metric: true,
         currentValue: true,
+        startValue: true,
         targetValue: true,
         targetDate: true,
         eventDate: true,
@@ -363,7 +376,10 @@ export async function runGenerateWeeklyPlan(payload: {
     }),
 
     // Sport Specific Settings
-    sportSettingsRepository.getByUserId(userId)
+    sportSettingsRepository.getByUserId(userId),
+
+    // Rowing test results (best effort: never fail plan generation over them)
+    rowingTestService.list(userId).catch(() => [])
   ])
 
   if (!user) {
@@ -371,6 +387,12 @@ export async function runGenerateWeeklyPlan(payload: {
   }
 
   const activeGoals = filterGoalsForContext(rawActiveGoals, timezone, alignedWeekStart)
+
+  const rowingProfile = sportSettings.find((s: any) => isRowingSportProfile(s.types))
+  const athleteRows =
+    !!rowingProfile ||
+    recentWorkouts.some((w) => isRowingWorkoutType(w.type)) ||
+    existingPlannedWorkouts.some((w) => isRowingWorkoutType(w.type))
 
   // Calculate Age
   const userAge = calculateAge(user?.dob)
@@ -536,8 +558,7 @@ USER BASIC INFO:
 - Age: ${userAge || 'Unknown'}
 - Sex: ${user?.sex || 'Unknown'}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
-- Global FTP: ${user?.ftp || 'Unknown'} watts
-- Weight: ${formatPromptWeight(user?.weight, user?.weightUnits)}
+${athleteRows ? '' : `- Global FTP: ${user?.ftp || 'Unknown'} watts\n`}- Weight: ${formatPromptWeight(user?.weight, user?.weightUnits)}
 - Global Max HR: ${user?.maxHr || 'Unknown'} bpm
 Note: No structured athlete profile available yet. Consider generating one for better personalized planning.
 `
@@ -567,6 +588,14 @@ Note: No structured athlete profile available yet. Consider generating one for b
     }
   }
 
+  if (athleteRows) {
+    athleteContext += buildRowingPlanningContext({
+      twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+      thresholdWatts: rowingProfile?.ftp ?? null,
+      tests: rowingTests
+    })
+  }
+
   // Add goals context
   if (activeGoals.length > 0) {
     athleteContext += `
@@ -583,10 +612,8 @@ ${activeGoals
 
     let goalInfo = `- [${g.priority}] ${g.title} (${g.type})`
     if (g.description) goalInfo += `\n  ${g.description}`
-    if (g.metric && g.targetValue) {
-      goalInfo += `\n  Target: ${g.metric} = ${g.targetValue}`
-      if (g.currentValue) goalInfo += ` (Current: ${g.currentValue})`
-    }
+    const target = formatGoalForPrompt(g, timezone)
+    if (target) goalInfo += `\n  Target: ${target}`
     if (daysToTarget) goalInfo += `\n  Timeline: ${daysToTarget} days remaining`
     if (daysToEvent)
       goalInfo += `\n  Event: ${g.eventType || 'race'} on ${formatUserDate(g.eventDate!, timezone)} (${daysToEvent} days)`
@@ -672,8 +699,8 @@ INSTRUCTIONS:
 2. **RESPECT LOCKED WORKOUTS**: You MUST include the "LOCKED/ANCHOR WORKOUTS" in your plan on their specific days. Do not schedule conflicting workouts on those days unless it's a multi-session day (e.g. gym + ride). Account for their TSS in the weekly total.
 3. **RESPECT AVAILABILITY**: Do not schedule workouts on days marked as "rest day" or conflicting with time slots unless the User Instructions explicitly override this.
 4. **WORKOUT TYPES**:
-   - USE ONLY: Ride, Run, Gym, Swim, Rest.
-   - **DO NOT USE**: "Workout", "Active Recovery", or other generic types. Map recovery sessions to a light "Ride" or "Run" or "Rest".
+   - USE ONLY: Rowing, Ride, Run, Gym, Swim, Rest.${athleteRows ? '\n   - The athlete is a rower: "Rowing" is the default and preferred type; other sports are cross-training.' : ''}
+   - **DO NOT USE**: "Workout", "Active Recovery", or other generic types. Map recovery sessions to ${athleteRows ? 'light "Rowing" (Recovery/UT2)' : 'a light "Ride" or "Run"'} or "Rest".
    - "Gym" means strength training.
 5. **PROGRESSION**:
    - If User Instructions are absent/minimal, aim for progressive overload based on the current phase.
@@ -690,6 +717,10 @@ INSTRUCTIONS:
    - Avoid generic filler workouts with no clear purpose.
 9. **CONTEXT**: Consider the "Current Planned Workouts" to understand what the user is replacing or modifying.
 10. **MULTI-SPORT THRESHOLDS**: When planning a specific sport (e.g. Run), refer to the sport-specific FTP/LTHR if provided in the context.${
+    athleteRows
+      ? `\n\n${ROWING_PLANNING_GUIDANCE}\n\nThe event rules below (Social Ride, Cyclotour, Criterium, Time Trial, Road Race, Gran Fondo) apply to cycling (Ride) sessions only; they do not change rowing sessions.`
+      : ''
+  }${
     activeGoals.some((g) => g.eventType === 'Social Ride') ||
     existingPlannedWorkouts.some((w) => w.title?.toLowerCase().includes('social ride'))
       ? '\n11. **Social Ride**: Prioritize "Mental Freshness" and "Aerobic Base" over "Intensity". These should be low-intensity, community-focused rides.'

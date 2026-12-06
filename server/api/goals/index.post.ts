@@ -1,6 +1,9 @@
 import { z } from 'zod/v3'
 import { requireAuth } from '../../utils/auth-guard'
 import { prisma } from '../../utils/db'
+import { getUserTimezone } from '../../utils/date'
+import { computeRowingGoalValue } from '../../utils/services/rowingGoalService'
+import { getRowingGoalMetric } from '../../../shared/rowing'
 
 defineRouteMeta({
   // ... (omitting openAPI for brevity)
@@ -74,10 +77,10 @@ const goalSchema = z.object({
   targetDate: z.string().optional(), // ISO string
   eventDate: z.string().optional(), // Added for other goals
   eventType: z.string().optional(), // Added for other goals
-  metric: z.string().optional(),
-  targetValue: z.number().optional(),
-  startValue: z.number().optional(),
-  currentValue: z.number().optional(),
+  metric: z.string().max(100).optional(),
+  targetValue: z.number().positive().optional(),
+  startValue: z.number().nonnegative().optional(),
+  currentValue: z.number().nonnegative().optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).default('MEDIUM'),
   aiContext: z.string().optional(),
   distance: z.number().optional(), // Keep for Performance goals
@@ -250,6 +253,25 @@ export default defineEventHandler(async (event) => {
     // We strictly avoid duplicating event data for EVENT goals
     const isEventGoal = data.type === 'EVENT'
 
+    // Rowing catalogue metrics: start from (and track) the athlete's current value.
+    let startValue = data.startValue
+    let currentValue = data.currentValue || data.startValue
+    if (data.metric && getRowingGoalMetric(data.metric)) {
+      const now = new Date()
+      const value = await computeRowingGoalValue(
+        user.id,
+        data.metric,
+        now,
+        await getUserTimezone(user.id),
+        now
+      )
+      if (value !== null) {
+        // Volume metrics reset each period (or count from creation): a start value would skew progress.
+        if (!getRowingGoalMetric(data.metric)?.period) startValue ??= value
+        currentValue = value
+      }
+    }
+
     const goal = await prisma.goal.create({
       data: {
         userId: user.id,
@@ -269,8 +291,8 @@ export default defineEventHandler(async (event) => {
 
         metric: data.metric,
         targetValue: data.targetValue,
-        startValue: data.startValue,
-        currentValue: data.currentValue || data.startValue,
+        startValue,
+        currentValue,
         priority: data.priority,
         aiContext: data.aiContext || `Goal: ${data.title}. Type: ${data.type}.`,
         phase: data.phase,

@@ -133,4 +133,42 @@ describe('GET /api/share/workouts/[token]/intervals heart-rate work bar (CW-418)
     expect(serialized).not.toContain('lthr')
     expect(serialized).not.toContain('owner-1')
   })
+
+  it('lists stored laps for a shared workout without streams (manual PM5 splits)', async () => {
+    workoutFindUnique.mockResolvedValue({
+      ...makeWorkout({}),
+      type: 'Rowing',
+      __streams: null,
+      rawJson: {
+        intervals: [
+          {
+            type: 'WORK',
+            label: 'Split 1',
+            start_time: 0,
+            end_time: 105,
+            distance: 500,
+            average_watts: 302
+          },
+          {
+            type: 'WORK',
+            label: 'Split 2',
+            start_time: 105,
+            end_time: 212,
+            distance: 500,
+            average_watts: 286
+          }
+        ]
+      }
+    })
+
+    const mod = await import('../../../../../server/api/share/workouts/[token]/intervals.get')
+    const result: any = await mod.default({ context: { params: { token: 'share-token' } } })
+
+    expect(result.hasData).toBe(true)
+    expect(result.detectionMetric).toBe('laps')
+    expect(result.intervals.map((i: any) => [i.label, i.avg_power, i.duration])).toEqual([
+      ['Split 1', 302, 105],
+      ['Split 2', 286, 107]
+    ])
+  })
 })

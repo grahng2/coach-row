@@ -1,3 +1,4 @@
+import { isRowingWorkoutType } from '../../shared/rowing'
 import {
   formatSteadyTargetStyleInstruction,
   normalizeTargetPolicy,
@@ -449,9 +450,14 @@ export function resolveWorkoutTargeting(
 export function formatCompactTargetingBlock(
   targetPolicy: TargetPolicy,
   targetFormatPolicy: TargetFormatPolicy,
-  priorityText: string
+  priorityText: string,
+  workoutType?: string | null
 ): string {
   const primaryMetric = metricLabel(targetPolicy.primaryMetric)
+  // Rowing: power stays a fraction of FTP in the JSON, but the athlete reads it as split + watts.
+  const rowingUnits = isRowingWorkoutType(workoutType)
+    ? ' Rowing: power targets are shown to the athlete as split /500m + watts (Concept2 watts = 2.80/(split/500)^3), so think in splits; cadence = stroke rate in spm (e.g. 18-22 UT2, 24-28 AT, 30+ race pace).'
+    : ''
   const fallbackOrder = targetPolicy.fallbackOrder.map(metricLabel).join(' > ')
   const steadyRangeRule = formatSteadyTargetStyleInstruction(targetPolicy)
   const hrFormat = targetFormatPolicy.heartRate.preferRange ? 'prefer range' : 'single value'
@@ -465,7 +471,7 @@ export function formatCompactTargetingBlock(
 
   return `- **TARGETING**: primary=${primaryMetric}, order=${priorityText}, fallback=${fallbackOrder}, strict=${targetPolicy.strictPrimary ? 'yes' : 'no'}, mixed=${targetPolicy.allowMixedTargetsPerStep ? 'allowed' : 'not allowed'}.
 - **FORMAT**: HR=${targetFormatPolicy.heartRate.mode} (${hrFormat}), power=${targetFormatPolicy.power.mode} (${powerFormat}), pace=${paceFormat}.
-- **UNITS**: HR=LTHR fractions (0.80), power=% FTP (0.95), pace per format above. ${steadyRangeRule}
+- **UNITS**: HR=LTHR fractions (0.80), power=% FTP (0.95), pace per format above.${rowingUnits} ${steadyRangeRule}
 - Use one primary metric per step unless mixed targets are allowed.`
 }
 

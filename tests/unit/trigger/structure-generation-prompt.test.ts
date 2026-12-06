@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { assertRenderableStructure } from '../../../server/utils/structured-workout-validation'
+import { clampRowingStrokeRate } from '../../../trigger/utils/cadence'
 import {
+  buildCompactZoneDefinitions,
   buildCorrectiveStructureRetryPrompt,
+  buildPowerReferenceLine,
+  buildRowingBandTable,
   buildLegacyStructureInstructions,
   buildLegacyStructureJsonRules,
   buildSportSpecificInstructions,
@@ -217,5 +221,55 @@ describe('assertRenderableStructure', () => {
         'WeightTraining'
       ).valid
     ).toBe(true)
+  })
+
+  describe('rowing', () => {
+    // 2k 6:40.0 -> 1:40.0 /500m -> 350 W
+    const rowingSettings = { zoneConfiguration: { rowing2kSec: 400 } }
+
+    it('uses split + watts + spm instead of % FTP', () => {
+      const rules = buildSportSpecificInstructions({
+        workoutType: 'Rowing',
+        targetFormatPolicy: normalizeTargetFormatPolicy(null),
+        steadyTargetStyleRule: 'Prefer metric ranges'
+      })
+      expect(rules).toContain('FOR ROWING')
+      expect(rules).toContain('power.units="w"')
+      expect(rules).toContain('targetSplit')
+      expect(rules).toContain('SPM')
+      expect(rules).not.toContain('FOR CYCLING')
+
+      expect(buildPowerReferenceLine('Rowing', 250, rowingSettings)).toBe(
+        '2K: 6:40.0 (1:40.0 /500m · 350 W)'
+      )
+      expect(buildPowerReferenceLine('Ride', 250, rowingSettings)).toBe('FTP: 250W')
+    })
+
+    it('lists rowing bands with watts, split and stroke rate and hides FTP', () => {
+      const table = buildRowingBandTable(rowingSettings)
+      expect(table).toContain('UT2: 158-210 W')
+      expect(table).toContain('18-20 spm')
+      expect(table).toContain('AN: >=368 W')
+      expect(buildRowingBandTable({})).toBe('')
+
+      const zones = buildCompactZoneDefinitions({
+        workoutType: 'Rowing',
+        sportSettings: { ...rowingSettings, powerZones: [{ name: 'Z1', min: 0, max: 100 }] },
+        primaryMetric: 'power',
+        loadPreference: 'POWER_HR_PACE',
+        ftp: 250,
+        lthr: 160
+      })
+      expect(zones).toContain('Rowing bands')
+      expect(zones).not.toContain('FTP')
+      expect(zones).not.toContain('Z1')
+    })
+
+    it('drops bike-RPM cadence on rowing steps', () => {
+      const step: any = { cadence: 90, cadenceRange: { start: 22, end: 20 } }
+      clampRowingStrokeRate(step)
+      expect(step.cadence).toBeUndefined()
+      expect(step.cadenceRange).toEqual({ start: 20, end: 22 })
+    })
   })
 })

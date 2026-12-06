@@ -10,17 +10,25 @@ import { workoutRepository } from '../server/utils/repositories/workoutRepositor
 import { wellnessRepository } from '../server/utils/repositories/wellnessRepository'
 import { sportSettingsRepository } from '../server/utils/repositories/sportSettingsRepository'
 import { getUserTimezone, getStartOfDaysAgoUTC, formatUserDate } from '../server/utils/date'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import { enqueuePlannedWorkoutStructureGeneration } from '../server/utils/planned-workout-structure-trigger'
 import { autoUploadPlannedWorkoutToIntervalsIfEnabled } from '../server/utils/intervals-sync'
 import { registerTaskHandler } from '../server/utils/task-registry'
+import {
+  formatRowingPower,
+  formatSplit,
+  isRowingSportProfile,
+  isRowingWorkoutType,
+  rowingZoneLine,
+  splitToWatts
+} from '../shared/rowing'
 
 const adHocWorkoutSchema = {
   type: 'object',
   properties: {
     title: { type: 'string' },
     description: { type: 'string' },
-    type: { type: 'string', enum: ['Ride', 'Run'] }, // Simplified for now
+    type: { type: 'string', enum: ['Rowing', 'Ride', 'Run'] }, // Simplified for now
     durationMinutes: { type: 'integer' },
     targetTss: { type: 'integer' },
     intensity: {
@@ -52,7 +60,7 @@ const adHocWorkoutSchema = {
 interface AdHocWorkoutSuggestion {
   title: string
   description: string
-  type: 'Ride' | 'Run'
+  type: 'Rowing' | 'Ride' | 'Run'
   durationMinutes: number
   targetTss: number
   intensity: 'Recovery' | 'Endurance' | 'Tempo' | 'Threshold' | 'VO2Max' | 'Anaerobic'
@@ -111,18 +119,31 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
           title: true,
           type: true,
           description: true,
+          metric: true,
+          targetValue: true,
+          currentValue: true,
+          startValue: true,
           targetDate: true,
           eventDate: true,
           priority: true
         }
       }),
-      // Fetch settings for requested type or default to Ride
-      sportSettingsRepository.getForActivityType(userId, preferences?.type || 'Ride')
+      // Fetch settings for requested type or default to Rowing
+      sportSettingsRepository.getForActivityType(userId, preferences?.type || 'Rowing')
     ])
   const activeGoals = filterGoalsForContext(rawActiveGoals, timezone, today)
 
   // Build Context
-  let context = `Athlete: FTP ${user?.ftp || 250}W. Persona: ${user?.aiPersona || 'Supportive'}.`
+  const rowing =
+    isRowingWorkoutType(preferences?.type || 'Rowing') || isRowingSportProfile(sportSettings?.types)
+  const twoKSec = (sportSettings?.zoneConfiguration as any)?.rowing2kSec as number | undefined
+  let context = rowing
+    ? `Athlete: rower (Concept2 erg / on-water). 2k reference: ${
+        twoKSec
+          ? `${formatSplit(twoKSec, false)} (${formatRowingPower(splitToWatts(twoKSec / 4)!)})`
+          : 'not set (prescribe by band, rate and HR)'
+      }. Persona: ${user?.aiPersona || 'Supportive'}.`
+    : `Athlete: FTP ${user?.ftp || 250}W. Persona: ${user?.aiPersona || 'Supportive'}.`
   if (todayMetric) {
     context += `\nRecovery: ${todayMetric.recoveryScore || 'Unknown'}%. Sleep: ${todayMetric.sleepHours || 0}h.`
   }
@@ -139,7 +160,7 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
     if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       context += '\nPower:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        context += `- ${z.name}: ${z.min}-${z.max} W\n`
+        context += rowing ? `- ${rowingZoneLine(z)}\n` : `- ${z.name}: ${z.min}-${z.max} W\n`
       })
     }
   }
@@ -156,6 +177,8 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
           ? Math.ceil((new Date(g.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
           : null
         let goalLine = `- ${g.title}`
+        const target = formatGoalForPrompt(g, timezone)
+        if (target) goalLine += `: ${target}`
         if (daysToTarget) goalLine += ` (${daysToTarget} days left)`
         return goalLine
       })
@@ -174,7 +197,7 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
       Create a workout matching these constraints while optimizing for the athlete's context.`
   } else {
     goalPrompt += `
-      - If recovery is low (<33%), prescribe Active Recovery or Rest (but since the user ASKED for a workout, give a very easy Recovery spin/jog).
+      - If recovery is low (<33%), prescribe Active Recovery or Rest (but since the user ASKED for a workout, give a very easy Recovery row/spin/jog).
       - If recovery is good, prescribe a workout that fits the current focus or maintains fitness.`
   }
 
@@ -198,10 +221,16 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
     - Keep the session realistic and executable in the requested time.
     - Prefer minimum effective dose over excessive load when uncertainty exists.
     - Use the athlete's defined zones/thresholds when setting intensity language.
-    - Provide concise athlete-facing execution cues.
+    - Provide concise athlete-facing execution cues.${
+      rowing
+        ? `
+    - Default to a rowing (erg) session unless another sport was requested. Use rowing bands (UT2/UT1/AT/TR/AN).
+    - Express every rowing intensity as split /500m AND watts (e.g. "1:58 /500m · 213 W"), with a stroke rate in spm.`
+        : ''
+    }
     
     OUTPUT:
-    JSON with title, description, type (Ride/Run), durationMinutes, targetTss, intensity, objective, executionCues, and reasoning.`
+    JSON with title, description, type (Rowing/Ride/Run), durationMinutes, targetTss, intensity, objective, executionCues, and reasoning.`
 
   const suggestion = await generateStructuredAnalysis<AdHocWorkoutSuggestion>(
     prompt,

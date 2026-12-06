@@ -74,7 +74,7 @@ function derivePrimaryProvider(
     return signupMethod
   }
 
-  return 'intervals'
+  return 'concept2'
 }
 
 export async function resolveOnboardingStatus(

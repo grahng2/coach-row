@@ -114,7 +114,7 @@ export default defineEventHandler(async (event) => {
           startTime: workout.startTime,
           title: workout.title,
           description: workout.description || '',
-          type: workout.type || 'Ride',
+          type: workout.type || 'Rowing',
           category: workout.category || 'Workout',
           durationSec: workout.durationSec || 0,
           tss: workout.tss,

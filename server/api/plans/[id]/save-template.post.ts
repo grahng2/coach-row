@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
   for (const block of plan.blocks) {
     for (const week of block.weeks) {
       for (const workout of week.workouts) {
-        const type = workout.type || 'Ride'
+        const type = workout.type || 'Rowing'
         if (!settingsByType.has(type)) {
           settingsByType.set(type, await sportSettingsRepository.getForActivityType(userId, type))
         }
@@ -127,7 +127,7 @@ export default defineEventHandler(async (event) => {
         })
 
         for (const workout of week.workouts) {
-          const settings = settingsByType.get(workout.type || 'Ride') || {}
+          const settings = settingsByType.get(workout.type || 'Rowing') || {}
           const structureFields = workout.structuredWorkout
             ? buildTemplateStructureWriteData({
                 structure: workout.structuredWorkout,

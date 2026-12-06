@@ -221,6 +221,8 @@ describe('analyzeWellness quota enforcement', () => {
       const wellnessPrompt = generateStructuredAnalysisMock.mock.calls.at(-1)?.[0]
       expect(wellnessPrompt).toContain(`Weight ${expectedWeight}`)
       expect(wellnessPrompt).not.toContain(unexpectedWeight)
+      expect(wellnessPrompt).toContain('How to write (plain coach)')
+      expect(wellnessPrompt).not.toContain('comprehensive analysis')
     }
   )
 })

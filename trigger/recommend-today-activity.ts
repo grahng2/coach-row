@@ -24,7 +24,7 @@ import { getUserAiSettings } from '../server/utils/ai-user-settings'
 import { metabolicService } from '../server/utils/services/metabolicService'
 import { checkQuota } from '../server/utils/quotas/engine'
 import { userReportsQueue } from './queues'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import {
   formatPromptWeight,
   formatPromptHeight,
@@ -58,6 +58,22 @@ import {
 
 import { registerTaskHandler } from '../server/utils/task-registry'
 import { dispatchTask } from '../server/utils/task-dispatcher'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
+import {
+  formatRowingPower,
+  formatSplit,
+  isRowingSportProfile,
+  isRowingWorkoutType,
+  rowingZoneLine,
+  splitToWatts
+} from '../shared/rowing'
+
+/** "7:00.0 (1:45.0 /500m · 302 W)" from a 2k time in seconds. */
+function twoKReference(twoKSec: number | null | undefined) {
+  return twoKSec
+    ? `${formatSplit(twoKSec, false)} (${formatRowingPower(splitToWatts(twoKSec / 4)!)})`
+    : 'not set'
+}
 
 interface RecommendationAnalysis {
   recommendation: 'proceed' | 'modify' | 'reduce_intensity' | 'rest'
@@ -100,7 +116,10 @@ const recommendationSchema = {
       enum: ['proceed', 'modify', 'reduce_intensity', 'rest']
     },
     confidence: { type: 'number' },
-    reasoning: { type: 'string' },
+    reasoning: {
+      type: 'string',
+      description: `2–3 short sentences: what's going on, what it means, what to do today. ${PLAIN_SCHEMA_HINT}`
+    },
     planned_workout: {
       type: 'object',
       properties: {
@@ -114,19 +133,31 @@ const recommendationSchema = {
       properties: {
         action: { type: 'string' },
         new_title: { type: 'string' },
-        new_type: { type: 'string', enum: ['Ride', 'Run', 'Gym', 'Swim', 'Rest'] },
+        new_type: { type: 'string', enum: ['Rowing', 'Ride', 'Run', 'Gym', 'Swim', 'Rest'] },
         new_tss: { type: 'number' },
         new_duration_min: { type: 'number' },
-        zone_adjustments: { type: 'string' },
-        description: { type: 'string' }
+        zone_adjustments: {
+          type: 'string',
+          description: `Intensity in plain words; rowing as split /500m + watts + rate, e.g. "easy UT2 pace, about 2:05 /500m, rate 18–20". ${PLAIN_SCHEMA_HINT}`
+        },
+        description: {
+          type: 'string',
+          description: `What to do instead, in one or two sentences. ${PLAIN_SCHEMA_HINT}`
+        }
       }
     },
     recovery_analysis: {
       type: 'object',
       properties: {
-        hrv_status: { type: 'string' },
-        sleep_quality: { type: 'string' },
-        fatigue_level: { type: 'string' },
+        hrv_status: {
+          type: 'string',
+          description: `Short phrase, e.g. "recovery signals look good". ${PLAIN_SCHEMA_HINT}`
+        },
+        sleep_quality: { type: 'string', description: `Short phrase. ${PLAIN_SCHEMA_HINT}` },
+        fatigue_level: {
+          type: 'string',
+          description: `Short phrase, e.g. "carrying some fatigue". ${PLAIN_SCHEMA_HINT}`
+        },
         readiness_score: { type: 'number' }
       }
     },
@@ -145,6 +176,7 @@ const recommendationSchema = {
     },
     key_factors: {
       type: 'array',
+      description: `At most 3 short bullets. ${PLAIN_SCHEMA_HINT}`,
       items: { type: 'string' }
     }
   },
@@ -333,6 +365,10 @@ export async function runRecommendTodayActivity(payload: {
           type: true,
           eventType: true,
           description: true,
+          metric: true,
+          targetValue: true,
+          currentValue: true,
+          startValue: true,
           targetDate: true,
           eventDate: true,
           priority: true
@@ -438,6 +474,15 @@ export async function runRecommendTodayActivity(payload: {
 
     // Identify primary workout for linking (DB only allows 1:1) and logic fallback
     const primaryPlannedWorkout = plannedWorkouts[0] || null
+
+    // Rowing-first: an athlete with a rowing profile or any rowing session is coached as a rower.
+    const rowingProfile = sportSettings.find(
+      (s: any) => !s.isDefault && isRowingSportProfile(s.types)
+    )
+    const isRower =
+      !!rowingProfile ||
+      [...recentWorkouts, ...plannedWorkouts].some((w: any) => isRowingWorkoutType(w.type))
+    const rowing2kSec = (rowingProfile?.zoneConfiguration as any)?.rowing2kSec as number | undefined
 
     // Build today's availability summary
     const availabilityContext = todayAvailability
@@ -569,10 +614,18 @@ ATHLETE BASIC INFO:
 - Age: ${userAge || 'Unknown'}
 - Sex: ${user?.sex || 'Unknown'}
 - Height: ${formatPromptHeight(user?.height, user?.heightUnits)}
-- FTP: ${user?.ftp || 'Unknown'} watts
+${
+  isRower
+    ? `- Rowing 2k reference: ${twoKReference(rowing2kSec)}`
+    : `- FTP: ${user?.ftp || 'Unknown'} watts`
+}
 - Weight: ${formatPromptWeight(effectiveWeight.value, user?.weightUnits)}
 - Preferred Language: ${user?.language || 'English'}
-- W/kg: ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
+${
+  isRower
+    ? ''
+    : `- W/kg: ${user?.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}`
+}
 - Max HR: ${user?.maxHr || 'Unknown'} bpm
 Note: No structured athlete profile available yet. Generate one for better recommendations.
 `
@@ -583,7 +636,11 @@ Note: No structured athlete profile available yet. Generate one for better recom
       athleteContext += `\nSPORT SPECIFIC SETTINGS:\n`
       for (const s of sportSettings) {
         const types = s.isDefault ? 'Fallback/Generic' : s.types.join(', ')
-        athleteContext += `- **${s.name || (s.isDefault ? 'Default' : 'Profile')}** (${types}): FTP=${s.ftp || 'N/A'}W, LTHR=${s.lthr || 'N/A'}bpm, MaxHR=${s.maxHr || 'N/A'}bpm\n`
+        const reference =
+          !s.isDefault && isRowingSportProfile(s.types)
+            ? `2k=${twoKReference((s.zoneConfiguration as any)?.rowing2kSec)}`
+            : `FTP=${s.ftp || 'N/A'}W`
+        athleteContext += `- **${s.name || (s.isDefault ? 'Default' : 'Profile')}** (${types}): ${reference}, LTHR=${s.lthr || 'N/A'}bpm, MaxHR=${s.maxHr || 'N/A'}bpm\n`
       }
     }
 
@@ -603,6 +660,8 @@ ${activeGoals
 
     let goalLine = `- [${g.priority}] ${g.title} (${g.type})`
     if (g.description) goalLine += ` - ${g.description}`
+    const target = formatGoalForPrompt(g, userTimezone)
+    if (target) goalLine += ` | Target: ${target}`
     if (daysToTarget) goalLine += ` | ${daysToTarget} days to target`
     if (daysToEvent) goalLine += ` | Event in ${daysToEvent} days`
 
@@ -664,7 +723,7 @@ ${projectedMetrics
 
     // Build zone definitions based on today's activity type
     let zoneDefinitions = ''
-    let activeProfile = sportSettings.find((s: any) => s.isDefault)
+    let activeProfile = (isRower && rowingProfile) || sportSettings.find((s: any) => s.isDefault)
     if (primaryPlannedWorkout?.type) {
       const match = sportSettings.find(
         (s: any) => !s.isDefault && s.types.includes(primaryPlannedWorkout.type!)
@@ -672,6 +731,7 @@ ${projectedMetrics
       if (match) activeProfile = match
     }
 
+    const activeIsRowing = !!activeProfile && isRowingSportProfile(activeProfile.types)
     if (activeProfile) {
       zoneDefinitions += `**Applicable Zones for ${primaryPlannedWorkout?.type || 'Today'} (Profile: ${activeProfile.name}):**\n`
 
@@ -685,14 +745,18 @@ ${projectedMetrics
       if (activeProfile.powerZones && Array.isArray(activeProfile.powerZones)) {
         zoneDefinitions += '*Power Zones:*\n'
         activeProfile.powerZones.forEach((z: any) => {
-          zoneDefinitions += `- ${z.name}: ${z.min}-${z.max} Watts\n`
+          zoneDefinitions += activeIsRowing
+            ? `- ${rowingZoneLine(z)}\n`
+            : `- ${z.name}: ${z.min}-${z.max} Watts\n`
         })
       }
 
       if (activeProfile.lthr) {
         zoneDefinitions += `\n**Reference LTHR:** ${activeProfile.lthr} bpm\n`
       }
-      if (activeProfile.ftp) {
+      if (activeIsRowing) {
+        zoneDefinitions += `**Reference 2k:** ${twoKReference((activeProfile.zoneConfiguration as any)?.rowing2kSec)}\n`
+      } else if (activeProfile.ftp) {
         zoneDefinitions += `**Reference FTP:** ${activeProfile.ftp} Watts\n`
       }
     }
@@ -818,8 +882,9 @@ CURRENT ATHLETE STATUS (Source of Truth):
 `
 
     // Build comprehensive prompt
-    const prompt = `You are a **${aiSettings.aiPersona}** expert cycling coach analyzing today's training for your athlete.
-Adapt your analysis tone and recommendation style to match your **${aiSettings.aiPersona}** persona.
+    const prompt = `You are ${isRower ? 'a rowing' : 'an endurance'} coach analyzing today's training for your athlete.
+
+${buildCoachStyleBlock(aiSettings.aiPersona)}
 
 CURRENT CONTEXT:
 - Date: ${localDate}
@@ -914,11 +979,15 @@ CRITICAL INSTRUCTIONS:
 7. Never invent subjective scores. If stress, fatigue, soreness, mood, or motivation are missing, explicitly describe them as "not reported today" instead of assigning a value.
 8. If a synced wellness event overlaps today or the recent biometrics downturn, explicitly call out that correlation in your reasoning and adjust the recommendation accordingly.
 9. Treat future goals, athlete-profile themes, and event categories as planning context only. They do NOT make a workout scheduled unless that intensity appears in the planned workouts list.
-10. Never frame the athlete's current ride, tour, or planned session as something you can abort or overwrite. You may only propose a safer alternative.
+10. Never frame the athlete's current session, tour, or planned session as something you can abort or overwrite. You may only propose a safer alternative.
 
 ${zoneDefinitions}
 
-When suggesting modifications (e.g. "Ride in Zone 2"), target ONLY the user's defined Z2 range for this specific sport. Never use generic percentages - always reference the provided zones first.
+${
+  isRower
+    ? `When suggesting modifications (e.g. "UT2 row at 2:05 /500m · 179 W, r18-20"), target ONLY the user's defined band for this specific sport. For rowing, ALWAYS express intensity as split /500m AND watts (e.g. "1:58 /500m · 213 W") plus a stroke rate in spm; use the bands UT2/UT1/AT/TR/AN. Never use generic percentages - always reference the provided zones first.`
+    : `When suggesting modifications (e.g. "Ride in Zone 2"), target ONLY the user's defined Z2 range for this specific sport. Never use generic percentages - always reference the provided zones first.`
+}
 
 TASK:
 Analyze whether the athlete should proceed with today's planned workout or modify it based on their current recovery state, recent training load, AND FUTURE PLANS. 
@@ -936,7 +1005,7 @@ DECISION CRITERIA:
    - Recovery > 80%: Good day for intensity.
 
 2. **Future Load & Events (PROACTIVE LOAD MANAGEMENT)**:
-   - Check the **Upcoming Events** list. If an 'A' or 'B' priority event is within 48-72 hours, ensure freshness (TSB > -10). Recommend tapering/easy rides if fatigue is high.
+   - Check the **Upcoming Events** list. If an 'A' or 'B' priority event is within 48-72 hours, ensure freshness (TSB > -10). Recommend tapering/easy sessions if fatigue is high.
    - Review **Projected Fitness Trends**. If TSB is projected to drop below -30 (High Risk) in the next few days, consider reducing load TODAY to prevent overreaching, unless it is a planned "Overload Block".
    - If a massive workout (TSS > 150) is planned tomorrow, consider saving matches today.
 
@@ -971,50 +1040,54 @@ Absorption Profile Matrix for your guidance:
 - DENSE: Protein/Fats/Fiber, Start 45m, Peak 120m.
 - HYPER_LOAD: Large Meal, Start 60m, Peak 180m.
 
-Include this advice in your reasoning.${
-      upcomingEvents.some((e) => e.subType === 'Social Ride') ||
-      plannedWorkouts.some((w) => w.title?.toLowerCase().includes('social ride')) ||
-      activeGoals.some((g) => g.eventType === 'Social Ride')
-        ? '\n\n**Social Ride**: Prioritize "Mental Freshness" and "Aerobic Base" over "Intensity". Recommend low-intensity, community-focused rides.'
-        : ''
-    }${
-      upcomingEvents.some((e) => e.subType === 'Cyclotour') ||
-      plannedWorkouts.some(
-        (w) =>
-          w.title?.toLowerCase().includes('cyclotour') ||
-          w.title?.toLowerCase().includes('toertocht')
-      ) ||
-      activeGoals.some((g) => g.eventType === 'Cyclotour')
-        ? '\n\n**Cyclotour (Toertocht)**: Treat these as "Priority B or C" events. They require a mini-taper (2-3 days leading up) and a focused fueling plan due to their long duration, even if they aren\'t competitive races.'
-        : ''
-    }${
-      upcomingEvents.some((e) => e.subType === 'Criterium') ||
-      plannedWorkouts.some((w) => w.title?.toLowerCase().includes('criterium')) ||
-      activeGoals.some((g) => g.eventType === 'Criterium')
-        ? '\n\n**Criterium**: Prioritize anaerobic capacity, high-intensity intervals (VO2 Max), and repeated sprint efforts. Focus on repeatability.'
-        : ''
-    }${
-      upcomingEvents.some((e) => e.subType === 'Time Trial') ||
-      plannedWorkouts.some((w) => w.title?.toLowerCase().includes('time trial')) ||
-      activeGoals.some((g) => g.eventType === 'Time Trial')
-        ? '\n\n**Time Trial**: Focus on sustained threshold power (FTP), steady-state intervals, and pacing discipline.'
-        : ''
-    }${
-      upcomingEvents.some((e) => e.subType === 'Road Race') ||
-      plannedWorkouts.some((w) => w.title?.toLowerCase().includes('road race')) ||
-      activeGoals.some((g) => g.eventType === 'Road Race')
-        ? '\n\n**Road Race**: Emphasize aerobic volume, sweet spot endurance, and the ability to handle repeatable surges.'
-        : ''
-    }${
-      upcomingEvents.some((e) => e.subType === 'Gran Fondo') ||
-      plannedWorkouts.some((w) => w.title?.toLowerCase().includes('gran fondo')) ||
-      activeGoals.some((g) => g.eventType === 'Gran Fondo')
-        ? '\n\n**Gran Fondo**: Prioritize muscular endurance (low cadence work), long climbs, and overall aerobic durability.'
-        : ''
+Put this nutrition advice in \`meal_recommendation\` only; keep absorption profiles and carb grams out of \`reasoning\`.${
+      // Cycling event guidance only for athletes not coached as rowers.
+      isRower
+        ? ''
+        : `${
+            upcomingEvents.some((e) => e.subType === 'Social Ride') ||
+            plannedWorkouts.some((w) => w.title?.toLowerCase().includes('social ride')) ||
+            activeGoals.some((g) => g.eventType === 'Social Ride')
+              ? '\n\n**Social Ride**: Prioritize "Mental Freshness" and "Aerobic Base" over "Intensity". Recommend low-intensity, community-focused rides.'
+              : ''
+          }${
+            upcomingEvents.some((e) => e.subType === 'Cyclotour') ||
+            plannedWorkouts.some(
+              (w) =>
+                w.title?.toLowerCase().includes('cyclotour') ||
+                w.title?.toLowerCase().includes('toertocht')
+            ) ||
+            activeGoals.some((g) => g.eventType === 'Cyclotour')
+              ? '\n\n**Cyclotour (Toertocht)**: Treat these as "Priority B or C" events. They require a mini-taper (2-3 days leading up) and a focused fueling plan due to their long duration, even if they aren\'t competitive races.'
+              : ''
+          }${
+            upcomingEvents.some((e) => e.subType === 'Criterium') ||
+            plannedWorkouts.some((w) => w.title?.toLowerCase().includes('criterium')) ||
+            activeGoals.some((g) => g.eventType === 'Criterium')
+              ? '\n\n**Criterium**: Prioritize anaerobic capacity, high-intensity intervals (VO2 Max), and repeated sprint efforts. Focus on repeatability.'
+              : ''
+          }${
+            upcomingEvents.some((e) => e.subType === 'Time Trial') ||
+            plannedWorkouts.some((w) => w.title?.toLowerCase().includes('time trial')) ||
+            activeGoals.some((g) => g.eventType === 'Time Trial')
+              ? '\n\n**Time Trial**: Focus on sustained threshold power (FTP), steady-state intervals, and pacing discipline.'
+              : ''
+          }${
+            upcomingEvents.some((e) => e.subType === 'Road Race') ||
+            plannedWorkouts.some((w) => w.title?.toLowerCase().includes('road race')) ||
+            activeGoals.some((g) => g.eventType === 'Road Race')
+              ? '\n\n**Road Race**: Emphasize aerobic volume, sweet spot endurance, and the ability to handle repeatable surges.'
+              : ''
+          }${
+            upcomingEvents.some((e) => e.subType === 'Gran Fondo') ||
+            plannedWorkouts.some((w) => w.title?.toLowerCase().includes('gran fondo')) ||
+            activeGoals.some((g) => g.eventType === 'Gran Fondo')
+              ? '\n\n**Gran Fondo**: Prioritize muscular endurance (low cadence work), long climbs, and overall aerobic durability.'
+              : ''
+          }`
     }
 
-Provide specific, actionable recommendations with clear reasoning.
-Maintain your **${aiSettings.aiPersona}** persona throughout.`
+Provide a specific, actionable recommendation. Use the numbers above to decide, but write \`reasoning\` as 2–3 plain sentences (e.g. "you're carrying fatigue from the last few days", "recovery signals look good") and \`key_factors\` as at most 3 short plain bullets. Never mention TSB, CTL, ATL, TSS or HRV by name in text fields.`
 
     logger.log(`Generating recommendation with Gemini (${aiSettings.aiModelPreference})`)
 

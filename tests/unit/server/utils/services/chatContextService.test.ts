@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { buildAthleteContext } from '../../../../../server/utils/services/chatContextService'
 import { prisma } from '../../../../../server/utils/db'
 import { generateTrainingContext } from '../../../../../server/utils/training-metrics'
+import { PLAIN_LANGUAGE_RULES, personaVoice } from '../../../../../server/utils/ai-coach-style'
 
 // Mock dependencies
 vi.mock('../../../../../server/utils/db', () => ({
@@ -72,6 +73,26 @@ describe('chatContextService', () => {
     expect(result.systemInstruction).toContain('Address the athlete as **Johnny**')
     expect(result.systemInstruction).toContain('**No Autonomous Follow-Up Claims**')
     expect(result.context).toContain('**Nickname**: Johnny')
+  })
+
+  it('uses the persona voice and plain-language rules', async () => {
+    vi.mocked(prisma.goal.findMany).mockResolvedValue([])
+    vi.mocked(prisma.plannedWorkout.findMany).mockResolvedValue([])
+    vi.mocked(prisma.plannedWorkout.findFirst).mockResolvedValue(null)
+    vi.mocked(prisma.trainingAvailability.findMany).mockResolvedValue([])
+    vi.mocked(prisma.weeklyTrainingPlan.findFirst).mockResolvedValue(null)
+
+    for (const aiPersona of ['Analytical', 'Supportive', 'Drill Sergeant', 'Motivational']) {
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        name: 'John Doe',
+        timezone: 'UTC',
+        aiPersona
+      } as any)
+      const { systemInstruction } = await buildAthleteContext(userId)
+      expect(systemInstruction).toContain(personaVoice(aiPersona))
+      expect(systemInstruction).toContain(PLAIN_LANGUAGE_RULES)
+      expect(systemInstruction).not.toContain('Speak the Language')
+    }
   })
 
   it('should use first name in system instruction if nickname is missing', async () => {

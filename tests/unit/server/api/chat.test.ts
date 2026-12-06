@@ -3,7 +3,7 @@ import {
   sanitizeChatMessagesForToolApprovals,
   sanitizeCoreMessagesForToolApprovals,
   sanitizeToolApprovalResponsePart
-} from '../../../../server/api/chat/sanitize-tool-approval'
+} from '../../../../server/utils/chat/sanitize-tool-approval'
 import { transformHistoryToCoreMessages } from '../../../../server/utils/ai-history'
 import { normalizeMessagesForSdk } from '../../../../server/utils/chat/turn-executor'
 

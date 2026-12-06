@@ -3,6 +3,7 @@ import { logger, task } from '@trigger.dev/sdk/v3'
 import { userIngestionQueue } from './queues'
 import type { IngestionResult } from './types'
 import { runIngestStrava } from '../server/utils/services/stravaService'
+import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
 
 export const ingestStravaTask = task({
   id: 'ingest-strava',
@@ -18,6 +19,12 @@ export const ingestStravaTask = task({
       startDate: payload.startDate,
       endDate: payload.endDate
     })
-    return await runIngestStrava(payload)
+    const result = await runIngestStrava(payload)
+    if (result.success) {
+      await refreshRowingGoalProgress(payload.userId).catch((error) =>
+        logger.warn('Failed to refresh rowing goal progress', { userId: payload.userId, error })
+      )
+    }
+    return result
   }
 })

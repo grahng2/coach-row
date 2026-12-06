@@ -22,6 +22,14 @@ import {
 } from '../server/utils/ai-prompt-format'
 import { bodyMetricResolver } from '../server/utils/services/bodyMetricResolver'
 import { checkQuota } from '../server/utils/quotas/engine'
+import {
+  ROWING_GOAL_GUIDANCE,
+  loadRowingGoalContext,
+  normalizeRowingGoalSuggestion
+} from '../server/utils/rowing-goal-context'
+import { ROWING_GOAL_METRICS, formatRowingGoalValue, getRowingGoalMetric } from '../shared/rowing'
+
+const ROWING_GOAL_METRIC_IDS = ROWING_GOAL_METRICS.map((m) => m.id)
 
 // Goal suggestions schema for structured JSON output
 const goalSuggestionsSchema = {
@@ -70,15 +78,16 @@ const goalSuggestionsSchema = {
           },
           metric: {
             type: 'string',
-            description: "Metric to track (e.g., 'weight_kg', 'ftp_watts', 'weekly_hours')"
+            description: `Metric to track. Rowing goals use a catalogue id: ${ROWING_GOAL_METRIC_IDS.join(', ')}. Otherwise e.g. 'weight_kg', 'ftp_watts', 'weekly_hours'.`
           },
           currentValue: {
             type: 'number',
-            description: 'Current value of the metric'
+            description:
+              'Current value of the metric. Rowing catalogue units: seconds for ROWING_TEST_500M..10K (6:55.0 = 415), metres for ROWING_TEST_30MIN/60MIN and ROWING_METERS_*, watts for ROWING_2K_WATTS'
           },
           targetValue: {
             type: 'number',
-            description: 'Suggested target value'
+            description: 'Suggested target value, in the same units as currentValue'
           },
           targetDate: {
             type: 'string',
@@ -306,6 +315,7 @@ export const suggestGoalsTask = task({
         })
       ])
       const existingGoals = filterGoalsForContext(rawExistingGoals, timezone, todayEnd)
+      const rowing = await loadRowingGoalContext(userId, timezone, todayEnd)
 
       if (!user) {
         throw new Error('User not found')
@@ -334,7 +344,16 @@ export const suggestGoalsTask = task({
 
       const existingGoalsSummary =
         existingGoals.length > 0
-          ? existingGoals.map((g) => `${g.type}: ${g.title} (Priority: ${g.priority})`).join('\n')
+          ? existingGoals
+              .map(
+                (g) =>
+                  `${g.type}: ${g.title} (Priority: ${g.priority})${
+                    getRowingGoalMetric(g.metric)
+                      ? ` [${g.metric}: ${formatRowingGoalValue(g.metric!, g.currentValue)} → ${formatRowingGoalValue(g.metric!, g.targetValue)}]`
+                      : ''
+                  }`
+              )
+              .join('\n')
           : 'No active goals'
 
       // Extract key insights from athlete profile if available
@@ -362,17 +381,15 @@ Planning Context: ${profile?.planning_context?.current_focus || 'N/A'}`
           : effectiveWeight.value
 
       // Build comprehensive prompt
-      const prompt = `You are a **${aiSettings.aiPersona}** expert endurance sports coach analyzing an athlete's data to suggest personalized, achievable goals.
+      const prompt = `You are a **${aiSettings.aiPersona}** expert ${rowing.isRower ? 'rowing coach (erg and on-water)' : 'endurance sports coach'} analyzing an athlete's data to suggest personalized, achievable goals.
 Adapt your suggestions and rationale to match your **${aiSettings.aiPersona}** persona.
 Preferred Language: ${user.language || 'English'} (ALL analysis and text responses MUST be in this language)
 
 USER PROFILE:
-- FTP: ${user.ftp || 'Unknown'} watts
-- Weight: ${formatPromptWeight(effectiveWeight.value, user?.weightUnits)}
+${rowing.isRower ? '' : `- FTP: ${user.ftp || 'Unknown'} watts\n`}- Weight: ${formatPromptWeight(effectiveWeight.value, user?.weightUnits)}
 - Height: ${formatPromptHeight(user.height, user.heightUnits)}
-- W/kg: ${user.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
-- Max HR: ${user.maxHr || 'Unknown'} bpm
-
+${rowing.isRower ? '' : `- W/kg: ${user.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}\n`}- Max HR: ${user.maxHr || 'Unknown'} bpm
+${rowing.text}
 ATHLETE PROFILE SCORES (1-10 scale):
 - Current Fitness: ${user.currentFitnessScore || 'N/A'}/10 - ${user.currentFitnessExplanation || 'Not available'}
 - Recovery Capacity: ${user.recoveryCapacityScore || 'N/A'}/10 - ${user.recoveryCapacityExplanation || 'Not available'}
@@ -415,12 +432,15 @@ For each suggested goal, provide:
 
 Goal Types:
 - **BODY_COMPOSITION**: Weight, body fat percentage
-- **EVENT**: Preparing for a specific race or event
-- **PERFORMANCE**: FTP, VO2 max, pace improvements
-- **CONSISTENCY**: Training frequency, volume, adherence
+- **EVENT**: Preparing for a specific race or event${rowing.isRower ? ' (head race, regatta, Concept2 challenge)' : ''}
+- **PERFORMANCE**: ${rowing.isRower ? '2k/6k/30′ r20 test times, 2k watts' : 'FTP, VO2 max, pace improvements'}
+- **CONSISTENCY**: Training frequency, volume${rowing.isRower ? ' (metres per week/month)' : ''}, adherence
+
+${ROWING_GOAL_GUIDANCE}
+${rowing.isRower ? '- This athlete rows: suggest mainly rowing goals; do not suggest FTP or W/kg goals.' : '- This athlete has no rowing data: suggest rowing goals only if they fit; FTP/pace goals are fine.'}
 
 Be specific with metrics and targets. For example:
-- Instead of "Improve FTP", suggest "Increase FTP from ${user.ftp || 250}W to ${user.ftp ? Math.round(user.ftp * 1.05) : 265}W over 12 weeks"
+${rowing.isRower ? '' : `- Instead of "Improve FTP", suggest "Increase FTP from ${user.ftp || 250}W to ${user.ftp ? Math.round(user.ftp * 1.05) : 265}W over 12 weeks"\n`}- Instead of "Row faster", suggest "Lower 2k from 7:05.0 (1:46.3 /500m · 292 W) to 6:55.0 (1:43.8 /500m · 313 W) over 12 weeks"
 - Instead of "Lose weight", suggest "Reduce weight from ${formatPromptWeight(effectiveWeight.value, user.weightUnits)} to ${formatPromptWeight(effectiveWeight.value ? effectiveWeight.value - 3 : null, user.weightUnits)} over 8 weeks"
 
 Identify any potential goal conflicts and provide resolution strategies.`
@@ -428,7 +448,7 @@ Identify any potential goal conflicts and provide resolution strategies.`
       logger.log(`Generating goal suggestions with Gemini (${aiSettings.aiModelPreference})`)
 
       // Generate structured suggestions
-      const suggestionsJson = await generateStructuredAnalysis(
+      const suggestionsJson = await generateStructuredAnalysis<any>(
         prompt,
         goalSuggestionsSchema,
         aiSettings.aiModelPreference,
@@ -439,6 +459,12 @@ Identify any potential goal conflicts and provide resolution strategies.`
           entityId: userId
         }
       )
+
+      if (Array.isArray(suggestionsJson?.suggested_goals)) {
+        suggestionsJson.suggested_goals = suggestionsJson.suggested_goals.map(
+          normalizeRowingGoalSuggestion
+        )
+      }
 
       logger.log('Goal suggestions generated successfully', {
         suggestedGoals: suggestionsJson.suggested_goals?.length || 0

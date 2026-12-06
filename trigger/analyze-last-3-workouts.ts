@@ -17,6 +17,19 @@ import {
   formatPromptDistance
 } from '../server/utils/ai-prompt-format'
 import { buildReportAnalysisSchema } from '../server/utils/services/report-analysis-schema'
+import {
+  buildRowingMetricsSection,
+  formatRowingPowerZone
+} from '../server/utils/rowing-coach-context'
+import {
+  averageSplit,
+  formatSplit,
+  isRowingSportProfile,
+  isRowingWorkoutType
+} from '../shared/rowing'
+import { buildCoachStyleBlock } from '../server/utils/ai-coach-style'
+
+const CYCLING_TYPES = ['Ride', 'VirtualRide', 'Cycling']
 
 /**
  * Analysis schema for structured JSON output.
@@ -30,12 +43,18 @@ import { buildReportAnalysisSchema } from '../server/utils/services/report-analy
  * invent numbers the prompt gives it no basis for and that nothing renders.
  */
 export const lastThreeWorkoutsAnalysisSchema = buildReportAnalysisSchema({
-  sectionTitleDescription: 'Section title (e.g., Training Progression, Recovery Patterns)',
+  sectionTitleDescription:
+    'Section title, e.g. "How the sessions went", "Recovery", "Next sessions"',
   forbidParagraphBlocks: true,
   metricsSummaryDescription: 'Key metrics across the workouts'
 })
 
-function buildAnalysisPrompt(workouts: any[], user: any, timezone: string, sportSettings?: any) {
+export function buildAnalysisPrompt(
+  workouts: any[],
+  user: any,
+  timezone: string,
+  sportSettings?: any
+) {
   const dateRange =
     workouts.length > 0
       ? `${formatUserDate(workouts[workouts.length - 1].date, timezone)} - ${formatUserDate(workouts[0].date, timezone)}`
@@ -43,12 +62,17 @@ function buildAnalysisPrompt(workouts: any[], user: any, timezone: string, sport
 
   const userAge = calculateAge(user?.dob)
 
-  let prompt = `You are a friendly, supportive cycling coach analyzing your athlete's recent training progression.
+  const rowing = isRowingWorkoutType(workouts[0]?.type)
+  const twoKSec = rowing ? sportSettings?.zoneConfiguration?.rowing2kSec : null
+
+  let prompt = `You are a ${rowing ? 'rowing' : 'cycling'} coach reviewing your athlete's last 3 sessions.
+${rowing ? 'Stroke rate is in spm. Erg splits/watts are exact; on-water splits depend on boat, crew, wind and stream, so compare them loosely.\n' : ''}
+${buildCoachStyleBlock(user?.aiPersona)}
 
 USER PROFILE:
 - Age: ${userAge || 'Unknown'}
 - Sex: ${user?.sex || 'Unknown'}
-- FTP: ${user?.ftp || 'Unknown'} watts
+- FTP${rowing ? ' (cycling / TSS reference)' : ''}: ${user?.ftp || 'Unknown'} watts
 - Weight: ${formatPromptWeight(user?.weight, user?.weightUnits)}
 - Max HR: ${user?.maxHr || 'Unknown'} bpm
 - Preferred Language: ${user?.language || 'English'} (ALL analysis and text responses MUST be in this language)
@@ -65,43 +89,59 @@ USER PROFILE:
     if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       prompt += '\nPower Zones:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        prompt += `- ${z.name}: ${z.min}-${z.max} W\n`
+        prompt += `- ${rowing && isRowingSportProfile(sportSettings.types) ? formatRowingPowerZone(z) : `${z.name}: ${z.min}-${z.max} W`}\n`
       })
     }
   }
 
   prompt += `
-RECENT WORKOUTS (Last 3 Cycling Sessions):
+RECENT WORKOUTS (Last 3 ${rowing ? 'Rowing' : 'Cycling'} Sessions):
 ${buildWorkoutSummary(workouts, timezone, user?.distanceUnits)}
+`
 
-ANALYSIS FOCUS:
-1. **Training Progression**: Are they building fitness effectively? Getting stronger or showing fatigue?
-2. **Power Consistency**: How does power output compare across workouts? Improving or declining?
-3. **Recovery Patterns**: What does RPE, feel, and HR tell us about recovery between sessions?
-4. **Intensity Distribution**: Are they balancing hard efforts with recovery appropriately?
-5. **Performance Trends**: Any positive adaptations or warning signs of overreaching?
+  if (rowing) {
+    prompt += '\nROWING SESSIONS (split, watts, stroke rate; computed):\n'
+    workouts.forEach((w, i) => {
+      prompt += `Workout ${i + 1}: ${w.title}${buildRowingMetricsSection({
+        workoutType: w.type,
+        durationSec: w.durationSec,
+        distanceM: w.distanceMeters,
+        avgWatts: w.averageWatts,
+        avgStrokeRate: w.averageCadence,
+        trainer: w.trainer,
+        twoKSec
+      })}\n`
+    })
+  }
 
-IMPORTANT FORMATTING RULES:
-- Keep each analysis_point to 1-2 sentences maximum as a separate array item
+  prompt += `
+WHAT TO COVER (at most 3 sections):
+1. **How the sessions went**: getting stronger or more tired? ${rowing ? 'Compare split /500m (and watts) at similar stroke rates.' : 'Compare power across sessions.'}
+2. **Recovery**: what effort, feel and heart rate say about recovery between sessions.
+3. **Next sessions**: is the mix of hard and easy right, and what to do next.
+
+FORMAT:
+- Each analysis_point is one short sentence, a separate array item; at most 3 per section
 - Do NOT combine multiple insights into one paragraph block
-- Each point should be concise and specific
-- Use a friendly, conversational coaching tone
-- Be encouraging and supportive while providing honest feedback
 
-OUTPUT: Generate a structured JSON analysis with:
+OUTPUT: a structured JSON analysis with:
 - Type: "comparison"
-- Title describing the analysis period
-- Executive summary (2-3 sentences with key insights)
-- Sections analyzing different aspects (4-6 sections)
-- Specific, actionable recommendations (3-5 items)
+- Title describing the period
+- Executive summary (2-3 short sentences)
+- At most 3 sections
+- At most 2 recommendations
 - Metrics summary with aggregate data
 
-Be specific with numbers and trends. Highlight both strengths and areas for improvement.`
+Mention one strength and one thing to improve.`
 
   return prompt
 }
 
-export function convertStructuredToMarkdown(analysis: any, distanceUnits?: string | null): string {
+export function convertStructuredToMarkdown(
+  analysis: any,
+  distanceUnits?: string | null,
+  rowing = false
+): string {
   let markdown = `# ${analysis.title}\n\n`
   markdown += `**Period**: ${analysis.date}\n\n`
   markdown += `## Quick Take\n\n${analysis.executive_summary}\n\n`
@@ -133,12 +173,20 @@ export function convertStructuredToMarkdown(analysis: any, distanceUnits?: strin
     const metrics = analysis.metrics_summary
     if (metrics.total_duration_minutes)
       markdown += `- **Total Duration**: ${Math.round(metrics.total_duration_minutes)} minutes\n`
-    if (metrics.total_tss) markdown += `- **Total TSS**: ${Math.round(metrics.total_tss)}\n`
     if (metrics.avg_power) markdown += `- **Average Power**: ${Math.round(metrics.avg_power)}W\n`
     if (metrics.avg_heart_rate)
       markdown += `- **Average HR**: ${Math.round(metrics.avg_heart_rate)} bpm\n`
     if (metrics.total_distance_km)
-      markdown += `- **Total Distance**: ${formatPromptDistance(metrics.total_distance_km * 1000, distanceUnits)}\n`
+      markdown += rowing
+        ? `- **Total Distance**: ${Math.round(metrics.total_distance_km * 1000)} m\n`
+        : `- **Total Distance**: ${formatPromptDistance(metrics.total_distance_km * 1000, distanceUnits)}\n`
+    const split = rowing
+      ? averageSplit(
+          (metrics.total_duration_minutes || 0) * 60,
+          (metrics.total_distance_km || 0) * 1000
+        )
+      : null
+    if (split) markdown += `- **Average Split**: ${formatSplit(split)}\n`
   }
 
   return markdown
@@ -190,14 +238,17 @@ export const analyzeLast3WorkoutsTask = task({
         }
       })
 
-      const workouts = recentWorkouts
-        .filter(
-          (w) => ['Ride', 'VirtualRide', 'Cycling'].includes(w.type || '') && w.durationSec > 0
-        )
-        .slice(0, 3)
+      // Rowing-first: the last 3 rowing sessions, else the last 3 rides.
+      const valid = recentWorkouts.filter((w) => w.durationSec > 0)
+      const rowingWorkouts = valid.filter((w) => isRowingWorkoutType(w.type))
+      const workouts = (
+        rowingWorkouts.length > 0
+          ? rowingWorkouts
+          : valid.filter((w) => CYCLING_TYPES.includes(w.type || ''))
+      ).slice(0, 3)
 
       if (workouts.length === 0) {
-        logger.warn('No cycling workouts found for analysis', { userId })
+        logger.warn('No rowing or cycling workouts found for analysis', { userId })
 
         await prisma.report.update({
           where: { id: reportId },
@@ -206,7 +257,7 @@ export const analyzeLast3WorkoutsTask = task({
 
         return {
           success: false,
-          reason: 'No cycling workouts found in recent history'
+          reason: 'No rowing or cycling workouts found in recent history'
         }
       }
 
@@ -226,12 +277,18 @@ export const analyzeLast3WorkoutsTask = task({
           dob: true,
           sex: true,
           language: true,
-          distanceUnits: true
+          distanceUnits: true,
+          aiPersona: true
         }
       })
 
-      // Fetch Sport Specific Settings (Cycling)
-      const sportSettings = await sportSettingsRepository.getForActivityType(userId, 'Ride')
+      // Sport settings: the rowing profile for rowing sessions (getForActivityType can fall back to
+      // Default when the type string differs, e.g. VirtualRow vs Rowing), else the ride profile.
+      const sportSettings = isRowingWorkoutType(workouts[0]!.type)
+        ? ((await sportSettingsRepository.getByUserId(userId)).find((s: any) =>
+            isRowingSportProfile(s.types)
+          ) ?? (await sportSettingsRepository.getForActivityType(userId, workouts[0]!.type || '')))
+        : await sportSettingsRepository.getForActivityType(userId, 'Ride')
 
       // Build the analysis prompt
       const prompt = buildAnalysisPrompt(workouts, user, timezone, sportSettings)
@@ -252,7 +309,11 @@ export const analyzeLast3WorkoutsTask = task({
       )
 
       // Also generate markdown for fallback/export
-      const markdownAnalysis = convertStructuredToMarkdown(structuredAnalysis, user?.distanceUnits)
+      const markdownAnalysis = convertStructuredToMarkdown(
+        structuredAnalysis,
+        user?.distanceUnits,
+        isRowingWorkoutType(workouts[0]!.type)
+      )
 
       logger.log('Analysis generated successfully', {
         sections: structuredAnalysis.sections?.length || 0,

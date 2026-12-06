@@ -64,7 +64,9 @@ const READ_ONLY_COMPANION_SKILLS: Partial<Record<ChatSkillId, ChatSkillId[]>> = 
 }
 
 function hasWorkoutDomainIntent(text: string) {
-  return /\b(workout|activity|ride|run|swim|session|training)\b/i.test(text)
+  return /\b(workout|activity|row|rowing|erg|piece|2k|split|concept2|c2|pm5|ride|run|swim|session|training)\b/i.test(
+    text
+  )
 }
 
 function hasPlanningDomainIntent(text: string) {
@@ -303,7 +305,9 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout',
       'update_workout_notes',
       'update_workout_tags',
-      'analyze_activity'
+      'analyze_activity',
+      'log_rowing_test',
+      'get_rowing_tests'
     ],
     instructionFragment: `## Workout Update Skill
 
@@ -311,6 +315,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Use \`update_workout_notes\` to append or replace personal notes.
 - Use \`update_workout_tags\` to manage local workout tags.
 - Use \`analyze_activity\` when the user explicitly asks for a deep performance re-analysis.
+- Use \`log_rowing_test\` to save a max-effort standard rowing test (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) as a test score, after \`create_manual_workout\` when logging the piece from a photo; \`get_rowing_tests\` lists test history.
 - Verify the target workout first when the request is ambiguous.
 - If the user refers to a workout by title, date, or description rather than by ID, search for it first. Do not ask for an ID if the toolset can discover it.
 - Preserve existing user-entered content unless the user explicitly asks to overwrite it.
@@ -323,7 +328,8 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout',
       'update_workout_notes',
       'update_workout_tags',
-      'analyze_activity'
+      'analyze_activity',
+      'log_rowing_test'
     ],
     priority: 85,
     fallbackSkill: 'general_chat'
@@ -337,7 +343,8 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'generate_athlete_profile',
       'update_user_profile',
       'get_sport_settings',
-      'update_sport_settings'
+      'update_sport_settings',
+      'get_rowing_tests'
     ],
     instructionFragment: `## Profile Skill
 
@@ -655,7 +662,7 @@ const DIRECT_TIME_QUESTION_PATTERNS = [
 ]
 
 const NON_TIME_DOMAIN_PATTERN =
-  /\b(workout|activity|ride|run|swim|session|training|plan|planned|schedule|nutrition|meal|hydration|wellness|recovery|goal|ticket|bug|recommend)\b/i
+  /\b(workout|activity|row|rowing|erg|piece|2k|split|concept2|c2|pm5|ride|run|swim|session|training|plan|planned|schedule|nutrition|meal|hydration|wellness|recovery|goal|ticket|bug|recommend)\b/i
 
 /**
  * Splits a message into clause-sized candidates on sentence-ending

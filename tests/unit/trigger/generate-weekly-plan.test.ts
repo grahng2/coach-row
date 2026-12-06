@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { runGenerateWeeklyPlan } from '../../../trigger/generate-weekly-plan'
+import { buildRowingPlanningContext } from '../../../server/utils/rowing-coach-context'
 import { prisma } from '../../../server/utils/db'
 
 vi.mock('@trigger.dev/sdk/v3', async (importOriginal) => {
@@ -201,6 +202,27 @@ describe('generateWeeklyPlan task', () => {
       // 540 scheduled vs 300 target -> scaled to ~300 * 1.1
       expect(totalMinutes).toBeLessThanOrEqual(300 * 1.2)
       expect(totalMinutes).toBeGreaterThan(250)
+    })
+  })
+
+  describe('rowing', () => {
+    it('offers Rowing first in the workout type enum', async () => {
+      const { generateStructuredAnalysis } = await import('../../../server/utils/gemini')
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        id: 'user-1',
+        language: 'English'
+      } as any)
+      await runGenerateWeeklyPlan({ userId: 'user-1', daysToPlan: 7 })
+      const schema = vi.mocked(generateStructuredAnalysis).mock.calls[0]![1] as any
+      expect(schema.properties.days.items.properties.workoutType.enum[0]).toBe('Rowing')
+    })
+
+    it('gives every band as split and watts', () => {
+      // 2k 7:00.0 -> 1:45.0 /500m, ~302 W
+      const text = buildRowingPlanningContext({ twoKSec: 420, tests: [] })
+      expect(text).toMatch(/UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · \d+–\d+ W, 18–20 spm/)
+      expect(text).toMatch(/AN: faster than .* \/500m · over \d+ W, 34\+ spm/)
+      expect(text).toContain('Rowing threshold power for TSS: 242 W')
     })
   })
 })

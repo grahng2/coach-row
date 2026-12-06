@@ -43,6 +43,7 @@ import {
   ANALYSIS_SCORE_MIN,
   ANALYSIS_SECTION_STATUSES
 } from './workout-analysis-prompt'
+import { PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 
 /** The `type` discriminator every report schema declares. */
 const REPORT_ANALYSIS_TYPES = ['workout', 'weekly_report', 'planning', 'comparison'] as const
@@ -104,8 +105,7 @@ const BASE_METRICS_SUMMARY_KEYS = [
   'total_distance_km'
 ] as const
 
-const ANALYSIS_POINTS_DESCRIPTION =
-  'Detailed analysis points for this section. Each point should be 1-2 sentences maximum as a separate array item.'
+const ANALYSIS_POINTS_DESCRIPTION = `Max 3 short points for this section, each one sentence as a separate array item. ${PLAIN_SCHEMA_HINT}`
 
 const NO_PARAGRAPH_BLOCKS_DESCRIPTION = ' Do NOT combine multiple points into paragraph blocks.'
 
@@ -210,7 +210,7 @@ export function buildReportAnalysisSchema(options: ReportAnalysisSchemaOptions) 
       },
       executive_summary: {
         type: 'string',
-        description: '2-3 sentence high-level summary of key findings'
+        description: `2-3 short sentences: what happened, what it means, what to do next. ${PLAIN_SCHEMA_HINT}`
       },
       sections: {
         type: 'array',
@@ -250,13 +250,13 @@ export function buildReportAnalysisSchema(options: ReportAnalysisSchemaOptions) 
       },
       recommendations: {
         type: 'array',
-        description: 'Actionable coaching recommendations',
+        description: 'Max 2 concrete next steps',
         items: {
           type: 'object',
           properties: {
             title: {
               type: 'string',
-              description: 'Recommendation title'
+              description: 'Short recommendation title'
             },
             priority: {
               type: 'string',
@@ -265,7 +265,7 @@ export function buildReportAnalysisSchema(options: ReportAnalysisSchemaOptions) 
             },
             description: {
               type: 'string',
-              description: 'Detailed recommendation'
+              description: `One or two plain sentences on what to do. ${PLAIN_SCHEMA_HINT}`
             }
           },
           required: ['title', 'priority', 'description']

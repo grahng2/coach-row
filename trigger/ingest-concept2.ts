@@ -19,6 +19,7 @@ import { GarminService } from '../server/utils/services/garminService'
 import { calculateWorkoutStress } from '../server/utils/calculate-workout-stress'
 import { triggerWorkoutDeduplicationIfEnabled } from '../server/utils/trigger-workout-deduplication'
 import { IntegrationAuthError } from '../server/utils/integration-errors'
+import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
 import { userIngestionQueue } from './queues'
 import type { IngestionResult } from './types'
 
@@ -172,6 +173,11 @@ export const ingestConcept2Task = task({
           errorMessage: skipped > 0 ? `${skipped} Concept2 result(s) could not be imported.` : null
         }
       })
+
+      // Always (not only on new imports): metres/week goals also change when a new week starts.
+      await refreshRowingGoalProgress(userId).catch((error) =>
+        logger.warn('Failed to refresh rowing goal progress', { userId, error })
+      )
 
       return { success: true, counts: { workouts: imported }, skipped, userId, startDate, endDate }
     } catch (error) {

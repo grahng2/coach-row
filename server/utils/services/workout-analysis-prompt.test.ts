@@ -177,9 +177,14 @@ describe('getWorkoutTypeGuidance / getAnalysisSectionsGuidance', () => {
       'strength training aspects like volume'
     )
 
-    expect(getAnalysisSectionsGuidance('Run', true, false)).toContain('**Running Form**')
-    expect(getAnalysisSectionsGuidance('Ride', true, false)).toContain('**Pedaling Efficiency**')
-    expect(getAnalysisSectionsGuidance('Strength', false, true)).toContain('**Training Volume**')
+    expect(getAnalysisSectionsGuidance('Run', true, false)).toContain('Pace consistency')
+    expect(getAnalysisSectionsGuidance('Ride', true, false)).toContain('**How it went**')
+    expect(getAnalysisSectionsGuidance('Strength', false, true)).toContain('strength session')
+
+    const rowing = getAnalysisSectionsGuidance('Rowing', true, false)
+    expect(rowing).toContain('split /500m')
+    expect(rowing).not.toMatch(/Pedaling|L\/R balance|\(VI\)/)
+    expect(rowing.match(/^\d+\. \*\*/gm)).toHaveLength(4) // summary + 3 sections
   })
 })
 
@@ -839,7 +844,8 @@ describe('analysisSchema matches the prompt it is handed with', () => {
     const guidance = [
       getAnalysisSectionsGuidance('Strength', false, true),
       getAnalysisSectionsGuidance('Run', true, false),
-      getAnalysisSectionsGuidance('Ride', true, false)
+      getAnalysisSectionsGuidance('Ride', true, false),
+      getAnalysisSectionsGuidance('Rowing', true, false)
     ].join('\n')
 
     const matches = [...guidance.matchAll(/Assign status: ([a-z_/]+)/g)]
@@ -1502,7 +1508,7 @@ describe('work-only interval aggregates', () => {
 
     // The instruction, both at the section and next to the hard rules.
     expect(prompt).toContain(
-      'Any claim about interval, rep, or threshold execution MUST quote these figures, never the session averages above.'
+      'Any claim about interval, rep, or threshold execution MUST be based on these figures, never the session averages above.'
     )
     expect(prompt).toContain('must never be described as interval, rep or threshold values')
   })

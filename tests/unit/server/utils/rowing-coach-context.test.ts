@@ -87,4 +87,11 @@ describe('rowing logging guidance', () => {
     expect(ctx).toContain('create_manual_workout')
     expect(ctx).toContain('date from the screen, not today')
   })
+
+  it('omits the chat-only tool lines with includeChatTools: false', () => {
+    const ctx = buildRowingAthleteContext({ tests: [] }, { includeChatTools: false })
+    expect(ctx).not.toContain('create_manual_workout')
+    expect(ctx).not.toContain('log_rowing_test')
+    expect(ctx).toContain('- 2k reference: not set')
+  })
 })

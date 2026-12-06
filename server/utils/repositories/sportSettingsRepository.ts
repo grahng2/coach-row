@@ -2,6 +2,7 @@ import { prisma as globalPrisma } from '../db'
 import { toPrismaInputJsonValue } from '../prisma-json'
 import { normalizeTargetPolicy, toLegacyLoadPreference } from '../workout-target-policy'
 import { normalizeTargetFormatPolicy } from '../workout-target-format-policy'
+import { isRowingSportProfile } from '../../../shared/rowing'
 
 function resolveTargetPolicyAndLoadPreference(setting: any) {
   const targetPolicy = normalizeTargetPolicy(setting?.targetPolicy, setting?.loadPreference)
@@ -74,7 +75,12 @@ export const sportSettingsRepository = {
 
       if (user) {
         const defaultProfile = await this.createDefault(userId, user, prisma)
+        // Rowing-first: new users also get a Rowing profile (rowing zones, 2k card).
+        const rowingProfile = normalizedSettings.some((s: any) => isRowingSportProfile(s.types))
+          ? null
+          : await this.createRowingProfile(userId, user, prisma)
         normalizedSettings.unshift(defaultProfile)
+        if (rowingProfile) normalizedSettings.push(rowingProfile)
       }
     }
 
@@ -127,6 +133,41 @@ export const sportSettingsRepository = {
           restingHr: legacyProfile.restingHr,
           hrZones: [], // Clean slate
           powerZones: [], // Clean slate
+          paceZones: [],
+          warmupTime: 10,
+          cooldownTime: 10,
+          loadPreference,
+          targetPolicy: toPrismaInputJsonValue(targetPolicy),
+          targetFormatPolicy: toPrismaInputJsonValue(targetFormatPolicy)
+        }
+      })
+      .then(normalizePersistedSetting)
+  },
+
+  /**
+   * Create the system Rowing profile (empty zones; filled once a 2k is entered).
+   * Upsert on a deterministic external id, so repeat calls never duplicate it.
+   */
+  async createRowingProfile(userId: string, legacyProfile: any, prismaOverride?: any) {
+    const prisma = prismaOverride || globalPrisma
+    const { targetPolicy, loadPreference, targetFormatPolicy } =
+      resolveTargetPolicyAndLoadPreference({ loadPreference: 'HR_PACE_POWER' })
+    const externalId = `rowing_${userId}`
+    return await prisma.sportSettings
+      .upsert({
+        where: { userId_source_externalId: { userId, source: 'system', externalId } },
+        update: {},
+        create: {
+          userId,
+          name: 'Rowing',
+          isDefault: false,
+          types: ['Rowing', 'VirtualRow'],
+          source: 'system',
+          externalId,
+          maxHr: legacyProfile?.maxHr ?? null,
+          restingHr: legacyProfile?.restingHr ?? null,
+          hrZones: [],
+          powerZones: [],
           paceZones: [],
           warmupTime: 10,
           cooldownTime: 10,

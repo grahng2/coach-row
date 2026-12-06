@@ -1,6 +1,7 @@
 import './init'
 import { logger, task } from '@trigger.dev/sdk/v3'
 import { generateStructuredAnalysis } from '../server/utils/gemini'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 import {
   WORKOUT_STRUCTURE_AI_MAX_RETRIES,
   WORKOUT_STRUCTURE_AI_TIMEOUT_MS
@@ -25,7 +26,10 @@ const messageGenerationSchema = {
             type: 'integer',
             description: 'Time in seconds from start when message appears'
           },
-          text: { type: 'string', description: 'The message content' },
+          text: {
+            type: 'string',
+            description: `The message content: one short line. ${PLAIN_SCHEMA_HINT}`
+          },
           duration: { type: 'integer', description: 'How long to show the message (default 10s)' }
         },
         required: ['timestamp', 'text']
@@ -61,8 +65,9 @@ export const generateWorkoutMessagesTask = task({
     - Description: ${workout.description}
     - Structure: ${JSON.stringify(structure.steps)}
     
+    ${buildCoachStyleBlock(tone || workout.user.aiPersona)}
+
     PARAMETERS:
-    - Tone: ${tone || workout.user.aiPersona || 'Motivational'}
     - Athlete Name: ${workout.user.name || 'Athlete'}
     - Additional Context: ${context || 'Focus on form and consistency.'}
     
@@ -72,11 +77,12 @@ export const generateWorkoutMessagesTask = task({
     - Include:
       1. Warmup encouragement.
       2. "Heads up" before hard intervals (e.g. "1 min to go! Get ready to push!").
-      3. Technical cues during intervals (e.g. "Smooth circles", "Relax shoulders").
+      3. Technique cues during intervals (e.g. "Legs first, then swing", "Relax your shoulders").
       4. Celebration after hard efforts.
-      5. Educational tidbits about WHY we are doing this zone/effort.
+      5. Short plain reasons WHY we are doing this effort (no jargon).
       6. Fun/Engaging banter to keep them motivated.
-    - Ensure messages align with the workout intensity (don't joke during a VO2 max interval, encourage instead).
+    - Ensure messages align with the workout intensity (don't joke during a very hard interval, encourage instead).
+    - Keep each message to one short line the athlete can read mid-stroke. For rowing, give targets as split /500m.
     
     OUTPUT JSON format matching the schema.`
 

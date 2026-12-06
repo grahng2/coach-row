@@ -55,6 +55,27 @@ describe('Gemini Utility & Prompt Formatters', () => {
     expect(summary).not.toContain('km')
   })
 
+  it('formats rowing workouts with split /500m, watts, spm and metres', () => {
+    const base = {
+      title: '6k',
+      type: 'Rowing',
+      date: new Date('2026-03-10T10:00:00Z'),
+      durationSec: 1260,
+      distanceMeters: 6000,
+      averageSpeed: 500 / 105,
+      averageCadence: 24
+    }
+
+    const summary = buildWorkoutSummary([{ ...base, averageWatts: 290 }], 'UTC', 'Miles')
+    expect(summary).toContain('- **Avg Split**: 1:45.0 /500m · 290 W')
+    expect(summary).toContain('- **Average Cadence**: 24 spm')
+    expect(summary).toContain('- **Distance**: 6000 m')
+    expect(summary).not.toContain('km/h')
+
+    // No watts: derived from the split
+    expect(buildWorkoutSummary([base], 'UTC')).toMatch(/Avg Split\*\*: 1:45\.0 \/500m · \d+ W/)
+  })
+
   it('builds concise workout summaries for AI prompts', () => {
     const mockWorkouts = [
       {

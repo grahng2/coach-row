@@ -107,4 +107,111 @@ describe('GET /api/stats/monthly-comparison', () => {
       })
     )
   })
+
+  it('summarizes rowing month-to-date with a distance-weighted split', async () => {
+    const { summarizeRowing } =
+      await import('../../../../../server/api/stats/monthly-comparison.get')
+    const tz = 'UTC'
+    const result = summarizeRowing(
+      [
+        // 2000 m in 480 s (2:00) and 6000 m in 1350 s (1:52.5) -> 8000 m in 1830 s = 1:54.4
+        {
+          date: new Date('2026-04-02T10:00:00Z'),
+          type: 'Rowing',
+          durationSec: 480,
+          distanceMeters: 2000
+        },
+        {
+          date: new Date('2026-04-05T10:00:00Z'),
+          type: 'VirtualRowing',
+          durationSec: 1350,
+          distanceMeters: 6000
+        },
+        // no time: counts metres and session, not split
+        {
+          date: new Date('2026-04-06T10:00:00Z'),
+          type: 'Rowing',
+          durationSec: null,
+          distanceMeters: 1000
+        },
+        // not rowing / after limit day: ignored
+        {
+          date: new Date('2026-04-03T10:00:00Z'),
+          type: 'Ride',
+          durationSec: 3600,
+          distanceMeters: 30000
+        },
+        {
+          date: new Date('2026-04-20T10:00:00Z'),
+          type: 'Rowing',
+          durationSec: 600,
+          distanceMeters: 2500
+        }
+      ],
+      tz,
+      8
+    )
+    expect(result.meters).toBe(9000)
+    expect(result.sessions).toBe(3)
+    expect(result.splitSec).toBeCloseTo((1830 / 8000) * 500, 5)
+  })
+
+  it('uses moving time from averageSpeed for the rowing split', async () => {
+    const { summarizeRowing } =
+      await import('../../../../../server/api/stats/monthly-comparison.get')
+    const result = summarizeRowing(
+      [
+        // 3x2000m intervals: 1800 s elapsed incl. rests, 4 m/s moving -> 1500 s -> 2:05.0
+        {
+          date: new Date('2026-04-02T10:00:00Z'),
+          type: 'Rowing',
+          durationSec: 1800,
+          distanceMeters: 6000,
+          averageSpeed: 4
+        },
+        // no averageSpeed: falls back to durationSec
+        {
+          date: new Date('2026-04-03T10:00:00Z'),
+          type: 'Rowing',
+          durationSec: 480,
+          distanceMeters: 2000,
+          averageSpeed: 0
+        }
+      ],
+      'UTC',
+      8
+    )
+    expect(result.splitSec).toBeCloseTo(((1500 + 480) / 8000) * 500, 5)
+  })
+
+  it('returns rowing summaries for both months', async () => {
+    vi.mocked(workoutRepositoryMock.getForUser)
+      .mockResolvedValueOnce([
+        {
+          date: new Date('2026-04-03T15:00:00Z'),
+          type: 'Rowing',
+          durationSec: 470,
+          distanceMeters: 2000
+        }
+      ] as any)
+      .mockResolvedValueOnce([
+        {
+          date: new Date('2026-03-03T15:00:00Z'),
+          type: 'Rowing',
+          durationSec: 480,
+          distanceMeters: 2000
+        },
+        {
+          date: new Date('2026-03-25T15:00:00Z'),
+          type: 'Rowing',
+          durationSec: 480,
+          distanceMeters: 2000
+        }
+      ] as any)
+    const handler = await getHandler()
+    const result = await handler({ query: { sport: 'all' } } as any)
+    expect(result.rowing.current).toEqual({ meters: 2000, sessions: 1, splitSec: 117.5 })
+    // Only last month's days 1..8 count
+    expect(result.rowing.last).toEqual({ meters: 2000, sessions: 1, splitSec: 120 })
+  })
 })

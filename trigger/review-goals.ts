@@ -17,6 +17,9 @@ import { LBS_TO_KG } from '../server/utils/number'
 import { formatPromptHeight } from '../server/utils/ai-prompt-format'
 import { bodyMetricResolver } from '../server/utils/services/bodyMetricResolver'
 import { checkQuota } from '../server/utils/quotas/engine'
+import { formatRowingGoalValue, getRowingGoalMetric, rowingGoalProgress } from '../shared/rowing'
+import { ROWING_GOAL_GUIDANCE, loadRowingGoalContext } from '../server/utils/rowing-goal-context'
+import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
 
 // Goal review schema for structured JSON output
 const goalReviewSchema = {
@@ -245,6 +248,11 @@ export const reviewGoalsTask = task({
         throw quotaError
       }
 
+      // Rowing goals: bring currentValue (best since goal creation, volume this period) up to date.
+      await refreshRowingGoalProgress(userId).catch((error) =>
+        logger.warn('Failed to refresh rowing goal progress', { userId, error })
+      )
+
       const timezone = await getUserTimezone(userId)
       const aiSettings = await getUserAiSettings(userId)
       const now = new Date()
@@ -359,6 +367,7 @@ export const reviewGoalsTask = task({
           })
         ])
       const activeGoals = filterGoalsForContext(rawActiveGoals, timezone, todayEnd)
+      const rowing = await loadRowingGoalContext(userId, timezone, todayEnd)
 
       if (!user) {
         throw new Error('User not found')
@@ -409,8 +418,31 @@ export const reviewGoalsTask = task({
             effectiveCurrentValue = effectiveWeight.value
           }
 
+          // Rowing goals: currentValue is tracked by refreshRowingGoalProgress (best since goal
+          // creation); fall back to the newest recorded test (tests are newest first).
+          const rowingMetric = getRowingGoalMetric(g.metric)
+          const latestTest =
+            rowingMetric?.testType && effectiveCurrentValue == null
+              ? rowing.tests.find((t) => t.type === rowingMetric.testType)
+              : undefined
+          if (latestTest) effectiveCurrentValue = latestTest.value
+          const show = (v: number | null) =>
+            rowingMetric ? formatRowingGoalValue(rowingMetric.id, v) : v || 'N/A'
+
           let progressPct = null
-          if (g.startValue !== null && effectiveCurrentValue !== null && g.targetValue !== null) {
+          if (rowingMetric) {
+            const pct = rowingGoalProgress(
+              rowingMetric.id,
+              g.startValue,
+              effectiveCurrentValue,
+              g.targetValue
+            )
+            progressPct = pct === null ? null : Math.round(pct)
+          } else if (
+            g.startValue !== null &&
+            effectiveCurrentValue !== null &&
+            g.targetValue !== null
+          ) {
             const totalChange = g.targetValue - g.startValue
             const currentChange = effectiveCurrentValue - g.startValue
             progressPct = totalChange !== 0 ? Math.round((currentChange / totalChange) * 100) : 0
@@ -423,9 +455,9 @@ Type: ${g.type}
 Description: ${g.description || 'N/A'}
 Priority: ${g.priority}
 Metric: ${g.metric || 'N/A'}
-Start Value: ${g.startValue || 'N/A'}
-Current Value: ${effectiveCurrentValue || 'N/A'} (Note: Using latest profile data for analysis)
-Target Value: ${g.targetValue || 'N/A'}
+Start Value: ${show(g.startValue)}
+Current Value: ${show(effectiveCurrentValue)} (Note: ${rowingMetric ? 'tracked best result since the goal was created, or volume this week/month' : 'Using latest profile data for analysis'})
+Target Value: ${show(g.targetValue)}${rowingMetric ? ` (${rowingMetric.lowerIsBetter ? 'lower is better' : 'higher is better'})` : ''}
 Progress: ${progressPct !== null ? progressPct + '%' : 'N/A'}
 Target Date: ${g.targetDate ? formatUserDate(g.targetDate, timezone) : 'N/A'}
 Days to Target: ${daysToTarget !== null ? daysToTarget : 'N/A'}
@@ -449,13 +481,12 @@ Limitations: ${profile?.planning_context?.limitations?.join(', ') || 'N/A'}`
       }
 
       // Build comprehensive prompt
-      const prompt = `You are a **${aiSettings.aiPersona}** expert endurance sports coach reviewing an athlete's current goals for rationality and achievability.
+      const prompt = `You are a **${aiSettings.aiPersona}** expert ${rowing.isRower ? 'rowing coach (erg and on-water)' : 'endurance sports coach'} reviewing an athlete's current goals for rationality and achievability.
 Adapt your review tone and feedback style to match your **${aiSettings.aiPersona}** persona.
 Preferred Language: ${user.language || 'English'} (ALL analysis and text responses MUST be in this language)
 
 USER PROFILE:
-- FTP: ${user.ftp || 'Unknown'} watts
-- Weight: ${
+${rowing.isRower ? '' : `- FTP: ${user.ftp || 'Unknown'} watts\n`}- Weight: ${
         effectiveWeight.value
           ? user.weightUnits === 'Pounds'
             ? (effectiveWeight.value / LBS_TO_KG).toFixed(1) + ' lbs'
@@ -463,9 +494,8 @@ USER PROFILE:
           : 'Unknown'
       }
 - Height: ${formatPromptHeight(user.height, user.heightUnits)}
-- W/kg: ${user.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}
-- Max HR: ${user.maxHr || 'Unknown'} bpm
-
+${rowing.isRower ? '' : `- W/kg: ${user.ftp && effectiveWeight.value ? (user.ftp / effectiveWeight.value).toFixed(2) : 'Unknown'}\n`}- Max HR: ${user.maxHr || 'Unknown'} bpm
+${rowing.text}
 ATHLETE PROFILE SCORES (1-10 scale):
 - Current Fitness: ${user.currentFitnessScore || 'N/A'}/10
 - Recovery Capacity: ${user.recoveryCapacityScore || 'N/A'}/10
@@ -513,6 +543,10 @@ Provide an action plan with:
 - Goals to adjust (and how) - Use Goal Titles, NOT UUIDs
 - Goals to pause or archive - Use Goal Titles, NOT UUIDs
 - New goals to consider
+
+${ROWING_GOAL_GUIDANCE}
+- suggested_adjustments.targetValue for a rowing goal uses the same catalogue units as the goal's metric; in text, give rowing values as time/metres plus split /500m AND watts.
+${rowing.isRower ? '- This athlete rows: judge goals by rowing tests and metres, not FTP or W/kg.' : ''}
 
 Be honest and constructive. The athlete wants real coaching advice, not cheerleading. Reference specific metrics and data points.`
 

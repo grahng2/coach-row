@@ -13,6 +13,12 @@ import {
   formatActualIntervalsForPrompt,
   getActualIntervalsSourceForAnalysis
 } from '../server/utils/workout-analysis-facts'
+import {
+  buildRowingMetricsSection,
+  formatRowingPowerZone
+} from '../server/utils/rowing-coach-context'
+import { isRowingSportProfile, isRowingWorkoutType } from '../shared/rowing'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 
 interface AdherenceAnalysis {
   overallScore: number
@@ -39,23 +45,34 @@ const adherenceSchema = {
     durationScore: { type: 'integer', description: '0-100 score for duration adherence' },
     executionScore: { type: 'integer', description: '0-100 score for structured execution' },
     cadenceScore: { type: 'integer', description: '0-100 score for cadence adherence' },
-    summary: { type: 'string', description: 'Executive summary of adherence' },
+    summary: {
+      type: 'string',
+      description: `1-2 plain sentences, e.g. 'You rowed 8 minutes shorter than planned but hit the target pace.' ${PLAIN_SCHEMA_HINT}`
+    },
     deviations: {
       type: 'array',
+      description: 'At most 3, the deviations that mattered most',
+      maxItems: 3,
       items: {
         type: 'object',
         properties: {
-          metric: { type: 'string' },
+          metric: {
+            type: 'string',
+            description: 'Plain name, e.g. "Duration", "Pace", "Stroke rate"'
+          },
           planned: { type: 'string' },
           actual: { type: 'string' },
           deviation: { type: 'string', description: "e.g. '+15%'" },
-          impact: { type: 'string', description: 'Impact on training goal' }
+          impact: {
+            type: 'string',
+            description: `What it means for the athlete, one short sentence. ${PLAIN_SCHEMA_HINT}`
+          }
         }
       }
     },
     recommendations: {
       type: 'array',
-      items: { type: 'string' }
+      items: { type: 'string', description: `One short, concrete tip. ${PLAIN_SCHEMA_HINT}` }
     }
   },
   required: ['overallScore', 'summary', 'deviations']
@@ -77,6 +94,9 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
       language: workout.user?.language || null
     }
   }).adherence
+  const rowing = isRowingWorkoutType(workout.type || plan.type)
+  const rowingZones = rowing && isRowingSportProfile(sportSettings?.types)
+  const cadenceUnit = rowing ? 'spm' : 'rpm'
   const actualIntervalsSourceLabel =
     actualIntervalsSource === 'detected'
       ? 'stream-detected intervals (fallback because synced interval blocks were missing or weak)'
@@ -100,12 +120,24 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
     if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       zoneDefinitions += '      - **Power Zones**:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        zoneDefinitions += `        - ${z.name}: ${z.min}-${z.max} W\n`
+        zoneDefinitions += `        - ${rowingZones ? formatRowingPowerZone(z) : `${z.name}: ${z.min}-${z.max} W`}\n`
       })
     }
   }
 
-  return `Analyze the adherence of this completed workout to the planned workout.
+  const rowingSection = rowing
+    ? buildRowingMetricsSection({
+        workoutType: workout.type || plan.type,
+        durationSec: workout.durationSec,
+        distanceM: workout.distanceMeters,
+        avgWatts: workout.averageWatts,
+        avgStrokeRate: workout.averageCadence,
+        trainer: workout.trainer,
+        twoKSec: sportSettings?.zoneConfiguration?.rowing2kSec
+      })
+    : ''
+
+  return `Analyze the adherence of this completed ${rowing ? 'rowing ' : ''}workout to the planned workout.${rowing ? '\n      This is a rowing session: express intensity as split /500m AND watts; cadence is stroke rate in spm.' : ''}
       
       PLANNED:
       - Title: ${plan.title}
@@ -121,11 +153,11 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
       - Duration: ${Math.round(workout.durationSec / 60)}m
       - TSS: ${workout.tss || 'N/A'}
       - Avg Power: ${workout.averageWatts || 'N/A'}W
-      - Avg Cadence: ${workout.averageCadence || 'N/A'}rpm
+      - Avg Cadence: ${workout.averageCadence || 'N/A'}${cadenceUnit}
       - Norm Power: ${workout.normalizedPower || 'N/A'}W
       - Avg HR: ${workout.averageHr || 'N/A'}bpm
       - Description: ${workout.description || 'N/A'}
-      
+      ${rowingSection}
       ACTUAL INTERVALS:
       - Source: ${actualIntervalsSourceLabel}
       ${actualIntervals}
@@ -141,7 +173,7 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
       - Execution Classification: ${adherenceFacts.executionClassification}
       ${zoneDefinitions}
       USER CONTEXT:
-      - FTP: ${sportSettings?.ftp || workout.ftp || workout.user.ftp || 'N/A'}W
+      - FTP${rowing ? ' (TSS reference)' : ''}: ${sportSettings?.ftp || workout.ftp || workout.user.ftp || 'N/A'}W
       - Preferred Language: ${workout.user.language || 'English'} (CRITICAL: ALL analysis, reasoning, summaries, and feedback MUST be written in this language)
       
       INSTRUCTIONS:
@@ -152,9 +184,13 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
       5. For planned intensity, trust numeric structured values (power/hr/pace) as source of truth. Do NOT infer targets from step names/titles.
       6. If actual intervals come from stream-detected fallback, treat them as the best available execution evidence rather than assuming the workout was unstructured.
       7. Cadence adherence is a first-class scoring dimension when cadence is prescribed. Score cadence directly using the detected cadence facts and actual interval cadence values, not the whole-workout average cadence alone.
-      8. For steady cadence targets, treat +/- 5 rpm as on-target. For warmup/cooldown ramps, use a looser judgement based on average cadence and trend consistency.
+      8. For steady cadence targets, treat +/- ${rowing ? '2 spm' : '5 rpm'} as on-target. For warmup/cooldown ramps, use a looser judgement based on average cadence and trend consistency.
       9. Weight the final adherence score approximately as: duration 25%, intensity 30%, execution 25%, cadence 20% when cadence is prescribed.
-      10. "impact" should describe how the deviation affects the training stimulus (e.g. "Reduced aerobic benefit", "Excessive fatigue risk").
+      10. "summary": 1-2 plain sentences for the athlete, e.g. "You rowed 8 minutes shorter than planned but hit the target pace."
+      11. "deviations": at most 3, only the ones that matter. "impact" in plain words, e.g. "Less easy endurance work than planned", "Went harder than planned, so you may be more tired tomorrow".
+      12. The scores use the detailed data above; the written fields must not repeat metric dumps (no TSS, NP, FTP, hit-rate percentages).
+
+      ${buildCoachStyleBlock(workout.user?.aiPersona)}
       
       OUTPUT JSON matching the schema.`
 }
@@ -183,11 +219,15 @@ export const analyzePlanAdherenceTask = task({
 
     const workout = await attachStreamToWorkout(workoutRecord)
 
-    // Fetch Sport Specific Settings
-    const sportSettings = await sportSettingsRepository.getForActivityType(
-      workout.userId,
-      workout.type || ''
-    )
+    // Fetch Sport Specific Settings (rowing: the rowing profile, since getForActivityType can fall
+    // back to Default when the type string differs, e.g. VirtualRow vs Rowing)
+    const sportSettings =
+      (isRowingWorkoutType(workout.type)
+        ? (await sportSettingsRepository.getByUserId(workout.userId)).find((s: any) =>
+            isRowingSportProfile(s.types)
+          )
+        : null) ??
+      (await sportSettingsRepository.getForActivityType(workout.userId, workout.type || ''))
 
     // Create/Update initial adherence record
     await prisma.planAdherence.upsert({
@@ -248,7 +288,7 @@ export const analyzePlanAdherenceTask = task({
           executionScore: analysis.executionScore,
           cadenceScore: analysis.cadenceScore,
           summary: analysis.summary,
-          deviations: analysis.deviations,
+          deviations: analysis.deviations?.slice(0, 3),
           recommendations: analysis.recommendations,
           analysisStatus: 'COMPLETED',
           analyzedAt: new Date(),

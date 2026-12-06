@@ -1,4 +1,5 @@
 import { prisma } from '../db'
+import { refreshRowingGoalProgress } from './rowingGoalService'
 import {
   ROWING_TESTS,
   isRowingSportProfile,
@@ -29,6 +30,7 @@ export const rowingTestService = {
       date: Date
       notes?: string | null
       strokeRate?: number | null
+      workoutId?: string | null
     }
   ) {
     const notes = [
@@ -45,7 +47,8 @@ export const rowingTestService = {
         date: input.date,
         source: 'MANUAL',
         sportProfileName: 'Rowing',
-        notes: notes || null
+        notes: notes || null,
+        workoutId: input.workoutId || null
       }
     })
 
@@ -56,6 +59,9 @@ export const rowingTestService = {
       })
       if (newer === 0) updatedProfiles = await this.apply2kToProfiles(userId, input.value)
     }
+    await refreshRowingGoalProgress(userId).catch((err) =>
+      console.error('Failed to refresh rowing goal progress:', err)
+    )
     return { test, updatedProfiles }
   },
 

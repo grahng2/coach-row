@@ -225,7 +225,7 @@ export async function autoUploadPlannedWorkoutToIntervalsIfEnabled(
       startTime: workout.startTime || undefined,
       title: workout.title,
       description: workout.description || '',
-      type: workout.type || 'Ride',
+      type: workout.type || 'Rowing',
       durationSec: workout.durationSec || 3600,
       tss: workout.tss ?? undefined,
       managedBy: workout.managedBy || undefined

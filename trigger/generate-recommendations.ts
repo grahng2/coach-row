@@ -8,8 +8,9 @@ import { getCheckinHistoryContext } from '../server/utils/services/checkin-servi
 import { recommendationRepository } from '../server/utils/repositories/recommendationRepository'
 import { nutritionRepository } from '../server/utils/repositories/nutritionRepository'
 import { getUserAiSettings } from '../server/utils/ai-user-settings'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 import { userReportsQueue } from './queues'
-import { filterGoalsForContext } from '../server/utils/goal-context'
+import { filterGoalsForContext, formatGoalForPrompt } from '../server/utils/goal-context'
 import { checkQuota } from '../server/utils/quotas/engine'
 import { registerTaskHandler } from '../server/utils/task-registry'
 
@@ -84,6 +85,8 @@ export async function runGenerateRecommendations(payload: GenerateRecommendation
           type: true,
           description: true,
           targetValue: true,
+          currentValue: true,
+          startValue: true,
           metric: true,
           targetDate: true,
           events: {
@@ -190,7 +193,8 @@ export async function runGenerateRecommendations(payload: GenerateRecommendation
       .map((g) => {
         let details = `- GOAL: "${g.title}" (${g.type})`
         if (g.description) details += `\n  Context: ${g.description}`
-        if (g.targetValue && g.metric) details += `\n  Target: ${g.targetValue} ${g.metric}`
+        const target = formatGoalForPrompt(g, timezone)
+        if (target) details += `\n  Target: ${target}`
         if (g.targetDate) details += `\n  Target Date: ${g.targetDate.toISOString().split('T')[0]}`
 
         if (g.events && g.events.length > 0) {
@@ -217,8 +221,10 @@ export async function runGenerateRecommendations(payload: GenerateRecommendation
       : 'None'
 
   // 5. Construct Prompt
-  const prompt = `You are a **${aiSettings.aiPersona}** expert endurance sports coach. Synthesize the following data to generate or refine high-impact, actionable recommendations for the athlete.
-Adapt your tone and feedback style to fully embody your **${aiSettings.aiPersona}** persona.
+  const prompt = `You are an expert rowing coach (Coach Row is a rowing platform: treat the athlete as a rower, erg and/or on-water, and other sports as cross-training; express rowing intensity as split /500m AND watts, stroke rate in spm). Synthesize the following data to generate or refine high-impact, actionable recommendations for the athlete.
+
+${buildCoachStyleBlock(aiSettings.aiPersona)}
+
 Preferred Language: ${user?.language || 'English'} (CRITICAL: ALL analysis, reasoning, and text responses MUST be written in this language)
 
 ATHLETE PROFILE:
@@ -231,7 +237,7 @@ EXISTING ACTIVE RECOMMENDATIONS (Reference these by ID to update):
 ${existingRecsContext}
 
 EXISTING CATEGORIES (Reuse if fitting, otherwise create new):
-${existingCategories.length > 0 ? existingCategories.join(', ') : 'None yet (e.g. Cycling, Running, Recovery, Nutrition, Sleep, Strength)'}
+${existingCategories.length > 0 ? existingCategories.join(', ') : 'None yet (e.g. Rowing, Erg Technique, Cross-Training, Recovery, Nutrition, Sleep, Strength)'}
 
 RECENT TRENDS (Score Explanations):
 ${trends
@@ -263,10 +269,10 @@ INSTRUCTIONS:
      - Use 'dismissed_recommendation_ids' for items no longer relevant or incorrect.
 2. Identify NEW critical areas for improvement based on Trends and Daily Insights.
    - If a new issue is detected, use the 'new_recommendations' array.
-3. Formulate specific, actionable advice.
+3. Formulate specific, actionable advice. Each description: at most 2 short sentences in plain words, with exactly one concrete action the athlete can do this week (e.g. "Row 2 easy sessions at about 2:10 /500m this week."). Titles: short and plain, no acronyms.
 4. Assign priority (high/medium/low).
 5. ASSIGN CATEGORY:
-   - Assign a concise 'category' to each recommendation (e.g. "Cycling", "Running", "Recovery", "Nutrition", "Sleep", "Strength", "General Wellness").
+   - Assign a concise 'category' to each recommendation (e.g. "Rowing", "Erg Technique", "Cross-Training", "Recovery", "Nutrition", "Sleep", "Strength", "General Wellness").
    - Reuse existing categories if they fit perfectly.
    - Create a new category only if necessary.
    - Keep categories high-level (Sport or Domain).
@@ -288,8 +294,11 @@ JSON object with 'new_recommendations', 'updated_recommendations', 'completed_re
         items: {
           type: 'object',
           properties: {
-            title: { type: 'string' },
-            description: { type: 'string' },
+            title: { type: 'string', description: `Short title. ${PLAIN_SCHEMA_HINT}` },
+            description: {
+              type: 'string',
+              description: `Max 2 sentences with one concrete action. ${PLAIN_SCHEMA_HINT}`
+            },
             priority: { type: 'string', enum: ['high', 'medium', 'low'] },
             sourceType: { type: 'string', enum: ['nutrition', 'workout'] },
             category: { type: 'string' },
@@ -313,10 +322,13 @@ JSON object with 'new_recommendations', 'updated_recommendations', 'completed_re
           type: 'object',
           properties: {
             id: { type: 'string' },
-            new_title: { type: 'string' },
-            new_description: { type: 'string' },
+            new_title: { type: 'string', description: `Short title. ${PLAIN_SCHEMA_HINT}` },
+            new_description: {
+              type: 'string',
+              description: `Max 2 sentences with one concrete action. ${PLAIN_SCHEMA_HINT}`
+            },
             new_priority: { type: 'string', enum: ['high', 'medium', 'low'] },
-            reason_for_update: { type: 'string' }
+            reason_for_update: { type: 'string', description: `One sentence. ${PLAIN_SCHEMA_HINT}` }
           },
           required: ['id', 'new_title', 'new_description', 'new_priority', 'reason_for_update']
         }

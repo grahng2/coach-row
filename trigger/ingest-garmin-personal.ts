@@ -11,7 +11,7 @@ import {
 import { shouldIngestWellness } from '../server/utils/integration-settings'
 import { wellnessRepository } from '../server/utils/repositories/wellnessRepository'
 import { normalizeStressScoreForStorage } from '../server/utils/wellness'
-import { parseCalendarDate } from '../server/utils/date'
+import { getUserLocalDate, getUserTimezone, parseCalendarDate } from '../server/utils/date'
 import {
   parseFitFile,
   normalizeFitSession,
@@ -23,6 +23,7 @@ import { GarminService } from '../server/utils/services/garminService'
 import { calculateWorkoutStress } from '../server/utils/calculate-workout-stress'
 import { triggerWorkoutDeduplicationIfEnabled } from '../server/utils/trigger-workout-deduplication'
 import { IntegrationAuthError } from '../server/utils/integration-errors'
+import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
 import { userIngestionQueue } from './queues'
 import type { IngestionResult } from './types'
 
@@ -128,7 +129,12 @@ export const ingestGarminPersonalTask = task({
       // (sleep + resting HR are one request per day each).
       let wellnessDays = 0
       if (shouldIngestWellness(integration.settings as Record<string, any> | null)) {
-        const wellnessEnd = endDate.slice(0, 10)
+        // 'all' syncs pass endDate = today + 30 days (for Intervals planned workouts); wellness
+        // can't be in the future, and a future end would push the 28-day window past today.
+        const today = getUserLocalDate(await getUserTimezone(userId))
+          .toISOString()
+          .slice(0, 10)
+        const wellnessEnd = [endDate.slice(0, 10), today].sort()[0]!
         const cap = new Date(`${wellnessEnd}T00:00:00Z`)
         cap.setUTCDate(cap.getUTCDate() - 27)
         const wellnessStart = integration.initialSyncCompleted
@@ -157,6 +163,9 @@ export const ingestGarminPersonalTask = task({
             steps: w.steps,
             distanceMeters: w.distanceMeters,
             stress: normalizeStressScoreForStorage(w.stressLevel),
+            // undefined = keep existing value (VO2 max is only reported on days it changes)
+            recoveryScore: w.bodyBattery ?? undefined,
+            vo2max: w.vo2max ?? undefined,
             rawJson: { garminPersonal: w.raw }
           }
           await wellnessRepository.upsert(userId, utcDate, data, data, 'garmin')
@@ -175,6 +184,11 @@ export const ingestGarminPersonalTask = task({
             skipped > 0 ? `${skipped} Garmin activity file(s) could not be imported.` : null
         }
       })
+
+      // Always (not only on new imports): metres/week goals also change when a new week starts.
+      await refreshRowingGoalProgress(userId).catch((error) =>
+        logger.warn('Failed to refresh rowing goal progress', { userId, error })
+      )
 
       return {
         success: true,

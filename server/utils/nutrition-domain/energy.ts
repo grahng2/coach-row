@@ -1,15 +1,17 @@
+import { isRowingWorkoutType } from '../../../shared/rowing'
 import type { CalorieBreakdown, FuelingProfile } from './types'
 
 /**
  * Energy accounting for a training day.
  *
- * Cycling is costed from power, which is what the rest of the app is built around. Everything else
+ * Cycling and rowing are costed from power, which is what the rest of the app is built around. Everything else
  * used to be costed the same way - `FTP x IF x duration` - which is meaningless for a treadmill run
  * or a gym session, where the athlete's FTP says nothing about the work performed. Those sports are
  * costed from METs against bodyweight instead.
  */
 
-export type EnergyModel = 'CYCLING' | 'RUN' | 'SWIM' | 'RESISTANCE' | 'LOW_INTENSITY' | 'DEFAULT'
+export type EnergyModel =
+  'CYCLING' | 'ROWING' | 'RUN' | 'SWIM' | 'RESISTANCE' | 'LOW_INTENSITY' | 'DEFAULT'
 
 const CYCLING_TYPES = new Set([
   'ride',
@@ -46,7 +48,10 @@ const LOW_INTENSITY_TYPES = new Set([
  * Ranges are chosen so an easy session and a hard one land either side of the published
  * compendium values for that activity.
  */
-const MET_MODELS: Record<Exclude<EnergyModel, 'CYCLING'>, { base: number; slope: number }> = {
+const MET_MODELS: Record<
+  Exclude<EnergyModel, 'CYCLING' | 'ROWING'>,
+  { base: number; slope: number }
+> = {
   RUN: { base: 6.5, slope: 8.5 },
   SWIM: { base: 5.0, slope: 6.0 },
   RESISTANCE: { base: 3.0, slope: 4.0 },
@@ -61,6 +66,7 @@ export function getEnergyModel(type?: string | null): EnergyModel {
     .replace(/[\s_-]/g, '')
 
   if (CYCLING_TYPES.has(normalized)) return 'CYCLING'
+  if (isRowingWorkoutType(type)) return 'ROWING'
   if (RUN_TYPES.has(normalized)) return 'RUN'
   if (SWIM_TYPES.has(normalized)) return 'SWIM'
 
@@ -93,7 +99,9 @@ export function estimateWorkoutCalories(
   const intensity = Number(workout.intensity) > 0 ? Number(workout.intensity) : 0.65
   const model = getEnergyModel(workout.type)
 
-  if (model === 'CYCLING') {
+  if (model === 'CYCLING' || model === 'ROWING') {
+    // Rowing uses the same rule: Concept2's own kcal/h = 4 x W x 0.86 + 300 is ~0.96 kcal per kJ
+    // plus a resting 300 kcal/h that the day's base calories already cover.
     // Mechanical work in kJ. At roughly 25% gross efficiency and 4.184 kJ per kcal the two
     // conversions very nearly cancel, so kJ is used directly as kcal - the convention the rest of
     // the app already assumes for cycling.

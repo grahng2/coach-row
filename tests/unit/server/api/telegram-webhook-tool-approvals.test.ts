@@ -63,7 +63,7 @@ vi.mock('../../../../server/utils/ai-history', async (importOriginal) => {
   }
 })
 
-vi.mock('../../../../server/api/chat/sanitize-tool-approval', async (importOriginal) => {
+vi.mock('../../../../server/utils/chat/sanitize-tool-approval', async (importOriginal) => {
   const actual = await importOriginal<any>()
   return {
     ...actual,

@@ -1,5 +1,6 @@
 import { requireAuth } from '../../utils/auth-guard'
 import { bodyMetricResolver } from '../../utils/services/bodyMetricResolver'
+import { refreshRowingGoalProgress } from '../../utils/services/rowingGoalService'
 
 defineRouteMeta({
   // ... (omitting openAPI for brevity in replacement, but I must provide exact literal text)
@@ -47,6 +48,10 @@ export default defineEventHandler(async (event) => {
   const userAuth = await requireAuth(event, ['goal:read'])
 
   try {
+    await refreshRowingGoalProgress(userAuth.id).catch((err) =>
+      console.error('Failed to refresh rowing goal progress:', err)
+    )
+
     const user = await prisma.user.findUnique({
       where: { id: userAuth.id },
       include: {
@@ -86,7 +91,8 @@ export default defineEventHandler(async (event) => {
 
       // Update FTP goals if profile FTP is different from stored currentValue
       if (
-        (g.metric === 'FTP (Watts)' || g.title?.toLowerCase().includes('ftp')) &&
+        (g.metric === 'FTP (Watts)' ||
+          (!g.metric?.startsWith('ROWING_') && g.title?.toLowerCase().includes('ftp'))) &&
         user.ftp &&
         g.currentValue !== user.ftp
       ) {

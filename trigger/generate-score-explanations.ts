@@ -4,6 +4,7 @@ import { prisma } from '../server/utils/db'
 import { workoutRepository } from '../server/utils/repositories/workoutRepository'
 import { nutritionRepository } from '../server/utils/repositories/nutritionRepository'
 import { generateStructuredAnalysis } from '../server/utils/gemini'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 import { getUserTimezone, getStartOfDaysAgoUTC, formatUserDate } from '../server/utils/date'
 import { userReportsQueue } from './queues'
 import { dispatchTask } from '../server/utils/task-dispatcher'
@@ -72,10 +73,12 @@ async function generateUnifiedNutritionAnalysis(
         waterMl: true
       }
     }),
-    prisma.user.findUnique({ where: { id: userId }, select: { language: true } })
+    prisma.user.findUnique({ where: { id: userId }, select: { language: true, aiPersona: true } })
   ])
 
-  const prompt = `Analyze these nutrition trends for an endurance athlete over the last ${period} days.
+  const prompt = `Analyze these nutrition trends for a rower (other sports are cross-training) over the last ${period} days.
+
+${buildCoachStyleBlock(user?.aiPersona)}
 
 SUMMARY STATS:
 - Total Logged Days: ${summary.total}
@@ -102,14 +105,17 @@ Provide a structured analysis for EACH of the following metrics:
 ${NUTRITION_METRICS.map((m) => `- ${getMetricDisplayName('nutrition', m)} (Key: "${m}")`).join('\n')}
 
 For each metric, provide:
-1. An executive summary (2-3 sentences)
-2. Detailed analysis sections with status (excellent, good, moderate, needs_improvement)`
+1. An executive summary (1-2 short sentences in plain words)
+2. Detailed analysis sections with status (excellent, good, moderate, needs_improvement); each analysis point is one short plain sentence`
 
   // Construct schema for all metrics
   const metricSchema = {
     type: 'object',
     properties: {
-      executive_summary: { type: 'string' },
+      executive_summary: {
+        type: 'string',
+        description: `1-2 short sentences. ${PLAIN_SCHEMA_HINT}`
+      },
       sections: {
         type: 'array',
         items: {
@@ -120,7 +126,10 @@ For each metric, provide:
               type: 'string',
               enum: ['excellent', 'good', 'moderate', 'needs_improvement']
             },
-            analysis_points: { type: 'array', items: { type: 'string' } }
+            analysis_points: {
+              type: 'array',
+              items: { type: 'string', description: `One short sentence. ${PLAIN_SCHEMA_HINT}` }
+            }
           },
           required: ['title', 'status', 'analysis_points']
         }
@@ -188,10 +197,12 @@ async function generateUnifiedWorkoutAnalysis(
         executionScore: true
       }
     }),
-    prisma.user.findUnique({ where: { id: userId }, select: { language: true } })
+    prisma.user.findUnique({ where: { id: userId }, select: { language: true, aiPersona: true } })
   ])
 
-  const prompt = `Analyze these workout trends for an endurance athlete over the last ${period} days.
+  const prompt = `Analyze these workout trends for a rower (other sports are cross-training) over the last ${period} days.
+
+${buildCoachStyleBlock(user?.aiPersona)}
 
 SUMMARY STATS:
 - Total Workouts: ${summary.total}
@@ -214,13 +225,16 @@ Provide a structured analysis for EACH of the following metrics:
 ${WORKOUT_METRICS.map((m) => `- ${getMetricDisplayName('workout', m)} (Key: "${m}")`).join('\n')}
 
 For each metric, provide:
-1. An executive summary (2-3 sentences)
-2. Detailed analysis sections with status (excellent, good, moderate, needs_improvement)`
+1. An executive summary (1-2 short sentences in plain words)
+2. Detailed analysis sections with status (excellent, good, moderate, needs_improvement); each analysis point is one short plain sentence`
 
   const metricSchema = {
     type: 'object',
     properties: {
-      executive_summary: { type: 'string' },
+      executive_summary: {
+        type: 'string',
+        description: `1-2 short sentences. ${PLAIN_SCHEMA_HINT}`
+      },
       sections: {
         type: 'array',
         items: {
@@ -231,7 +245,10 @@ For each metric, provide:
               type: 'string',
               enum: ['excellent', 'good', 'moderate', 'needs_improvement']
             },
-            analysis_points: { type: 'array', items: { type: 'string' } }
+            analysis_points: {
+              type: 'array',
+              items: { type: 'string', description: `One short sentence. ${PLAIN_SCHEMA_HINT}` }
+            }
           },
           required: ['title', 'status', 'analysis_points']
         }

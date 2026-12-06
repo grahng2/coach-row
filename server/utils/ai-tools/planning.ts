@@ -1039,7 +1039,7 @@ export const planningTools = (userId: string, timezone: string, aiSettings: AiSe
       time_of_day: z.string().optional().describe('Time in HH:mm format'),
       title: z.string(),
       description: z.string().optional(),
-      type: z.string().describe('Sport type (Ride, Run, Swim, etc)'),
+      type: z.string().describe('Sport type (Rowing, Ride, Run, Swim, etc)'),
       duration_minutes: z.number().describe('Planned duration in minutes'),
       tss: z.number().optional().describe('Planned TSS'),
       intensity: z

@@ -16,6 +16,13 @@ import {
 } from './wellness'
 import { formatPromptDistance } from './ai-prompt-format'
 import { metresPerSecondToKmh } from '../../shared/units'
+import {
+  formatRowingPace,
+  formatRowingPower,
+  formatSplit,
+  isRowingWorkoutType,
+  speedToSplit
+} from '../../shared/rowing'
 
 import type { GeminiModel } from './ai-config'
 import { MODEL_NAMES, calculateLlmCost, resolveModelId } from './ai-config'
@@ -1038,6 +1045,8 @@ export function buildWorkoutSummary(
         ? formatUserDate(w.date, timezone, 'MMM d, yyyy')
         : formatDateUTC(w.date, 'MMM d, yyyy')
       const analysisFacts = buildWorkoutAnalysisFactsV2({ workout: w })
+      const rowing = isRowingWorkoutType(w.type)
+      const cadenceUnit = rowing ? 'spm' : 'rpm'
 
       const lines = [
         `### Workout ${idx + 1}: ${w.title}`,
@@ -1057,8 +1066,8 @@ export function buildWorkoutSummary(
       if (w.maxHr) lines.push(`- **Max HR**: ${w.maxHr} bpm`)
 
       // Cadence
-      if (w.averageCadence) lines.push(`- **Average Cadence**: ${w.averageCadence} rpm`)
-      if (w.maxCadence) lines.push(`- **Max Cadence**: ${w.maxCadence} rpm`)
+      if (w.averageCadence) lines.push(`- **Average Cadence**: ${w.averageCadence} ${cadenceUnit}`)
+      if (w.maxCadence) lines.push(`- **Max Cadence**: ${w.maxCadence} ${cadenceUnit}`)
 
       // Training load & intensity
       if (w.tss) lines.push(`- **TSS**: ${Math.round(w.tss)}`)
@@ -1068,9 +1077,23 @@ export function buildWorkoutSummary(
 
       // Distance & elevation
       if (w.distanceMeters)
-        lines.push(`- **Distance**: ${formatPromptDistance(w.distanceMeters, distanceUnits)}`)
+        lines.push(
+          `- **Distance**: ${rowing ? `${Math.round(w.distanceMeters)} m` : formatPromptDistance(w.distanceMeters, distanceUnits)}`
+        )
       if (w.elevationGain) lines.push(`- **Elevation**: ${w.elevationGain}m`)
-      if (w.averageSpeed)
+      if (rowing) {
+        // Split from boat/erg speed with measured watts when both exist (on-water split ≠ power split).
+        const split = speedToSplit(w.averageSpeed)
+        const pace =
+          split && w.averageWatts
+            ? `${formatSplit(split)} · ${Math.round(w.averageWatts)} W`
+            : split
+              ? formatRowingPace(split)
+              : w.averageWatts
+                ? formatRowingPower(w.averageWatts)
+                : null
+        if (pace) lines.push(`- **Avg Split**: ${pace}`)
+      } else if (w.averageSpeed)
         lines.push(`- **Avg Speed**: ${metresPerSecondToKmh(w.averageSpeed).toFixed(1)} km/h`)
 
       // Performance metrics

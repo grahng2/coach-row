@@ -7,6 +7,7 @@ import { getUserLocalDate, getUserTimezone } from '../date'
 import { triggerDailyCheckinIfNeeded } from './checkin-service'
 import { checkQuota } from '../quotas/engine'
 import { formatPromptTemperature, formatPromptWeight } from '../ai-prompt-format'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 import {
   getMoodLabel,
   getStressLabel,
@@ -30,7 +31,7 @@ const wellnessAnalysisSchema = {
   properties: {
     executive_summary: {
       type: 'string',
-      description: "A concise summary of the athlete's overall wellness state."
+      description: `1–2 sentences: what the body is telling the athlete today and what to do. ${PLAIN_SCHEMA_HINT}`
     },
     status: {
       type: 'string',
@@ -39,12 +40,15 @@ const wellnessAnalysisSchema = {
     },
     sections: {
       type: 'array',
-      description: 'Detailed analysis broken down by category.',
+      description: 'At most 3 short sections, only for the categories that matter today.',
       items: {
         type: 'object',
         properties: {
           title: { type: 'string', description: "Section title (e.g., 'Sleep Analysis')" },
-          content: { type: 'string', description: 'Detailed analysis content.' },
+          content: {
+            type: 'string',
+            description: `At most 2 sentences: what it shows and what it means. ${PLAIN_SCHEMA_HINT}`
+          },
           type: {
             type: 'string',
             description: 'Category of the section.',
@@ -56,12 +60,15 @@ const wellnessAnalysisSchema = {
     },
     recommendations: {
       type: 'array',
-      description: 'Actionable advice for the athlete.',
+      description: 'At most 2 concrete things to do today.',
       items: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'Recommendation title.' },
-          description: { type: 'string', description: 'Detailed recommendation.' },
+          description: {
+            type: 'string',
+            description: `One or two sentences on what to do. ${PLAIN_SCHEMA_HINT}`
+          },
           type: {
             type: 'string',
             description: 'Type of recommendation.',
@@ -263,9 +270,9 @@ export async function analyzeWellness(wellnessId: string, userId: string) {
 
     const prompt = `
 
-        Analyze this athlete's daily wellness data as an expert **${aiSettings.aiPersona}** coach.
+        You are the athlete's coach reading today's wellness data.
 
-        Adapt your tone and recommendations to match your **${aiSettings.aiPersona}** persona.
+${buildCoachStyleBlock(aiSettings.aiPersona)}
 
         Preferred Language: ${user?.language || 'English'} (CRITICAL: ALL analysis, summaries, and recommendations MUST be written in this language)
 
@@ -322,11 +329,12 @@ export async function analyzeWellness(wellnessId: string, userId: string) {
     - Average Sleep: ${(history.reduce((acc, curr) => acc + (curr.sleepHours || 0), 0) / (history.filter((h) => h.sleepHours).length || 1)).toFixed(1)} hours
 
     TASK:
-    Provide a comprehensive analysis of the athlete's recovery status and readiness to train.
-    1. Evaluate key metrics (HRV, Sleep, Recovery) against the 30-day context AND the recent 5-day trend.
-    2. Identify any warning signs (e.g., high fatigue, low HRV trend, sudden drop in readiness).
-    3. Provide actionable recommendations for today's training (e.g., push hard, active recovery, rest).
-    4. Note any subjective factors (stress, soreness) that might impact performance.
+    Give a short, plain read of how recovered the athlete is and what to do today.
+    Structure: what your body is telling you → what it means → what to do.
+    1. Compare today with the 30-day averages and the last 5 days, but describe it in plain words (e.g. "your recovery signals are lower than usual", "resting heart rate a bit higher than usual"). Never write HRV, rMSSD, SDNN, RHR or SpO2.
+    2. Point out any warning signs (high fatigue, recovery signals dropping for several days, a sudden drop in readiness).
+    3. Give at most 2 recommendations for today (e.g. train as planned, keep it easy, rest). This is a rowing-first app: unless the data shows another sport, phrase training advice for rowing (e.g. "keep today's row easy, steady UT2 pace").
+    4. Mention subjective factors (stress, soreness) only if they change the advice.
     5. Treat any metric shown as "N/A" as missing data, not a low or high score.
     6. Do not infer, estimate, or invent subjective scores when they are missing. If stress is "N/A", say it was not reported today.
     7. If a wellness event such as sickness, injury, travel, alcohol, or another synced context marker overlaps this date, explicitly connect it to any abnormal HRV, RHR, sleep, or readiness changes instead of treating those changes as random.

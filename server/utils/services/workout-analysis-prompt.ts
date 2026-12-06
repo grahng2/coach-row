@@ -10,6 +10,7 @@
 import { formatUserDate } from '../date'
 import { isRowingWorkoutType } from '../../../shared/rowing'
 import { ROWING_COACH_GUIDANCE, buildRowingMetricsSection } from '../rowing-coach-context'
+import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 import {
   formatPromptWeight,
   formatPromptHeight,
@@ -167,7 +168,7 @@ export const analysisSchema = {
     },
     executive_summary: {
       type: 'string',
-      description: '2-3 sentence high-level summary of key findings'
+      description: `2-3 plain sentences: what happened, what it means, what to do next. ${PLAIN_SCHEMA_HINT}`
     },
     sections: {
       type: 'array',
@@ -177,7 +178,7 @@ export const analysisSchema = {
         properties: {
           title: {
             type: 'string',
-            description: 'Section title (e.g., Pacing Strategy, Power Application)'
+            description: 'Short plain section title (e.g., How it went, Next time)'
           },
           status: {
             type: 'string',
@@ -190,7 +191,8 @@ export const analysisSchema = {
           },
           analysis_points: {
             type: 'array',
-            description: 'Detailed analysis points for this section',
+            description: `Max 3 short points, one sentence each. ${PLAIN_SCHEMA_HINT}`,
+            maxItems: 3,
             items: {
               type: 'string'
             }
@@ -201,7 +203,8 @@ export const analysisSchema = {
     },
     recommendations: {
       type: 'array',
-      description: 'Actionable recommendations',
+      description: 'Max 2 concrete next steps',
+      maxItems: 2,
       items: {
         type: 'object',
         properties: {
@@ -211,7 +214,7 @@ export const analysisSchema = {
           },
           description: {
             type: 'string',
-            description: 'Detailed recommendation'
+            description: `1-2 plain sentences. ${PLAIN_SCHEMA_HINT}`
           },
           priority: {
             type: 'string',
@@ -224,14 +227,16 @@ export const analysisSchema = {
     },
     strengths: {
       type: 'array',
-      description: 'Key strengths identified',
+      description: `Max 2 key strengths, short phrases. ${PLAIN_SCHEMA_HINT}`,
+      maxItems: 2,
       items: {
         type: 'string'
       }
     },
     weaknesses: {
       type: 'array',
-      description: 'Areas needing improvement',
+      description: `Max 2 areas to improve, short phrases. ${PLAIN_SCHEMA_HINT}`,
+      maxItems: 2,
       items: {
         type: 'string'
       }
@@ -239,7 +244,7 @@ export const analysisSchema = {
     scores: {
       type: 'object',
       description:
-        'Performance scores on 1-10 scale for tracking over time, with detailed explanations',
+        'Performance scores on 1-10 scale for tracking over time, each with a one-sentence explanation',
       properties: {
         overall: {
           type: 'number',
@@ -249,8 +254,7 @@ export const analysisSchema = {
         },
         overall_explanation: {
           type: 'string',
-          description:
-            'Detailed explanation of overall quality: key factors contributing to score, what went well, what could improve, and 2-3 specific actionable improvements'
+          description: `One short sentence on why. ${PLAIN_SCHEMA_HINT}`
         },
         technical: {
           type: 'number',
@@ -260,8 +264,7 @@ export const analysisSchema = {
         },
         technical_explanation: {
           type: 'string',
-          description:
-            'Technical analysis: power application smoothness, cadence consistency, form observations, and specific technique improvements needed'
+          description: `One short sentence on technique (rowing: rate control and split consistency). ${PLAIN_SCHEMA_HINT}`
         },
         effort: {
           type: 'number',
@@ -271,8 +274,7 @@ export const analysisSchema = {
         },
         effort_explanation: {
           type: 'string',
-          description:
-            'Effort management analysis: whether intensity matched goals, HR/power relationship, and recommendations for effort control'
+          description: `One short sentence on whether the effort matched the goal. ${PLAIN_SCHEMA_HINT}`
         },
         pacing: {
           type: 'number',
@@ -282,8 +284,7 @@ export const analysisSchema = {
         },
         pacing_explanation: {
           type: 'string',
-          description:
-            'Pacing strategy analysis: consistency throughout workout, whether pacing was appropriate, and specific pacing improvements'
+          description: `One short sentence on pacing. ${PLAIN_SCHEMA_HINT}`
         },
         execution: {
           type: 'number',
@@ -293,8 +294,7 @@ export const analysisSchema = {
         },
         execution_explanation: {
           type: 'string',
-          description:
-            'Execution quality analysis: adherence to workout structure, target achievement, and recommendations for better execution'
+          description: `One short sentence on how well the plan was followed. ${PLAIN_SCHEMA_HINT}`
         }
       },
       required: [
@@ -663,8 +663,19 @@ Analyze available metrics like heart rate, pace/speed, and any power data if pre
   return `Analyze this workout based on the available metrics. Focus on what's most relevant for this activity type.`
 }
 
+const SECTION_RULES = `   - Assign status: ${ANALYSIS_SECTION_STATUSES.join('/')}
+   - Max 3 short points (each a separate array item, one sentence, max 2 numbers)`
+
+function plainSections(sections: Array<[title: string, focus: string]>): string {
+  return `Provide a short, plain-language analysis with these sections (max 3):
+
+1. **Executive Summary**: 2-3 plain sentences: what happened, what it means, what to do next.
+
+${sections.map(([title, focus], i) => `${i + 2}. **${title}**: ${focus}\n${SECTION_RULES}`).join('\n\n')}`
+}
+
 /**
- * Get workout type-specific analysis section guidance
+ * Get workout type-specific analysis section guidance (plain-language, max 3 sections)
  */
 export function getAnalysisSectionsGuidance(
   workoutType: string,
@@ -672,86 +683,50 @@ export function getAnalysisSectionsGuidance(
   isStrength: boolean
 ): string {
   if (isStrength) {
-    return `Provide a structured analysis with these sections:
+    return plainSections([
+      [
+        'How it went',
+        'Volume and how hard the session was (heart rate, effort rating if available)'
+      ],
+      ['Effort & recovery', 'Rest between sets and how tired the session left the athlete'],
+      ['Next time', 'One concrete change for the next strength session']
+    ])
+  }
 
-1. **Executive Summary**: Write 2-3 friendly, encouraging sentences highlighting the most important findings. Keep it conversational and positive.
-
-2. **Training Volume**: Analyze workout duration, estimated sets/reps if available from description, and overall training load
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item, not paragraphs)
-   - Each point should be 1-2 sentences maximum
-
-3. **Intensity Management**: Evaluate effort level based on heart rate zones and RPE if available
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-4. **Recovery & Pacing**: Assess rest periods and workout structure based on duration and heart rate patterns
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-5. **Workout Execution**: Evaluate overall session quality and adherence to training principles
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum`
+  if (isCardio && isRowingWorkoutType(workoutType)) {
+    return plainSections([
+      [
+        'How it went',
+        'Split /500m consistency across the piece or intervals and stroke-rate control (spm)'
+      ],
+      ['Effort & recovery', 'Heart rate in plain words: how hard it was and whether it drifted up'],
+      ['Next time', 'One concrete tweak (target split /500m and spm) for the next row']
+    ])
   }
 
   if (isCardio && workoutType.toLowerCase().includes('run')) {
-    return `Provide a structured analysis with these sections:
-
-1. **Executive Summary**: Write 2-3 friendly, encouraging sentences highlighting the most important findings. Keep it conversational and positive.
-
-2. **Pacing Strategy**: Analyze pace consistency, effort distribution, and pacing discipline
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item, not paragraphs)
-   - Each point should be 1-2 sentences maximum
-
-3. **Running Form**: Evaluate cadence patterns (steps per minute) and stride efficiency
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-4. **Effort Management**: Assess heart rate zones and perceived exertion
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-5. **Workout Execution**: Evaluate target achievement and interval quality if applicable
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum`
+    return plainSections([
+      ['How it went', 'Pace consistency and whether the targets were hit'],
+      ['Effort & recovery', 'Heart rate in plain words: how hard it was and whether it drifted up'],
+      ['Next time', 'One concrete change (pace or effort) for the next run']
+    ])
   }
 
-  // Default to cycling/bike-focused sections
-  return `Provide a structured analysis with these sections:
+  // Default: cycling and other cardio
+  return plainSections([
+    ['How it went', 'How steady the effort was and whether the targets were hit'],
+    ['Effort & recovery', 'Heart rate in plain words: how hard it was and whether it faded late'],
+    ['Next time', 'One concrete change (power or effort) for the next session']
+  ])
+}
 
-1. **Executive Summary**: Write 2-3 friendly, encouraging sentences highlighting the most important findings. Keep it conversational and positive.
-
-2. **Pacing Strategy**: Analyze power variability (VI), surging behavior, and pacing discipline
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item, not paragraphs)
-   - Each point should be 1-2 sentences maximum
-
-3. **Pedaling Efficiency**: Evaluate cadence patterns, L/R balance, and technique
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-4. **Power Application**: Assess consistency, fade patterns, and zone adherence
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-5. **Workout Execution**: Evaluate target achievement and interval quality
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 3-5 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum
-
-6. **Efficiency & Fatigue**: Analyze endurance fade, power stability, and heart rate recovery trends.
-   - Assign status: excellent/good/moderate/needs_improvement/poor
-   - Provide 2-4 separate, concise bullet points (each as a separate array item)
-   - Each point should be 1-2 sentences maximum`
+function technicalScoreFocus(workoutType: string, isCardio: boolean, isStrength: boolean): string {
+  if (isStrength) return 'Form, control and exercise technique'
+  if (isCardio && isRowingWorkoutType(workoutType))
+    return 'Rate control (spm on target) and split /500m consistency'
+  if (isCardio && workoutType.toLowerCase().includes('run'))
+    return 'Pace consistency and running cadence'
+  return 'Form, technique, efficiency (e.g., cadence, power smoothness)'
 }
 
 function getFactValueByPath(facts: any, path: string): unknown {
@@ -1268,7 +1243,7 @@ export function buildWorkoutAnalysisPrompt(
 
   let prompt = `You are an expert ${coachType} analyzing a workout.
 
-Your persona is: **${persona}**. Adapt your tone and feedback style accordingly.
+${buildCoachStyleBlock(persona)}
 Preferred Language: ${userProfile?.language || 'English'} (CRITICAL: ALL analysis, summaries, and text responses MUST be written in this language)
 
 
@@ -1347,7 +1322,8 @@ This workout was linked to a planned training session. Compare the actual execut
 
     // Extract detailed structured plan if available (from numeric target fields, not step title text)
     const formattedPlan = formatStructuredPlanForPrompt(plannedWorkout.structuredWorkout, {
-      ftp: workoutData.ftp || sportSettings?.ftp || null
+      ftp: workoutData.ftp || sportSettings?.ftp || null,
+      workoutType: plannedWorkout.type || workoutData.type
     })
     if (formattedPlan !== 'N/A') {
       prompt += `### Structured Plan (Target Intervals)\n`
@@ -1712,7 +1688,7 @@ When analyzing "Execution" and "Effort", specifically reference how well the ath
 
     prompt += '\n## Work vs Recovery Aggregates\n'
     prompt +=
-      'Duration-weighted averages over the resolved WORK and RECOVERY segments of the Interval Breakdown below (warmup and cooldown excluded). Any claim about interval, rep, or threshold execution MUST quote these figures, never the session averages above.\n'
+      'Duration-weighted averages over the resolved WORK and RECOVERY segments of the Interval Breakdown below (warmup and cooldown excluded). Any claim about interval, rep, or threshold execution MUST be based on these figures, never the session averages above.\n'
 
     if (workIntervalSummary) {
       prompt += '\n### Work Intervals\n'
@@ -1806,26 +1782,27 @@ When analyzing "Execution" and "Effort", specifically reference how well the ath
 
 ## Analysis Request
 
-You are a **${persona}** ${coachType} analyzing this workout. Adopt this persona fully in your analysis.
+You are a ${coachType} analyzing this workout. Use the voice and plain-language rules above.
 
 ${getAnalysisSectionsGuidance(workoutType, isCardio, isStrength)}
 
-6. **Recommendations**: Provide 2-4 specific, actionable recommendations with:
-   - Clear, friendly title
-   - Description (2-3 sentences) consistent with your persona
+6. **Recommendations**: Max 2 concrete next steps, each with:
+   - Short, plain title
+   - Description (1-2 plain sentences, max 2 numbers)
    - Priority level (high/medium/low)
 
 7. **Strengths & Weaknesses**:
-   - List 2-4 key strengths (short phrases or single sentences)
-   - List 2-4 areas for improvement (short phrases or single sentences)
+   - Max 2 strengths (short plain phrases)
+   - Max 2 areas to improve (short plain phrases)
 
 8. **Performance Scores** (1-10 scale for tracking progress over time):
    - **Overall**: Holistic assessment of workout quality (consider all factors)
-   - **Technical**: Form, technique, efficiency (e.g., cadence, power smoothness, L/R balance)
+   - **Technical**: ${technicalScoreFocus(workoutType, isCardio, isStrength)}
    - **Effort**: Was the effort level appropriate for the workout goals? (RPE vs planned intensity)
    - **Pacing**: How well was pacing managed? (variability, surge control, discipline)
    - **Execution**: How well was the workout plan/structure executed? (interval targets, rest periods)
-   
+   - Each score explanation: one short plain sentence.
+
    Scoring Guidelines:
    - 9-10: Exceptional, elite-level performance
    - 7-8: Strong, solid execution with minor areas to improve
@@ -1834,9 +1811,8 @@ ${getAnalysisSectionsGuidance(workoutType, isCardio, isStrength)}
    - 1-2: Poor execution, significant issues to address
 
 IMPORTANT:
-- Each analysis_point must be a separate, concise item in the array
-- Maintain your **${persona}** persona throughout
-- Be specific with numbers
+- Each analysis_point must be a separate, short item in the array
+- Use the data to be accurate, but mention only the 1-2 numbers that matter${isRowingWorkoutType(workoutType) ? ' (split /500m with watts, and spm)' : ''}
 - Focus on actionable advice
 - Tailor your analysis to the workout type (${workoutType}) - ignore metrics that don't apply
 - Scores should be realistic and track progress over time - don't inflate scores
@@ -1851,7 +1827,7 @@ ${buildAnalysisRequestMetricRules(metricPriorityContext)
   // a session mean ended up being quoted as an interval metric (CW-381).
   if (workIntervalSummary || recoveryIntervalSummary) {
     prompt += `
-- Every claim about interval, rep, or threshold execution must quote the figures from "## Work vs Recovery Aggregates" (or a specific row of "## Interval Breakdown"). The session averages under Power Metrics, Heart Rate & Cadence and Pace & Speed cover the whole file including warmup, recoveries and cooldown, so they must never be described as interval, rep or threshold values.
+- Base every claim about interval, rep, or threshold execution on "## Work vs Recovery Aggregates" (or a specific row of "## Interval Breakdown"), but mention only the 1-2 numbers that matter${isRowingWorkoutType(workoutType) ? ' (split /500m and spm)' : ''}. The session averages under Power Metrics, Heart Rate & Cadence and Pace & Speed cover the whole file including warmup, recoveries and cooldown, so they must never be described as interval, rep or threshold values.
 - When a work-only figure and the session average disagree, that gap is the shape of the session, not an error to reconcile; judge the intervals on the work-only figure.`
   }
 
