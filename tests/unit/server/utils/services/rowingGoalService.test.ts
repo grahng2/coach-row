@@ -12,9 +12,15 @@ vi.mock('../../../../../server/utils/db', () => ({ prisma: db }))
 
 const created = new Date('2026-11-01T00:00:00Z')
 const now = new Date('2026-12-04T12:00:00Z') // Friday
-const goal = (id: string, metric: string, currentValue: number | null = null) => ({
+const goal = (
+  id: string,
+  metric: string,
+  currentValue: number | null = null,
+  startValue: number | null = null
+) => ({
   id,
   metric,
+  startValue,
   currentValue,
   createdAt: created
 })
@@ -52,6 +58,23 @@ describe('refreshRowingGoalProgress', () => {
     expect(await refreshRowingGoalProgress('u1', now)).toBe(0)
     expect(db.metricHistory.aggregate.mock.calls[1]![0].where.date).toBeUndefined()
     expect(db.goal.update).not.toHaveBeenCalled()
+  })
+
+  it('never lets a slower test overwrite a faster start value (e.g. entered by hand)', async () => {
+    db.goal.findMany.mockResolvedValue([
+      goal('slow', 'ROWING_TEST_2K', 367.5, 367.5),
+      goal('watts', 'ROWING_2K_WATTS', 451, 451) // 6:07.5 ≈ 451 W, 6:30 ≈ 378 W
+    ])
+    db.metricHistory.aggregate.mockResolvedValue(agg(390, 390)) // 6:30.0, slower than 6:07.5
+    expect(await refreshRowingGoalProgress('u1', now)).toBe(0)
+    expect(db.goal.update).not.toHaveBeenCalled()
+  })
+
+  it('a faster test still updates a goal with a start value', async () => {
+    db.goal.findMany.mockResolvedValue([goal('fast', 'ROWING_TEST_2K', 367.5, 367.5)])
+    db.metricHistory.aggregate.mockResolvedValue(agg(360, 390))
+    await refreshRowingGoalProgress('u1', now)
+    expect(updates()).toEqual({ fast: 360 })
   })
 
   it('derives 2k watts from the best 2k', async () => {

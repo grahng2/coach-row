@@ -70,18 +70,29 @@ export async function computeRowingGoalValue(
   return Math.round(workouts.reduce((sum, w) => sum + (w.distanceMeters || 0), 0))
 }
 
-/** Updates currentValue of the user's ACTIVE rowing goals. Never changes status. Returns the number updated. */
+/**
+ * Updates currentValue of the user's ACTIVE rowing goals. Never changes status. Returns the number updated.
+ * Test/watts metrics (no period) never get worse than the goal's startValue (the athlete's value at
+ * creation, possibly entered by hand without a logged test): current = better of best test and startValue.
+ * startValue rather than the stored currentValue, so deleting a mistaken test row still lowers progress.
+ */
 export async function refreshRowingGoalProgress(userId: string, now = new Date()): Promise<number> {
   const goals = await prisma.goal.findMany({
     where: { userId, status: 'ACTIVE', metric: { in: ROWING_GOAL_IDS } },
-    select: { id: true, metric: true, currentValue: true, createdAt: true }
+    select: { id: true, metric: true, startValue: true, currentValue: true, createdAt: true }
   })
   if (!goals.length) return 0
 
   const timezone = await getUserTimezone(userId)
   let updated = 0
   for (const goal of goals) {
-    const value = await computeRowingGoalValue(userId, goal.metric!, goal.createdAt, timezone, now)
+    let value = await computeRowingGoalValue(userId, goal.metric!, goal.createdAt, timezone, now)
+    const metric = getRowingGoalMetric(goal.metric!)
+    if (value !== null && goal.startValue != null && !metric?.period) {
+      value = metric?.lowerIsBetter
+        ? Math.min(value, goal.startValue)
+        : Math.max(value, goal.startValue)
+    }
     if (value === null || value === goal.currentValue) continue
     await prisma.goal.update({ where: { id: goal.id }, data: { currentValue: value } })
     updated++
