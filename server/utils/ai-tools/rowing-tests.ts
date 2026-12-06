@@ -2,11 +2,15 @@ import { tool } from 'ai'
 import { z } from 'zod/v3'
 import { prisma } from '../db'
 import { rowingTestService } from '../services/rowingTestService'
+import { estimateRowingZones } from '../services/rowingZoneEstimateService'
 import {
   ROWING_TESTS,
   formatRowingGoalValue,
+  formatDurationClock,
+  formatSplit,
   getRowingTest,
-  rowingTestSplit
+  rowingTestSplit,
+  rowingZoneRows
 } from '../../../shared/rowing'
 
 const TEST_TYPES = ROWING_TESTS.map((t) => t.type) as [string, ...string[]]
@@ -97,6 +101,52 @@ export const rowingTestTools = (userId: string) => ({
       const tests = await rowingTestService.list(userId)
       return {
         tests: tests.filter((t) => !test_type || t.type === test_type).map(formatTest)
+      }
+    }
+  }),
+
+  get_rowing_zones: tool({
+    description:
+      "Read the athlete's saved rowing training zones (Recovery/UT2/UT1/AT/TR/AN: split /500m, watts, stroke rate, HR) and, when `window` is given, the zones estimated from recent rows in that window. Use when the athlete asks about training zones, bands, target splits or HR, or whether zones should be updated from recent rows. This tool does not save: the athlete applies estimated zones on the Performance page.",
+    inputSchema: z.object({
+      window: z
+        .enum(['6w', '6m', '12m', 'all'])
+        .optional()
+        .describe('Estimate zones from rows in the last 6 weeks, 6 months, 12 months or all time')
+    }),
+    execute: async ({ window }) => {
+      const r = await estimateRowingZones(userId, window ?? '6w')
+      const { current } = r
+      return {
+        current: {
+          zones: rowingZoneRows(current.powerZones, current.hrZones),
+          two_k: current.twoKSec
+            ? `${formatDurationClock(current.twoKSec)} (${formatSplit(current.twoKSec / 4)})`
+            : null,
+          max_hr: current.maxHr
+        },
+        ...(window && {
+          estimate: {
+            window: r.window,
+            basis_2k: r.twoK && {
+              time: formatDurationClock(r.twoK.sec),
+              split: formatSplit(r.twoK.splitSec),
+              watts: r.twoK.watts,
+              basis: r.twoK.basis,
+              date: r.twoK.date,
+              workout_id: r.twoK.workoutId
+            },
+            basis_max_hr: r.maxHr && {
+              bpm: r.maxHr.bpm,
+              basis: r.maxHr.basis,
+              date: r.maxHr.date,
+              workout_id: r.maxHr.workoutId
+            },
+            sessions: r.sessions,
+            data_since: r.firstSessionDate,
+            zones: rowingZoneRows(r.powerZones, r.hrZones)
+          }
+        })
       }
     }
   })

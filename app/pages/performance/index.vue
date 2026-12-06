@@ -98,6 +98,9 @@
           <PerformanceBestsSummary :personal-bests="profileData?.personalBests || []" />
         </div>
 
+        <!-- Rowing training zones (always shown, not a customizable section) -->
+        <RowingZonesCard />
+
         <!-- FTP / split trend -->
         <div v-if="sectionSettings.ftp?.visible !== false" class="space-y-4">
           <PerformanceFtpEvolutionCard
@@ -247,6 +250,7 @@
   import PerformanceFtpEvolutionCard from '~/components/performance/PerformanceFtpEvolutionCard.vue'
   import PerformanceIntensityDistributionCard from '~/components/performance/PerformanceIntensityDistributionCard.vue'
   import PerformanceBestsSummary from '~/components/performance/PerformanceBestsSummary.vue'
+  import RowingZonesCard from '~/components/performance/RowingZonesCard.vue'
 
   const { t } = useTranslate('performance')
   const { t: tc } = useTranslate('common')

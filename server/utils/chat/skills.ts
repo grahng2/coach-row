@@ -307,7 +307,8 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout_tags',
       'analyze_activity',
       'log_rowing_test',
-      'get_rowing_tests'
+      'get_rowing_tests',
+      'get_rowing_zones'
     ],
     instructionFragment: `## Workout Update Skill
 
@@ -344,11 +345,13 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_user_profile',
       'get_sport_settings',
       'update_sport_settings',
-      'get_rowing_tests'
+      'get_rowing_tests',
+      'get_rowing_zones'
     ],
     instructionFragment: `## Profile Skill
 
 - Use profile tools for athlete settings, zones, units, location, FTP, HR, and persona preferences.
+- Use \`get_rowing_zones\` for rowing bands (split, watts, rate, HR); pass \`window\` (6w/6m/12m/all) to compare with zones estimated from recent rows. It does not save: the athlete applies new zones on the Performance page.
 - For read-only profile questions, fetch the minimum profile or sport-setting data needed before answering.
 - When the user clearly asks to change profile or sport settings, call the relevant profile tool instead of only describing the intended change.
 - If both read and write tools are needed to complete the request safely, fetch current profile state first and then perform the change.
