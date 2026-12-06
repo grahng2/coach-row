@@ -64,3 +64,53 @@ describe('structure tool idempotency keys (CW-23)', () => {
     expect(keyLineageA).not.toBe(keyLineageB)
   })
 })
+
+describe('isMutatingChatTool - all write tools', () => {
+  it.each([
+    'merge_workouts',
+    'bulk_update_planned_workouts',
+    'apply_rowing_zones',
+    'delete_rowing_test',
+    'log_rowing_test',
+    'create_goal',
+    'update_goal',
+    'delete_goal',
+    'remember_memory',
+    'forget_memory',
+    'update_memory',
+    'record_wellness_event',
+    'accept_recommendation',
+    'dismiss_recommendation',
+    'publish_planned_workout',
+    'reschedule_planned_workout',
+    'patch_nutrition_items',
+    'swap_planned_meal',
+    'complete_planned_meal',
+    'lock_meal_to_plan',
+    'log_nutrition_meal',
+    'log_hydration_intake',
+    'generate_report',
+    'generate_athlete_profile',
+    'sync_data',
+    'ticket_create',
+    'ticket_comment',
+    'ticket_update',
+    'report_bug'
+  ])('%s is mutating', (toolName) => {
+    expect(isMutatingChatTool(toolName)).toBe(true)
+  })
+
+  it.each([
+    'get_rowing_zones',
+    'get_rowing_tests',
+    'get_goals',
+    'list_memories',
+    'recommend_workout',
+    'export_grocery_list',
+    'ticket_get',
+    'ticket_search',
+    'search_workouts'
+  ])('%s is read-only', (toolName) => {
+    expect(isMutatingChatTool(toolName)).toBe(false)
+  })
+})

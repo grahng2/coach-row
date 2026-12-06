@@ -346,11 +346,21 @@ export function buildApprovedContinuationConfirmation(
   result: any,
   language?: string | null
 ) {
+  const swedish = /swed|svensk/i.test(language || '')
+  // A failed write must never read as "Completed …".
+  const error = result?.error || (result?.success === false ? result?.message || true : null)
+  if (error) {
+    const label = toolName.replaceAll('_', ' ')
+    const detail = typeof error === 'string' ? `: ${error}` : '.'
+    return swedish
+      ? `Kunde inte slutföra ${label}${detail}`
+      : `Could not complete ${label}${detail}`
+  }
+
   // Workout writes: a short, readable confirmation in the athlete's language instead of the
   // tool's internal English message.
   const workout = result?.workout
-  if (workout?.title && !result?.error) {
-    const swedish = /swed|svensk/i.test(language || '')
+  if (workout?.title) {
     const planned = toolName.includes('planned')
     const created = toolName.startsWith('create')
     const verb = swedish
@@ -359,8 +369,10 @@ export function buildApprovedContinuationConfirmation(
     return `${verb}: ${workout.title}${workout.date ? ` (${workout.date})` : ''}.`
   }
 
-  const baseMessage =
-    typeof result?.message === 'string' && result.message.trim().length > 0
+  // Tool messages are English; a Swedish chat gets a plain "Klart." instead.
+  const baseMessage = swedish
+    ? 'Klart.'
+    : typeof result?.message === 'string' && result.message.trim().length > 0
       ? result.message.trim()
       : `Completed ${toolName.replaceAll('_', ' ')}.`
 
@@ -462,8 +474,148 @@ export function hasSuccessfulMutatingToolResult(toolResults: any[]) {
   )
 }
 
-export function shouldRetryEmptyToolResponse(attemptIndex: number, toolResults: any[]) {
-  return attemptIndex === 0 && !hasSuccessfulMutatingToolResult(toolResults)
+/**
+ * `canContinueFromToolResults`: the attempt's own tool results can be replayed with tools off
+ * (toolChoice 'none'), so a retry only writes the answer and can never repeat a write. This is
+ * also how a turn that hit the step cap on a tool call gets its final text.
+ */
+export function shouldRetryEmptyToolResponse(
+  attemptIndex: number,
+  toolResults: any[],
+  canContinueFromToolResults = false
+) {
+  return (
+    attemptIndex === 0 &&
+    (canContinueFromToolResults || !hasSuccessfulMutatingToolResult(toolResults))
+  )
+}
+
+/**
+ * An approval turn's router only sees the approved tool, so the resumed model would lose the
+ * tools it needs for the rest of the job. Merge in the skills of the turn that asked for approval.
+ */
+async function withApprovalOriginSkills(
+  selection: ChatSkillSelection,
+  messages: any[]
+): Promise<ChatSkillSelection> {
+  const last = messages.at(-1)
+  if (!isApprovalResponseMessage(last)) return selection
+  const response = getMessageParts(last).find((p: any) => p?.type === 'tool-approval-response')
+  const approvalId = response?.approvalId || response?.toolCallId
+  const originTurnId = approvalId
+    ? findApprovalOriginMessage(messages, approvalId)?.metadata?.turnId
+    : null
+  if (!originTurnId) return selection
+  const originTurn = await prisma.chatTurn
+    .findUnique({ where: { id: originTurnId }, select: { metadata: true } })
+    .catch(() => null)
+  const origin = (originTurn?.metadata as any)?.skillSelection
+  if (!Array.isArray(origin?.skillIds)) return selection
+  return {
+    ...selection,
+    skillIds: [...new Set([...origin.skillIds, ...selection.skillIds])],
+    confidence: Math.min(selection.confidence, origin.confidence ?? 1),
+    usedFallback: !!selection.usedFallback || !!origin.usedFallback
+  }
+}
+
+/** Chat is an agent loop (read → write → read → answer); level settings of 3–8 steps cut it off. */
+export const CHAT_MIN_MAX_STEPS = 12
+
+function getMessageParts(message: any): any[] {
+  if (Array.isArray(message?.parts)) return message.parts
+  if (Array.isArray(message?.content)) return message.content
+  return []
+}
+
+export function isApprovalResponseMessage(message: any) {
+  return (
+    message?.role === 'tool' &&
+    getMessageParts(message).some((part: any) => part?.type === 'tool-approval-response')
+  )
+}
+
+/** The assistant message that asked for approval of `approvalId`. */
+export function findApprovalOriginMessage(messages: any[], approvalId: string) {
+  return (
+    [...messages]
+      .reverse()
+      .find(
+        (message: any) =>
+          message?.role === 'assistant' &&
+          getMessageParts(message).some(
+            (part: any) =>
+              part?.type?.startsWith?.('tool-') &&
+              (part?.approval?.id || part?.approvalId || part?.toolCallId) === approvalId
+          )
+      ) || null
+  )
+}
+
+/**
+ * Other approvals requested by the same assistant message that are not finished yet in
+ * `messages`: finished = has a tool result, or was denied. Approvals whose turns are still
+ * queued are not in the history, so the last approval of a batch is the one that resumes the
+ * model.
+ */
+export function findUnresolvedSiblingApprovals(messages: any[], approvalId: string): string[] {
+  const origin = findApprovalOriginMessage(messages, approvalId)
+  if (!origin) return []
+  const requested = getMessageParts(origin)
+    .filter(
+      (part: any) =>
+        part?.type === 'tool-approval-request' ||
+        (part?.type?.startsWith?.('tool-') &&
+          ['approval-requested', 'approval-responded'].includes(part?.state))
+    )
+    .map((part: any) => part?.approval?.id || part?.approvalId || part?.toolCallId)
+    .filter(Boolean)
+  const resolved = new Set<string>(
+    messages
+      .filter((message: any) => message?.role === 'tool')
+      .flatMap((message: any) => getMessageParts(message))
+      .filter(
+        (part: any) =>
+          part?.type === 'tool-result' ||
+          (part?.type === 'tool-approval-response' && part.approved === false)
+      )
+      .map((part: any) => part.approvalId || part.toolCallId)
+  )
+  return [...new Set<string>(requested)].filter((id) => id !== approvalId && !resolved.has(id))
+}
+
+/**
+ * History for the model after an approved tool ran. The trigger (approval response) is replaced
+ * by the real result: history conversion turns an approval into a "User confirmed action."
+ * result for the same call id, which won over the real one. Results of the origin's calls are
+ * moved right after it, and the canned confirmations of earlier approvals are dropped: Gemini
+ * drops a call whose result doesn't directly follow it.
+ */
+export function placeApprovedToolResult(messages: any[], approvalId: string, resultMessage: any) {
+  const origin = findApprovalOriginMessage(messages, approvalId)
+  const originIndex = origin ? messages.lastIndexOf(origin) : -1
+  if (originIndex < 0) return [...messages, resultMessage]
+  const trigger = isApprovalResponseMessage(messages.at(-1)) ? messages.at(-1) : null
+  const after = messages.slice(originIndex + 1).filter((message: any) => message !== trigger)
+  return [
+    ...messages.slice(0, originIndex + 1),
+    ...after.filter((message: any) => message?.role === 'tool'),
+    resultMessage,
+    ...after.filter((message: any) => message?.role === 'user')
+  ]
+}
+
+/**
+ * Reloaded room history for an approval turn. Messages sort by creation time, so an earlier
+ * approval's results/reply can come after this turn's trigger, and a later approval (queued,
+ * or not yet linked to its turn) can leak in. Put the trigger last and drop everything created
+ * after it: later approvals belong to their own turns, and a later user message is answered by
+ * its own turn (keeping it here made this turn answer it too).
+ */
+export function orderApprovalTurnHistory(messages: any[], triggerMessageId: string) {
+  const index = messages.findIndex((message: any) => message?.id === triggerMessageId)
+  if (index < 0 || !isApprovalResponseMessage(messages[index])) return null
+  return messages.slice(0, index + 1)
 }
 
 function formatDurationSeconds(value: unknown) {
@@ -890,7 +1042,18 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
   const activeTurn = turn
 
   const requestSnapshot = chatTurnService.getRequestSnapshot(turn)
-  const submittedMessages = Array.isArray(requestSnapshot.messages) ? requestSnapshot.messages : []
+  const snapshotMessages = Array.isArray(requestSnapshot.messages) ? requestSnapshot.messages : []
+  // Approval turns: the snapshot was taken at click time and leaves out approvals whose turns were
+  // still queued ("Approve all"). Turns run one at a time per room, so reload the history now
+  // to see their responses and tool results.
+  const submittedMessages = isApprovalResponseMessage(snapshotMessages.at(-1))
+    ? await chatTurnService
+        .buildStableRequestMessages(turn.roomId, turn.userMessageId, 25)
+        .then(
+          (messages) => orderApprovalTurnHistory(messages, turn.userMessageId) ?? snapshotMessages
+        )
+        .catch(() => snapshotMessages)
+    : snapshotMessages
   const lastMessage = submittedMessages[submittedMessages.length - 1]
   const messageParts = Array.isArray(lastMessage?.parts)
     ? lastMessage.parts
@@ -1125,7 +1288,7 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
       })
       const routed = await routerPromise
       if (routed.error) throw routed.error
-      const routedSkillSelection = routed.value!
+      const routedSkillSelection = await withApprovalOriginSkills(routed.value!, submittedMessages)
       const skillSelection = expandSkillSelectionForRequest(routedSkillSelection, content || '')
       ensureTurnNotAborted()
       const { tools, selectedToolNames, systemInstruction } = await buildTurnExecutionSkillConfig({
@@ -1135,11 +1298,15 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
         aiRequireToolApproval: !!aiSettings?.aiRequireToolApproval,
         nutritionTrackingEnabled: aiSettings?.nutritionTrackingEnabled !== false
       })
-      finalSystemInstruction = systemInstruction
+      finalSystemInstruction = `${systemInstruction}
+
+## Approvals
+- Writes waiting for approval are NOT done yet; say they are waiting for approval. Never say they were saved, updated, logged or deleted.`
       const availableToolNames = selectedToolNames
 
       const skillSelectionMetadata = {
         skillIds: skillSelection.skillIds,
+        ...(skillSelection.routedSkillIds ? { routedSkillIds: skillSelection.routedSkillIds } : {}),
         confidence: skillSelection.confidence,
         useTools: skillSelection.useTools,
         extractMemories: !!skillSelection.extractMemories,
@@ -1201,6 +1368,10 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
       )
 
       const approvedContinuation = findApprovedToolContinuation(historyMessages)
+      // Set when an approved write ran: the canned confirmation, used directly or as the fallback
+      // if the resumed model fails.
+      let approvalFallbackText: string | null = null
+      let completeLocallyAfterApprovedTool: (() => Promise<any>) | null = null
       if (
         approvedContinuation?.toolName &&
         typeof tools[approvedContinuation.toolName]?.execute === 'function'
@@ -1245,8 +1416,9 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
         allToolResults.push(directDetailedResult)
         await persistToolResultMessages(allToolResults)
 
-        historyMessages = [
-          ...historyMessages,
+        historyMessages = placeApprovedToolResult(
+          historyMessages,
+          approvedContinuation.toolCallId,
           {
             role: 'tool',
             parts: [
@@ -1258,112 +1430,141 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
               }
             ]
           }
-        ]
+        )
 
         if (isMutatingChatTool(approvedContinuation.toolName)) {
-          currentPhase = 'completed'
-          await markFirstVisibleOutput('tool_step', {
-            toolCallCount: 1,
-            toolResultCount: 1,
-            approvedContinuation: true
-          })
-
-          const confirmationLanguage = await prisma.user
-            .findUnique({ where: { id: turn.userId }, select: { language: true } })
-            .then((u) => u?.language)
-            .catch(() => null)
-          assistantText = buildApprovedContinuationConfirmation(
+          // The athlete may write Swedish with an English profile language: follow the chat.
+          // ponytail: å/ä/ö heuristic, only Swedish is localized here anyway.
+          const lastUser = [...historyMessages].reverse().find((m: any) => m?.role === 'user')
+          const lastUserText =
+            typeof lastUser?.content === 'string'
+              ? lastUser.content
+              : getMessageParts(lastUser)
+                  .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+                  .join(' ')
+          const confirmationLanguage = /[åäö]/i.test(lastUserText)
+            ? 'Swedish'
+            : await prisma.user
+                .findUnique({ where: { id: turn.userId }, select: { language: true } })
+                .then((u) => u?.language)
+                .catch(() => null)
+          approvalFallbackText = buildApprovedContinuationConfirmation(
             approvedContinuation.toolName,
             directResult,
             confirmationLanguage
           )
+          completeLocallyAfterApprovedTool = async () => {
+            currentPhase = 'completed'
+            await markFirstVisibleOutput('tool_step', {
+              toolCallCount: 1,
+              toolResultCount: 1,
+              approvedContinuation: true
+            })
 
-          const finishedAt = new Date()
-          const executionDurationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime())
+            assistantText = approvalFallbackText!
 
-          await persistDraft(CHAT_TURN_STATUS.COMPLETED, true, {
-            hideUntilContent: false,
-            hiddenBecauseEmptyFailure: false,
-            executionPhase: currentPhase,
-            executionDurationMs
-          })
+            const finishedAt = new Date()
+            const executionDurationMs = Math.max(0, finishedAt.getTime() - startedAt.getTime())
 
-          const completedUpdate = await chatTurnService.updateStatusIfOwned(
-            turn.id,
-            ownedRunId,
-            CHAT_TURN_STATUS.COMPLETED,
-            {
-              finishedAt,
-              assistantMessageId: draft.id,
-              metadata: chatTurnService.mergeTurnMetadata(turn, {
-                timeoutReason: null,
-                slowResponse: slowResponseRecorded,
-                firstOutputLatencyMs,
-                executionDurationMs,
-                executionPhase: currentPhase,
-                finishedAt: finishedAt.toISOString(),
-                skillSelection: skillSelectionMetadata,
-                completedLocallyAfterApprovedTool: true
-              })
+            await persistDraft(CHAT_TURN_STATUS.COMPLETED, true, {
+              hideUntilContent: false,
+              hiddenBecauseEmptyFailure: false,
+              executionPhase: currentPhase,
+              executionDurationMs
+            })
+
+            const completedUpdate = await chatTurnService.updateStatusIfOwned(
+              turn.id,
+              ownedRunId,
+              CHAT_TURN_STATUS.COMPLETED,
+              {
+                finishedAt,
+                assistantMessageId: draft.id,
+                metadata: chatTurnService.mergeTurnMetadata(turn, {
+                  timeoutReason: null,
+                  slowResponse: slowResponseRecorded,
+                  firstOutputLatencyMs,
+                  executionDurationMs,
+                  executionPhase: currentPhase,
+                  finishedAt: finishedAt.toISOString(),
+                  skillSelection: skillSelectionMetadata,
+                  completedLocallyAfterApprovedTool: true
+                })
+              }
+            )
+            if (completedUpdate.count === 0) {
+              throw createAbortError('Turn ownership changed before local completion.')
             }
-          )
-          if (completedUpdate.count === 0) {
-            throw createAbortError('Turn ownership changed before local completion.')
-          }
 
-          await broadcastAssistantMessage(
-            {
-              id: draft.id,
-              content: assistantText,
-              createdAt: draft.createdAt,
-              metadata: {
-                ...((draft.metadata as any) || {}),
-                isDraft: false
-              }
-            },
-            CHAT_TURN_STATUS.COMPLETED,
-            { finishedAt, skillSelection: skillSelectionMetadata }
-          )
+            await broadcastAssistantMessage(
+              {
+                id: draft.id,
+                content: assistantText,
+                createdAt: draft.createdAt,
+                metadata: {
+                  ...((draft.metadata as any) || {}),
+                  isDraft: false
+                }
+              },
+              CHAT_TURN_STATUS.COMPLETED,
+              { finishedAt, skillSelection: skillSelectionMetadata }
+            )
 
-          await chatTurnService.recordEvent(turn.id, CHAT_TURN_EVENT_TYPE.TURN_COMPLETED, {
-            assistantMessageId: draft.id,
-            firstOutputLatencyMs,
-            executionDurationMs,
-            completionMode: 'local_after_approved_tool'
-          } as any)
+            await chatTurnService.recordEvent(turn.id, CHAT_TURN_EVENT_TYPE.TURN_COMPLETED, {
+              assistantMessageId: draft.id,
+              firstOutputLatencyMs,
+              executionDurationMs,
+              completionMode: 'local_after_approved_tool'
+            } as any)
 
-          await prisma.llmUsage
-            .update({
-              where: { id: earlyUsage.id },
-              data: {
-                model: 'approval_continuation_local',
-                success: true,
-                errorType: null,
-                errorMessage: null,
-                durationMs: executionDurationMs,
-                ttft: firstOutputLatencyMs,
-                responsePreview: assistantText.substring(0, 500)
-              }
-            })
-            .catch(() => null)
+            await prisma.llmUsage
+              .update({
+                where: { id: earlyUsage.id },
+                data: {
+                  model: 'approval_continuation_local',
+                  success: true,
+                  errorType: null,
+                  errorMessage: null,
+                  durationMs: executionDurationMs,
+                  ttft: firstOutputLatencyMs,
+                  responsePreview: assistantText.substring(0, 500)
+                }
+              })
+              .catch(() => null)
 
-          await scheduleChatRoomSummaryIfNeeded({
-            roomId: turn.roomId,
-            userId: turn.userId,
-            roomName: turn.room.name,
-            roomMetadata
-          }).catch((error) => {
-            console.error('[ChatTurn] Failed to schedule chat summary after local completion:', {
-              turnId: activeTurn.id,
+            await scheduleChatRoomSummaryIfNeeded({
               roomId: turn.roomId,
-              error
+              userId: turn.userId,
+              roomName: turn.room.name,
+              roomMetadata
+            }).catch((error) => {
+              console.error('[ChatTurn] Failed to schedule chat summary after local completion:', {
+                turnId: activeTurn.id,
+                roomId: turn.roomId,
+                error
+              })
             })
-          })
 
-          return {
-            success: true,
-            assistantMessageId: draft.id
+            return {
+              success: true,
+              assistantMessageId: draft.id
+            }
           }
+
+          // Other approvals of the same request are still open: confirm this one and wait.
+          // The last approval resumes the model so it can finish the job and summarize.
+          if (
+            findUnresolvedSiblingApprovals(historyMessages, approvedContinuation.toolCallId)
+              .length > 0
+          ) {
+            return await completeLocallyAfterApprovedTool()
+          }
+          Object.assign(skillSelectionMetadata, { resumedAfterApproval: true })
+          finalSystemInstruction = `${finalSystemInstruction}
+
+## Approved Actions
+- The user approved the pending action(s) and they have run; the results are in the conversation.
+- Continue with any remaining steps of the user's request (asking approval again where needed), then give a short summary of what was done, including anything that failed.`
         }
       }
 
@@ -1665,8 +1866,10 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
         const continueFromToolResults =
           attemptIndex > 0 && priorAttemptResponseMessages.some((m: any) => m?.role === 'tool')
         const attemptProviderOptions = providerOptions
-        const writeRepairPromptUsed = attemptIndex > 0 && shouldUseWriteRepairPrompt(skillSelection)
-        const readRepairPromptUsed = attemptIndex > 0 && shouldUseReadRepairPrompt(skillSelection)
+        // Repair prompts ("emit the tool call now") contradict a tools-off continuation.
+        const repairEligible = attemptIndex > 0 && !continueFromToolResults
+        const writeRepairPromptUsed = repairEligible && shouldUseWriteRepairPrompt(skillSelection)
+        const readRepairPromptUsed = repairEligible && shouldUseReadRepairPrompt(skillSelection)
         const repairPromptUsed = writeRepairPromptUsed || readRepairPromptUsed
         const attemptSystemInstruction = writeRepairPromptUsed
           ? buildWriteRepairSystemInstruction(finalSystemInstruction)
@@ -1718,7 +1921,7 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
               toolName: repair.repairedName
             }
           },
-          stopWhen: isStepCount(opSettings.maxSteps),
+          stopWhen: isStepCount(Math.max(opSettings.maxSteps, CHAT_MIN_MAX_STEPS)),
           // Model/provider errors (e.g. a rejected follow-up step) are reported here, not by
           // consumeStream; without this they were swallowed and the turn ended empty.
           onError: ({ error }) => {
@@ -1815,25 +2018,41 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
               const shouldFallbackForEmptyResponse =
                 !hasMeaningfulText && pendingApprovals.length === 0
 
+              const responseMessages = ((event as any).response?.messages as any[]) || []
+              const canContinueFromToolResults = responseMessages.some(
+                (m: any) => m?.role === 'tool'
+              )
+              // Ended on a tool call with no approval pending: the step cap was hit before the
+              // model answered (any text so far is interim, e.g. "Let me check…").
+              const hitStepCap =
+                (event as any).finishReason === 'tool-calls' &&
+                pendingApprovals.length === 0 &&
+                canContinueFromToolResults
               if (
-                shouldFallbackForEmptyResponse &&
-                shouldRetryEmptyToolResponse(attemptIndex, allToolResults)
+                (shouldFallbackForEmptyResponse || hitStepCap) &&
+                shouldRetryEmptyToolResponse(
+                  attemptIndex,
+                  allToolResults,
+                  canContinueFromToolResults
+                )
               ) {
                 shouldRetryEmptyResponse = true
-                priorAttemptResponseMessages = ((event as any).response?.messages as any[]) || []
+                priorAttemptResponseMessages = responseMessages
                 currentPhase = 'retrying_empty_response'
                 await logAttemptUsage({
                   attemptIndex,
                   usage,
                   success: false,
-                  errorType: 'EMPTY_RESPONSE_RETRY',
-                  errorMessage: 'LLM response finished empty on initial attempt; retrying.',
+                  errorType: hitStepCap ? 'STEP_CAP_CONTINUATION' : 'EMPTY_RESPONSE_RETRY',
+                  errorMessage: hitStepCap
+                    ? 'Step cap reached on a tool call; continuing from tool results.'
+                    : 'LLM response finished empty on initial attempt; retrying.',
                   responsePreview: '',
                   durationMs: Math.max(0, Date.now() - startedAt.getTime()),
                   repairPromptUsed
                 })
                 await chatTurnService.recordEvent(turn.id, CHAT_TURN_EVENT_TYPE.SLOW_RESPONSE, {
-                  reason: 'empty_response_retry',
+                  reason: hitStepCap ? 'step_cap_continuation' : 'empty_response_retry',
                   attempt: attemptIndex + 1,
                   phase: currentPhase
                 } as any)
@@ -1842,6 +2061,7 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
 
               if (shouldFallbackForEmptyResponse) {
                 assistantText =
+                  approvalFallbackText ||
                   buildEmptyResponseFallbackFromToolResults(allToolResults) ||
                   EMPTY_RESPONSE_FALLBACK
               }
@@ -2153,6 +2373,18 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
           assistantMessageId: draft.id
         }
       } catch (error: any) {
+        // The approved write already ran: if the resumed model fails, finish with the canned
+        // confirmation instead of a failed reply (whose Retry could repeat the write).
+        if (completeLocallyAfterApprovedTool && !executionAbortController.signal.aborted) {
+          const current = await prisma.chatTurn
+            .findUnique({ where: { id: turn.id }, select: { status: true } })
+            .catch(() => null)
+          if (current && !isTerminalChatTurnStatus(current.status)) {
+            console.error('[ChatTurn] Resume after approval failed, using confirmation:', error)
+            const completed = await completeLocallyAfterApprovedTool().catch(() => null)
+            if (completed) return completed
+          }
+        }
         const isExplicitTimeout =
           terminalTimeoutReason === CHAT_TURN_TIMEOUT_REASON.FIRST_OUTPUT_TIMEOUT ||
           terminalTimeoutReason === CHAT_TURN_TIMEOUT_REASON.EXECUTION_TIMEOUT

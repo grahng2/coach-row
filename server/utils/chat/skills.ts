@@ -55,6 +55,8 @@ export type ChatSkillSelection = {
   memoryReason?: string
   reason?: string
   usedFallback?: boolean
+  /** The router's own pick, before carry-over. Only these carry into the next turn. */
+  routedSkillIds?: ChatSkillId[]
   source?: 'router' | 'continuation' | 'retry_continuation' | 'pending_approval' | 'fallback'
 }
 
@@ -144,9 +146,10 @@ type ComposeSkillInstructionsContext = {
 
 const ROUTER_MODEL_ID = 'gemini-3.1-flash-lite-preview'
 const ROUTER_CONFIDENCE_THRESHOLD = 0.55
+const MAX_SKILLS = 4
 
 const skillSelectionSchema = z.object({
-  skillIds: z.array(z.enum(CHAT_SKILL_IDS)).max(3).default(['general_chat']),
+  skillIds: z.array(z.enum(CHAT_SKILL_IDS)).max(MAX_SKILLS).default(['general_chat']),
   confidence: z.number().min(0).max(1).default(0.5),
   useTools: z.boolean().default(false),
   extractMemories: z.boolean().default(false),
@@ -159,15 +162,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
     id: 'support',
     description:
       'Ticket and issue workflows: create, inspect, search, or update support tickets when the user reports a bug, issue, or support problem.',
-    toolNames: [
-      'ticket_create',
-      'report_bug',
-      'ticket_get',
-      'ticket_search',
-      'find_bug_reports',
-      'ticket_update',
-      'ticket_comment'
-    ],
+    toolNames: ['ticket_create', 'ticket_get', 'ticket_update'],
     instructionFragment: `## Support Skill
 
 - Use support tools for tickets, product issues, and bug-report workflows.
@@ -180,7 +175,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Never ask the user to approve a ticket in plain text without first invoking the relevant support tool.
 - Do not claim a ticket was created or updated unless the support tool actually ran successfully.`,
     contextFlags: ['support'],
-    approvalToolNames: ['ticket_create', 'report_bug', 'ticket_update', 'ticket_comment'],
+    approvalToolNames: ['ticket_create', 'ticket_update'],
     priority: 100,
     fallbackSkill: 'general_chat'
   },
@@ -225,6 +220,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'patch_planned_workout_structure',
       'create_planned_workout',
       'update_planned_workout',
+      'bulk_update_planned_workouts',
       'reschedule_planned_workout',
       'adjust_planned_workout',
       'generate_planned_workout_structure',
@@ -245,6 +241,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - For delete or update requests, perform discovery with planning tools first, then call the mutation tool once the target is clear.
 - If multiple plausible target workouts are found, ask a concise clarification question that names the candidates.
 - For schedule changes, prefer updating or rescheduling over delete-and-recreate unless the user explicitly wants replacement.
+- When the same change applies to several planned workouts (e.g. "move all of next week's rows", "make every session this week easier"), use \`bulk_update_planned_workouts\` instead of one call per workout.
 - When the user has already provided enough details for a plan change, call the planning mutation tool immediately.
 - If approval is required, the approval UI must come from the planning tool call itself.
 - If approval would be needed, emit the planning mutation tool call first so the system can create the approval request. Without the tool call, there is nothing for the user to approve.
@@ -261,6 +258,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'patch_planned_workout_structure',
       'create_planned_workout',
       'update_planned_workout',
+      'bulk_update_planned_workouts',
       'reschedule_planned_workout',
       'adjust_planned_workout',
       'generate_planned_workout_structure',
@@ -281,12 +279,14 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_workout_details',
       'get_workout_analysis',
       'get_workout_streams',
+      'get_workout_intervals',
       'create_chart'
     ],
     instructionFragment: `## Workout Read Skill
 
 - Use workout read tools for completed or recent workout questions.
 - If the user wants deeper analysis, fetch the relevant workout details or streams first.
+- Use \`get_workout_intervals\` for per-interval/lap questions (each piece's split, watts, rate, HR) and \`get_workout_streams\` for second-by-second data (pacing, drift, fade).
 - If the user points to a workout by description instead of ID, identify it with search tools before answering.
 - Charts are optional and should only be created when they improve the answer.`,
     contextFlags: ['workout', 'date_context', 'time'],
@@ -305,18 +305,21 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout',
       'update_workout_notes',
       'update_workout_tags',
-      'analyze_activity',
+      'merge_workouts',
       'log_rowing_test',
+      'delete_rowing_test',
       'get_rowing_tests',
-      'get_rowing_zones'
+      'get_rowing_zones',
+      'apply_rowing_zones'
     ],
     instructionFragment: `## Workout Update Skill
 
 - Use \`update_workout\` for edits to completed workout records.
 - Use \`update_workout_notes\` to append or replace personal notes.
 - Use \`update_workout_tags\` to manage local workout tags.
-- Use \`analyze_activity\` when the user explicitly asks for a deep performance re-analysis.
-- Use \`log_rowing_test\` to save a max-effort standard rowing test (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) as a test score, after \`create_manual_workout\` when logging the piece from a photo; \`get_rowing_tests\` lists test history.
+- Use \`merge_workouts\` when the same session was imported twice (e.g. Concept2 and Strava) or split into parts.
+- Use \`log_rowing_test\` to save a max-effort standard rowing test (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) as a test score, after \`create_manual_workout\` when logging the piece from a photo; \`get_rowing_tests\` lists test history and \`delete_rowing_test\` removes a wrong entry.
+- After a new 2k test, \`apply_rowing_zones\` saves zones from the new 2k / max HR when the athlete wants them updated.
 - Verify the target workout first when the request is ambiguous.
 - If the user refers to a workout by title, date, or description rather than by ID, search for it first. Do not ask for an ID if the toolset can discover it.
 - Preserve existing user-entered content unless the user explicitly asks to overwrite it.
@@ -329,8 +332,10 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout',
       'update_workout_notes',
       'update_workout_tags',
-      'analyze_activity',
-      'log_rowing_test'
+      'merge_workouts',
+      'log_rowing_test',
+      'delete_rowing_test',
+      'apply_rowing_zones'
     ],
     priority: 85,
     fallbackSkill: 'general_chat'
@@ -338,7 +343,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   profile: {
     id: 'profile',
     description:
-      'Profile and sport-setting workflows: inspect or update athlete profile data, sport zones, preferences, and athlete profile recalculation.',
+      'Profile, zones and goals workflows: inspect or update athlete profile data, sport settings and rowing zones, preferences, athlete profile recalculation, rowing test history, and goals/targets (create, update, delete, progress toward events or races).',
     toolNames: [
       'get_user_profile',
       'generate_athlete_profile',
@@ -346,19 +351,34 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_sport_settings',
       'update_sport_settings',
       'get_rowing_tests',
-      'get_rowing_zones'
+      'delete_rowing_test',
+      'get_rowing_zones',
+      'apply_rowing_zones',
+      'get_goals',
+      'create_goal',
+      'update_goal',
+      'delete_goal'
     ],
     instructionFragment: `## Profile Skill
 
 - Use profile tools for athlete settings, zones, units, location, FTP, HR, and persona preferences.
-- Use \`get_rowing_zones\` for rowing bands (split, watts, rate, HR); pass \`window\` (6w/6m/12m/all) to compare with zones estimated from recent rows. It does not save: the athlete applies new zones on the Performance page.
+- Use \`get_rowing_zones\` for rowing bands (split, watts, rate, HR); pass \`window\` (6w/6m/12m/all) to compare with zones estimated from recent rows. It does not save; \`apply_rowing_zones\` saves the estimate when the athlete asks to update their zones.
+- Use \`get_goals\` for goal progress, and \`create_goal\` / \`update_goal\` / \`delete_goal\` when the athlete sets, changes, or drops a goal or target.
 - For read-only profile questions, fetch the minimum profile or sport-setting data needed before answering.
 - When the user clearly asks to change profile or sport settings, call the relevant profile tool instead of only describing the intended change.
 - If both read and write tools are needed to complete the request safely, fetch current profile state first and then perform the change.
 - If approval would be needed, emit the profile mutation tool call first so the system can create the approval request. Without the tool call, there is nothing for the user to approve.
 - Do not claim a profile or sport-setting change succeeded unless the tool actually ran successfully.`,
     contextFlags: ['profile'],
-    approvalToolNames: ['update_user_profile', 'update_sport_settings'],
+    approvalToolNames: [
+      'update_user_profile',
+      'update_sport_settings',
+      'apply_rowing_zones',
+      'delete_rowing_test',
+      'create_goal',
+      'update_goal',
+      'delete_goal'
+    ],
     priority: 82,
     fallbackSkill: 'general_chat'
   },
@@ -428,12 +448,10 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   analysis: {
     id: 'analysis',
     description:
-      'Analysis and calculation workflows: analyze training load, forecast load, sync data, generate reports, or perform explicit math/calculation requests.',
+      'Analysis and calculation workflows: analyze training load, forecast load, check integration status, or perform explicit math/calculation requests.',
     toolNames: [
       'analyze_training_load',
       'forecast_training_load',
-      'sync_data',
-      'generate_report',
       'create_chart',
       'calculate_training_metrics',
       'perform_calculation',
@@ -443,8 +461,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
     instructionFragment: `## Analysis Skill
 
 - Use analysis or calculation tools for training-load analysis, forecasts, zone calculations, conversions, charts, or explicit math.
-- Use \`sync_data\` when the user asks to refresh their data or says a recent workout is missing.
-- Use \`generate_report\` when the user wants a structured summary of progress (e.g., Weekly Training report).
+- If a recent workout is missing, check \`get_integrations_status\` and tell the athlete to press Sync in the sidebar; the chat cannot start a sync.
 - Prefer calculation tools over mental math when the user asks for numbers, zones, pace, conversions, or metric formulas.
 - When the user asks for analysis of specific workouts or planning records, fetch the relevant records first instead of inferring from memory.
 - Create charts only when they materially improve the answer.
@@ -576,6 +593,72 @@ function getRecentConversationSummary(messages: any[], limit = 4) {
   return normalized.join('\n')
 }
 
+function getPreviousTurnSkillIds(messages: any[]): ChatSkillId[] {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role !== 'assistant') continue
+    const stored = message?.metadata?.skillSelection
+    // Older messages have no routedSkillIds; their skillIds may include carried skills.
+    const skillIds = Array.isArray(stored?.routedSkillIds)
+      ? stored.routedSkillIds
+      : stored?.skillIds
+    if (!Array.isArray(skillIds)) return []
+    return uniq(
+      skillIds.filter(
+        (skillId: any): skillId is ChatSkillId =>
+          CHAT_SKILL_IDS.includes(skillId) && skillId !== 'general_chat'
+      )
+    )
+  }
+  return []
+}
+
+function getRecentToolNames(messages: any[], limit = 6) {
+  const names: string[] = []
+  for (const message of messages.slice(-limit)) {
+    const parts = Array.isArray(message?.parts)
+      ? message.parts
+      : Array.isArray(message?.content)
+        ? message.content
+        : []
+    const calls = Array.isArray(message?.metadata?.toolCalls) ? message.metadata.toolCalls : []
+    for (const entry of [...parts, ...calls]) {
+      const name = inferToolNameFromPart(entry) || entry?.name
+      if (typeof name === 'string' && name && !name.startsWith('approval-')) names.push(name)
+    }
+  }
+  return uniq(names)
+}
+
+/**
+ * Follow-ups ("do the same for Friday") often route to a narrower skill than the turn they
+ * refer to. When the router picked tool skills, keep the previous turn's skills too, so the
+ * tools the conversation was just using don't disappear. Capped at MAX_SKILLS.
+ */
+export function withCarryOverSkills(
+  selection: ChatSkillSelection,
+  messages: any[]
+): ChatSkillSelection {
+  if (selection.usedFallback) return selection
+  const current: ChatSkillId[] = selection.skillIds.filter((skillId) => skillId !== 'general_chat')
+  if (!current.length) return selection
+
+  const routedSelection = { ...selection, routedSkillIds: [...selection.skillIds] }
+  const carried = sortSkillIds(getPreviousTurnSkillIds(messages)).filter(
+    (skillId) => !current.includes(skillId)
+  )
+  if (!carried.length || current.length >= MAX_SKILLS) return routedSelection
+
+  const added = carried.slice(0, MAX_SKILLS - current.length)
+  return {
+    ...routedSelection,
+    skillIds: sortSkillIds([...current, ...added]),
+    reason: [selection.reason, `Kept previous turn's skills: ${added.join(', ')}.`]
+      .filter(Boolean)
+      .join(' ')
+  }
+}
+
 function getLatestUserText(messages: any[]) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
@@ -661,7 +744,10 @@ const DIRECT_TIME_QUESTION_PATTERNS = [
   /\bque hora es\b/i,
   // French
   /\bquelle heure est[- ]il\b/i,
-  /\bquelle heure il est\b/i
+  /\bquelle heure il est\b/i,
+  // Swedish
+  /\bvad är klockan\b/i,
+  /\bvilken dag är det\b/i
 ]
 
 const NON_TIME_DOMAIN_PATTERN =
@@ -778,6 +864,9 @@ function buildRouterPrompt(params: {
       ? params.roomMetadata.historySummary.slice(0, 500)
       : ''
 
+  const previousSkillIds = getPreviousTurnSkillIds(params.messages)
+  const recentToolNames = getRecentToolNames(params.messages)
+
   const skillsText = sortSkillIds([...CHAT_SKILL_IDS]).map((skillId) => {
     const skill = CHAT_SKILL_MANIFESTS[skillId]
     return `- ${skill.id}: ${skill.description}`
@@ -796,7 +885,7 @@ Rules:
 - Use "planning_write" for creating, moving, adjusting, publishing, or deleting planned workouts or availability.
 - Use "workout_read" for completed or recent workout analysis.
 - Use "workout_update" for edits to a completed workout record.
-- Use "profile" for athlete profile, sport settings, zones, units, or preference changes.
+- Use "profile" for athlete profile, sport settings, zones, units, preference changes, or goals/targets (including "mål").
 - Use "availability" for schedule slots, training availability, gym access, or day constraints.
 - Use "recommendations" for workout recommendations or recommendation details.
 - Use "wellness" for recovery metrics, symptom logging, sleep, soreness, fatigue, or wellness history.
@@ -809,7 +898,8 @@ Rules:
 - Never route a turn to tool-free behavior if the assistant still needs tools to safely complete or explain an in-progress mutation.
 - If unsure, return skillIds ["general_chat"] and useTools false.
 - This router must work across languages. Infer intent semantically, not by English-only wording.
-- No more than 3 skills.
+- No more than ${MAX_SKILLS} skills.
+- Follow-ups that refer back to the previous turn ("do the same for Friday", "and the next one", "gör samma sak") keep the previous turn's skills.
 - useTools should be true only when the current turn needs tool access now.
 - Set extractMemories true when the latest user turn likely contains durable memory worth capturing after the reply, even if no memory tool is needed in this turn.
 - Keep extractMemories false for explicit remember/forget commands, since those should use memory tools directly.
@@ -818,6 +908,8 @@ Context:
 - Tool approval enabled: ${params.requireToolApproval ? 'yes' : 'no'}
 - Nutrition tracking enabled: ${params.nutritionTrackingEnabled === false ? 'no' : 'yes'}
 ${historySummary ? `- Room history summary: ${historySummary}` : ''}
+${previousSkillIds.length ? `- Previous turn skills: ${previousSkillIds.join(', ')}` : ''}
+${recentToolNames.length ? `- Tools used recently: ${recentToolNames.join(', ')}` : ''}
 
 Recent conversation:
 ${recentConversation || '(none)'}
@@ -984,7 +1076,16 @@ function latestUserLooksLikeApprovalContinuation(messages: any[]) {
     'torold',
     'töröld',
     'ne',
-    'nem'
+    'nem',
+    'ja',
+    'japp',
+    'kör',
+    'gör det',
+    'godkänn',
+    'godkänt',
+    'okej',
+    'absolut',
+    'nej'
   ])
 
   if (exactMatches.has(latestUserText)) {
@@ -1006,7 +1107,12 @@ function latestUserLooksLikeApprovalContinuation(messages: any[]) {
     'igen,',
     'mehet',
     'töröld',
-    'torold'
+    'torold',
+    'ja,',
+    'kör på',
+    'gör det',
+    'godkänn',
+    'nej,'
   ]
 
   return phrasePatterns.some((pattern) => latestUserText.includes(pattern))
@@ -1028,7 +1134,10 @@ function latestUserLooksLikeRetryRequest(messages: any[]) {
     'próbáljuk meg újra',
     'ujra',
     'újra',
-    'megint'
+    'megint',
+    'försök igen',
+    'igen',
+    'gör om'
   ])
 
   if (exactMatches.has(latestUserText)) {
@@ -1045,7 +1154,9 @@ function latestUserLooksLikeRetryRequest(messages: any[]) {
     'próbáljuk meg újra',
     'ujra',
     'újra',
-    'megint'
+    'megint',
+    'försök igen',
+    'gör om'
   ]
 
   return phrasePatterns.some((pattern) => latestUserText.includes(pattern))
@@ -1372,7 +1483,10 @@ export async function classifyChatSkills(
       maxRetries: 1
     })
 
-    const selection = normalizeChatSkillSelection(object as ChatSkillSelection)
+    const selection = withCarryOverSkills(
+      normalizeChatSkillSelection(object as ChatSkillSelection),
+      params.messages
+    )
 
     await logRouterUsage({
       userId: params.userId,
@@ -1428,7 +1542,14 @@ export const CHAT_CORE_TOOL_NAMES = [
   'update_workout',
   'get_planned_workouts',
   'create_planned_workout',
-  'update_planned_workout'
+  'update_planned_workout',
+  // Read-only essentials so "how did I sleep / what are my zones" works even when routed to chat.
+  'get_wellness_metrics',
+  'get_rowing_zones',
+  'get_rowing_tests',
+  'get_goals',
+  'get_workout_intervals',
+  'analyze_training_load'
 ]
 
 export function selectToolsForSkills(

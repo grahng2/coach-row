@@ -110,26 +110,42 @@ export function buildToolIdempotencyKey(lineageId: string, toolName: string, arg
   return `${lineageId}:${toolName}:${argsHash}`
 }
 
+const MUTATING_TOOL_PREFIXES = [
+  'accept_',
+  'adjust_',
+  'apply_',
+  'bulk_',
+  'complete_',
+  'create_',
+  'delete_',
+  'dismiss_',
+  'forget_',
+  'generate_',
+  'lock_',
+  'log_',
+  'merge_',
+  'modify_',
+  'patch_',
+  'publish_',
+  'record_',
+  'remember_',
+  'reschedule_',
+  'set_',
+  'swap_',
+  'sync_',
+  'update_'
+]
+
+const MUTATING_TOOL_NAMES = new Set([
+  'ticket_comment',
+  'ticket_update',
+  'ticket_create',
+  'report_bug'
+])
+
 export function isMutatingChatTool(toolName: string) {
   return (
-    toolName === 'log_nutrition_meal' ||
-    toolName === 'log_hydration_intake' ||
-    toolName === 'lock_meal_to_plan' ||
-    toolName === 'generate_planned_workout_structure' ||
-    toolName === 'adjust_planned_workout' ||
-    toolName === 'set_planned_workout_structure' ||
-    toolName === 'modify_training_plan_structure' ||
-    toolName.startsWith('create_') ||
-    toolName.startsWith('record_') ||
-    toolName.startsWith('update_') ||
-    toolName.startsWith('delete_') ||
-    toolName.startsWith('reschedule_') ||
-    toolName.startsWith('publish_') ||
-    toolName.startsWith('patch_') ||
-    toolName.startsWith('sync_') ||
-    toolName === 'ticket_comment' ||
-    toolName === 'ticket_update' ||
-    toolName === 'ticket_create' ||
-    toolName === 'report_bug'
+    MUTATING_TOOL_NAMES.has(toolName) ||
+    MUTATING_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))
   )
 }

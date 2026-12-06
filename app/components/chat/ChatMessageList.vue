@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import ChatMessageContent from '~/components/chat/ChatMessageContent.vue'
   import ChatWelcomeTips from '~/components/chat/ChatWelcomeTips.vue'
   import {
@@ -188,6 +188,50 @@
 
   const handleToolApproval = (response: any) => {
     emit('tool-approval', response)
+  }
+
+  // "Approve all": unanswered approval requests of one assistant message.
+  const submitToolApproval = inject<
+    ((approval: { approvalId: string; approved: boolean; result?: string }) => Promise<void>) | null
+  >('chatToolApproval', null)
+  const approvingAllMessageId = ref<string | null>(null)
+  const answeredApprovalIds = computed(() => {
+    const ids = new Set<string>()
+    for (const msg of props.messages) {
+      if (msg?.role !== 'tool') continue
+      const parts = msg.parts || (Array.isArray(msg.content) ? msg.content : [])
+      for (const p of parts) {
+        if (p?.type === 'tool-result' || p?.type === 'tool-approval-response') {
+          ids.add(p.approvalId || p.toolCallId)
+        }
+      }
+    }
+    return ids
+  })
+  const getOpenApprovalIds = (message: any): string[] => {
+    const ids = (message?.parts || [])
+      .filter(
+        (p: any) =>
+          p?.type === 'tool-approval-request' ||
+          (p?.type?.startsWith('tool-') && p?.state === 'approval-requested')
+      )
+      .map((p: any) => p.approvalId || p.approval?.id || p.toolCallId)
+      .filter((id: string) => id && !answeredApprovalIds.value.has(id))
+    return [...new Set<string>(ids)]
+  }
+  const approveAll = async (message: any) => {
+    if (!submitToolApproval || approvingAllMessageId.value) return
+    approvingAllMessageId.value = message.id
+    try {
+      // One at a time, in order: the server resumes the model after the last one.
+      for (const approvalId of getOpenApprovalIds(message)) {
+        await submitToolApproval({ approvalId, approved: true, result: 'User confirmed action.' })
+      }
+    } catch {
+      // onToolApproval already shows a toast.
+    } finally {
+      approvingAllMessageId.value = null
+    }
   }
 
   const handleEditMessage = (message: any) => {
@@ -1016,6 +1060,17 @@
                 "
                 @tool-approval="handleToolApproval"
               />
+              <UButton
+                v-if="submitToolApproval && getOpenApprovalIds(message).length >= 2"
+                class="mt-2"
+                color="primary"
+                size="sm"
+                icon="i-heroicons-check-circle"
+                :loading="approvingAllMessageId === message.id"
+                @click="approveAll(message)"
+              >
+                Approve all ({{ getOpenApprovalIds(message).length }})
+              </UButton>
             </div>
             <div
               v-if="canShowTurnStatus(message)"

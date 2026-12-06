@@ -4,8 +4,11 @@ import {
   composeSkillInstructions,
   expandSkillSelectionForRequest,
   getDirectTimeQuestionSkillSelection,
+  getPendingApprovalSkillSelection,
+  getRetryContinuationSkillSelection,
   looksLikeDirectTimeQuestion,
-  selectToolsForSkills
+  selectToolsForSkills,
+  withCarryOverSkills
 } from '../../../../../server/utils/chat/skills'
 
 const generateObjectMock = vi.fn()
@@ -279,5 +282,112 @@ describe('expandSkillSelectionForRequest', () => {
 
     expect(selection.skillIds).toContain('workout_update')
     expect(selection.skillIds).toContain('workout_read')
+  })
+})
+
+describe('skill carry-over between turns', () => {
+  const previousTurn = (skillIds: string[]) => [
+    { role: 'user', content: 'Move Thursday to an easy UT2 row' },
+    {
+      role: 'assistant',
+      content: 'Done.',
+      metadata: { skillSelection: { skillIds, useTools: true } }
+    },
+    { role: 'user', content: 'Do the same for Friday' }
+  ]
+  const routed = (skillIds: string[]) =>
+    ({ skillIds, confidence: 0.9, useTools: true, usedFallback: false }) as any
+
+  it("keeps the previous turn's write skill on a follow-up", () => {
+    const result = withCarryOverSkills(routed(['planning_read']), previousTurn(['planning_write']))
+    expect(result.skillIds).toEqual(['planning_write', 'planning_read'])
+  })
+
+  it('caps the merged selection at 4 skills', () => {
+    const result = withCarryOverSkills(
+      routed(['planning_read', 'wellness', 'nutrition']),
+      previousTurn(['planning_write', 'profile', 'analysis'])
+    )
+    expect(result.skillIds).toHaveLength(4)
+    expect(result.skillIds).toContain('planning_write')
+  })
+
+  it("carries only the previous turn's routed skills, so selections don't grow", () => {
+    const turnWith = (selection: any, text: string) => [
+      { role: 'user', content: 'earlier' },
+      { role: 'assistant', content: 'Done.', metadata: { skillSelection: selection } },
+      { role: 'user', content: text }
+    ]
+    const turn1 = withCarryOverSkills(routed(['planning_write']), [])
+    const turn2 = withCarryOverSkills(routed(['planning_read']), turnWith(turn1, 'and Friday?'))
+    expect(turn2.skillIds).toEqual(['planning_write', 'planning_read'])
+    expect(turn2.routedSkillIds).toEqual(['planning_read'])
+    const turn3 = withCarryOverSkills(routed(['wellness']), turnWith(turn2, 'how did I sleep?'))
+    expect(turn3.skillIds).toHaveLength(2)
+    expect(turn3.skillIds).toContain('planning_read')
+    expect(turn3.skillIds).not.toContain('planning_write')
+  })
+
+  it('does not turn a plain chat reply into a tool turn', () => {
+    const selection = routed(['general_chat'])
+    expect(withCarryOverSkills(selection, previousTurn(['planning_write']))).toBe(selection)
+  })
+
+  it('applies after the LLM router in classifyChatSkills', async () => {
+    generateObjectMock.mockResolvedValueOnce({
+      object: { skillIds: ['planning_read'], confidence: 0.9, useTools: true },
+      usage: {}
+    })
+    const selection = await classifyChatSkills({
+      userId: 'u1',
+      turnId: 't1',
+      messages: previousTurn(['planning_write'])
+    })
+    expect(selection.skillIds).toContain('planning_write')
+    expect(generateObjectMock.mock.calls[0][0].prompt).toContain(
+      'Previous turn skills: planning_write'
+    )
+  })
+})
+
+describe('Swedish fixed checks', () => {
+  const pending = (answer: string) => [
+    { role: 'user', content: 'Flytta torsdagens pass till fredag' },
+    {
+      role: 'assistant',
+      content: '',
+      metadata: { pendingApprovals: [{ toolName: 'reschedule_planned_workout' }] }
+    },
+    { role: 'user', content: answer }
+  ]
+
+  it.each(['ja', 'Kör', 'gör det', 'godkänn', 'okej', 'japp', 'absolut'])(
+    'treats "%s" as an approval continuation',
+    (answer) => {
+      expect(getPendingApprovalSkillSelection(pending(answer))?.skillIds).toContain(
+        'planning_write'
+      )
+    }
+  )
+
+  it('does not treat an unrelated Swedish message as approval', () => {
+    expect(getPendingApprovalSkillSelection(pending('hur sov jag i natt?'))).toBeNull()
+  })
+
+  it('treats "försök igen" as a retry of the failed tool turn', () => {
+    const messages = [
+      { role: 'user', content: 'Logga passet' },
+      {
+        role: 'assistant',
+        content: 'I hit a response issue while processing that. Please retry your last message.',
+        metadata: { skillSelection: { skillIds: ['workout_update'], useTools: true } }
+      },
+      { role: 'user', content: 'försök igen' }
+    ]
+    expect(getRetryContinuationSkillSelection(messages)?.skillIds).toEqual(['workout_update'])
+  })
+
+  it.each(['Vad är klockan?', 'vilken dag är det'])('detects "%s" as a time question', (q) => {
+    expect(looksLikeDirectTimeQuestion(q)).toBe(true)
   })
 })

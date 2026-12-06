@@ -12,6 +12,7 @@
     subtitle?: string
     badges?: string[]
     description?: string
+    to?: string
   }
 
   interface DetailRow {
@@ -38,12 +39,15 @@
     'update_workout_notes',
     'update_workout',
     'get_workout_streams',
+    'get_workout_intervals',
+    'merge_workouts',
     'delete_workout'
   ])
 
   const planningToolNames = new Set([
     'get_planned_workouts',
     'search_planned_workouts',
+    'bulk_update_planned_workouts',
     'get_current_plan',
     'delete_planned_workout',
     'modify_training_plan_structure',
@@ -83,8 +87,15 @@
     'generate_athlete_profile',
     'update_user_profile',
     'get_sport_settings',
-    'update_sport_settings'
+    'update_sport_settings',
+    'log_rowing_test',
+    'get_rowing_tests',
+    'delete_rowing_test',
+    'get_rowing_zones',
+    'apply_rowing_zones'
   ])
+
+  const goalToolNames = new Set(['get_goals', 'create_goal', 'update_goal', 'delete_goal'])
 
   const availabilityToolNames = new Set([
     'get_training_availability',
@@ -104,13 +115,20 @@
     'create_manual_workout',
     'update_workout',
     'update_workout_notes',
-    'update_workout_tags'
+    'update_workout_tags',
+    'merge_workouts'
   ])
   const openWorkoutLink = computed(() => {
     if (!workoutLinkToolNames.has(props.toolName) || props.status !== 'success') return null
     const data = payload.value as Record<string, any>
     if (data?.error) return null
-    const id = data?.workout?.id || data?.workoutId || data?.workout_id || props.args?.workout_id
+    const id =
+      data?.workout?.id ||
+      data?.workoutId ||
+      data?.workout_id ||
+      data?.primary?.id ||
+      props.args?.workout_id ||
+      props.args?.primary_id
     return typeof id === 'string' && id ? `/workouts/${id}` : null
   })
 
@@ -174,6 +192,7 @@
     | 'nutrition'
     | 'wellness'
     | 'profile'
+    | 'goals'
     | 'availability'
     | 'utility'
     | 'other'
@@ -184,6 +203,7 @@
     if (nutritionToolNames.has(props.toolName)) return 'nutrition'
     if (wellnessToolNames.has(props.toolName)) return 'wellness'
     if (profileToolNames.has(props.toolName)) return 'profile'
+    if (goalToolNames.has(props.toolName)) return 'goals'
     if (availabilityToolNames.has(props.toolName)) return 'availability'
     if (utilityToolNames.has(props.toolName)) return 'utility'
     return 'other'
@@ -203,6 +223,8 @@
         return 'i-heroicons-heart'
       case 'profile':
         return 'i-heroicons-user-circle'
+      case 'goals':
+        return 'i-heroicons-flag'
       case 'availability':
         return 'i-heroicons-clock'
       case 'utility':
@@ -226,6 +248,8 @@
         return 'text-rose-600 dark:text-rose-300'
       case 'profile':
         return 'text-violet-600 dark:text-violet-300'
+      case 'goals':
+        return 'text-orange-600 dark:text-orange-300'
       case 'availability':
         return 'text-cyan-600 dark:text-cyan-300'
       case 'utility':
@@ -268,9 +292,18 @@
     switch (props.toolName) {
       case 'get_recent_workouts':
         return `Fetched ${payload.value?.count ?? 0} recent workout${payload.value?.count === 1 ? '' : 's'}.`
-      case 'search_workouts':
       case 'get_planned_workouts':
       case 'search_planned_workouts':
+        if (payload.value?.has_more)
+          return `Showing ${items.value.length} of ${payload.value.total} results.`
+        return `Found ${items.value.length} result${items.value.length === 1 ? '' : 's'}.`
+      case 'bulk_update_planned_workouts':
+        return payload.value?.dry_run
+          ? `${payload.value.count ?? 0} matching session${payload.value.count === 1 ? '' : 's'} (preview, nothing changed).`
+          : `Updated ${payload.value?.updated ?? 0} of ${payload.value?.count ?? 0} session${payload.value?.count === 1 ? '' : 's'}.`
+      case 'apply_rowing_zones':
+        return 'Rowing zones saved.'
+      case 'search_workouts':
         return `Found ${items.value.length} result${items.value.length === 1 ? '' : 's'}.`
       case 'get_current_plan':
         return payload.value?.plan?.summary || 'Current plan loaded.'
@@ -482,6 +515,7 @@
     if (props.toolName === 'get_planned_workouts') {
       return asArray(response.workouts).map((workout: any) => ({
         id: workout.id,
+        to: workout.id ? `/workouts/planned/${workout.id}` : undefined,
         title: workout.title || 'Planned workout',
         subtitle: [workout.date, workout.time, workout.type].filter(Boolean).join(' • '),
         badges: [workout.duration, formatBadgeValue('TSS', workout.tss)].filter(
@@ -492,12 +526,26 @@
     }
 
     if (props.toolName === 'search_planned_workouts') {
-      return asArray(response).map((workout: any) => ({
+      return asArray(response.workouts ?? response).map((workout: any) => ({
         id: workout.id,
+        to: workout.id ? `/workouts/planned/${workout.id}` : undefined,
         title: workout.title || 'Planned workout',
         subtitle: [workout.date, workout.time, workout.type].filter(Boolean).join(' • '),
         badges: [workout.duration].filter(Boolean) as string[],
         description: workout.description
+      }))
+    }
+
+    if (props.toolName === 'bulk_update_planned_workouts') {
+      return asArray(response.matches ?? response.results).map((workout: any) => ({
+        id: workout.id,
+        to: workout.id ? `/workouts/planned/${workout.id}` : undefined,
+        title: workout.title || 'Planned workout',
+        subtitle: [workout.date, workout.type].filter(Boolean).join(' • '),
+        badges: [workout.duration, workout.success === false ? 'Failed' : undefined].filter(
+          Boolean
+        ) as string[],
+        description: workout.error
       }))
     }
 
@@ -843,6 +891,9 @@
     return []
   })
 
+  // A bulk change lists every session it touched; other lists stay short.
+  const itemLimit = computed(() => (props.toolName === 'bulk_update_planned_workouts' ? 50 : 5))
+
   const detailRows = computed<DetailRow[]>(() => {
     const response = payload.value
 
@@ -891,6 +942,19 @@
         response.assumed_time_of_day
           ? { label: 'Time hint', value: response.assumed_time_of_day }
           : undefined
+      ].filter(Boolean) as DetailRow[]
+    }
+
+    if (props.toolName === 'apply_rowing_zones' && Array.isArray(response.zones)) {
+      return [
+        response.two_k ? { label: '2k', value: String(response.two_k) } : undefined,
+        response.max_hr ? { label: 'Max HR', value: `${response.max_hr} bpm` } : undefined,
+        ...response.zones.map((line: string) => {
+          const i = line.indexOf(':')
+          return i > 0
+            ? { label: line.slice(0, i), value: line.slice(i + 1).trim() }
+            : { label: 'Zone', value: line }
+        })
       ].filter(Boolean) as DetailRow[]
     }
 
@@ -1034,13 +1098,20 @@
 
       <div v-if="items.length > 0" class="space-y-2">
         <div
-          v-for="item in items.slice(0, 5)"
+          v-for="item in items.slice(0, itemLimit)"
           :key="item.id || item.title"
           class="rounded-md border border-gray-200 bg-white/80 px-3 py-3 dark:border-gray-800 dark:bg-gray-900/60"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <p class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+              <NuxtLink
+                v-if="item.to"
+                :to="item.to"
+                class="block truncate text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
+              >
+                {{ item.title }}
+              </NuxtLink>
+              <p v-else class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
                 {{ item.title }}
               </p>
               <p v-if="item.subtitle" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
@@ -1069,8 +1140,8 @@
           </p>
         </div>
 
-        <p v-if="items.length > 5" class="text-xs text-gray-500 dark:text-gray-400">
-          Showing 5 of {{ items.length }} items.
+        <p v-if="items.length > itemLimit" class="text-xs text-gray-500 dark:text-gray-400">
+          Showing {{ itemLimit }} of {{ items.length }} items.
         </p>
       </div>
 
