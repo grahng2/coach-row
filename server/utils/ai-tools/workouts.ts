@@ -47,121 +47,295 @@ const splitsSchema = z
     'Per-split/per-interval rows, in order. EVERY split row visible on a PM5/Logbook screen or listed by the athlete MUST go here (not only in the description), so they show as split times on the workout. Give time_sec plus distance_m and/or split_sec_per_500m; watts are derived from the split when missing.'
   )
 
-export const workoutTools = (userId: string, timezone: string, aiSettings: AiSettings) => ({
-  get_recent_workouts: tool({
-    description:
-      'Get recent workouts with summary metrics (duration, TSS, intensity). Use this to see what the user has done recently.',
-    inputSchema: z.object({
-      limit: z.number().optional().default(5),
-      type: z
-        .string()
-        .optional()
-        .describe('Filter by sport type (Ride, Run, Swim, WeightTraining, etc)'),
-      days: z.number().optional().describe('Number of days to look back')
-    }),
-    execute: async ({ limit = 5, type, days }) => {
-      const where: any = {}
+/** "2k" -> ["2k", "2000m", "2000 m", "2000"]; "2000m" -> [..., "2k"]; other words unchanged. */
+export function distanceAliases(word: string): string[] {
+  const k = word.match(/^(\d+(?:\.\d+)?)k$/i)
+  const m = word.match(/^(\d{3,5})\s*m$/i) || word.match(/^(\d{3,5})$/)
+  const meters = k ? Math.round(Number(k[1]) * 1000) : m ? Number(m[1]) : null
+  if (!meters) return [word]
+  const aliases = [word, `${meters}m`, `${meters} m`, String(meters)]
+  if (meters % 500 === 0 && meters >= 1000) aliases.push(`${meters / 1000}k`)
+  return [...new Set(aliases)]
+}
 
-      if (type) {
-        where.type = { contains: type, mode: 'insensitive' }
-      }
+const withinPct = (a: number, b: number, pct: number) => Math.abs(a - b) <= pct * Math.max(a, b)
+const sportFamily = (type: string) => (isRowingWorkoutType(type) ? 'rowing' : type.toLowerCase())
 
-      if (days) {
-        where.date = { gte: getStartOfDaysAgoUTC(timezone, days) }
-      }
+/**
+ * Same sport family (Rowing/VirtualRow etc. count as one) and duration or distance within ±10%.
+ * Untyped candidates only match on distance within ±3% (duration alone is too weak a signal).
+ */
+export function isSimilarWorkout(
+  existing: { type: string | null; durationSec: number | null; distanceMeters: number | null },
+  candidate: { type?: string; durationSec: number; distanceMeters?: number }
+): boolean {
+  const distanceWithin = (pct: number) =>
+    !!(
+      existing.distanceMeters &&
+      candidate.distanceMeters &&
+      withinPct(existing.distanceMeters, candidate.distanceMeters, pct)
+    )
+  if (!candidate.type) return distanceWithin(0.03)
+  if (!existing.type || sportFamily(existing.type) !== sportFamily(candidate.type)) return false
+  if (existing.durationSec && withinPct(existing.durationSec, candidate.durationSec, 0.1))
+    return true
+  return distanceWithin(0.1)
+}
 
-      const workouts = await workoutRepository.getForUser(userId, {
-        limit,
-        orderBy: { date: 'desc' },
-        where
+// Write tools follow the user's approval setting (like the other write tools).
+export const workoutTools = (userId: string, timezone: string, aiSettings: AiSettings) => {
+  const needsApproval = async () => aiSettings?.aiRequireToolApproval ?? true
+
+  type ManualWorkoutCheckInput = {
+    date: string
+    duration_seconds: number
+    type?: string
+    distance_meters?: number
+    allow_duplicate?: boolean
+  }
+  // Same-day workouts that look like the one being logged ([] when allow_duplicate or bad date).
+  const findManualDuplicates = async (input: ManualWorkoutCheckInput) => {
+    const parsedDate = new Date(input.date)
+    if (input.allow_duplicate || Number.isNaN(parsedDate.getTime())) return []
+    const localDay = /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+      ? input.date
+      : formatUserDate(parsedDate, timezone)
+    const sameDay = await workoutRepository.getForUser(userId, {
+      startDate: getStartOfLocalDateUTC(timezone, localDay),
+      endDate: getEndOfLocalDateUTC(timezone, localDay)
+    })
+    return sameDay.filter((w) =>
+      isSimilarWorkout(w, {
+        type: input.type,
+        durationSec: input.duration_seconds,
+        distanceMeters: input.distance_meters
       })
+    )
+  }
+  // A likely duplicate executes without approval: execute then only returns possible_duplicates
+  // (no write), so the athlete isn't asked to approve twice. Called without input (approval
+  // tool listing in chat/skills.ts) it just reports the setting.
+  const manualWorkoutNeedsApproval = async (input?: ManualWorkoutCheckInput) => {
+    if (!(await needsApproval())) return false
+    if (!input) return true
+    return (await findManualDuplicates(input)).length === 0
+  }
+  return {
+    get_recent_workouts: tool({
+      description:
+        'Get recent workouts with summary metrics (duration, TSS, intensity). Use this to see what the user has done recently.',
+      inputSchema: z.object({
+        limit: z.number().optional().default(5),
+        type: z
+          .string()
+          .optional()
+          .describe('Filter by sport type (Ride, Run, Swim, WeightTraining, etc)'),
+        days: z.number().optional().describe('Number of days to look back')
+      }),
+      execute: async ({ limit = 5, type, days }) => {
+        const where: any = {}
 
-      return {
-        count: workouts.length,
-        workouts: workouts.map((w) => ({
+        if (type) {
+          where.type = { contains: type, mode: 'insensitive' }
+        }
+
+        if (days) {
+          where.date = { gte: getStartOfDaysAgoUTC(timezone, days) }
+        }
+
+        const workouts = await workoutRepository.getForUser(userId, {
+          limit,
+          orderBy: { date: 'desc' },
+          where
+        })
+
+        return {
+          count: workouts.length,
+          workouts: workouts.map((w) => ({
+            id: w.id,
+            date: formatUserDate(w.date, timezone),
+            title: w.title,
+            sport: w.source === 'strava' ? w.type : w.type, // Map types if needed
+            tags: w.tags,
+            duration: w.durationSec,
+            tss: w.tss,
+            intensity: w.intensity,
+            calories: w.calories,
+            rpe: w.rpe,
+            feel: w.feel
+          }))
+        }
+      }
+    }),
+
+    search_workouts: tool({
+      description:
+        'Search for specific workouts by title, date, or unique characteristics. Useful for finding a specific session the user is referring to. Title words are matched in any order, and distances match their aliases (2k = 2000m, 5k = 5000m).',
+      inputSchema: z.object({
+        workout_id: z.string().optional().describe('Specific workout ID if known'),
+        title_search: z.string().optional().describe('Partial title match'),
+        type: z.string().optional(),
+        date: z.string().optional().describe('Specific date (YYYY-MM-DD)'),
+        relative_position: z.enum(['last', 'prev', 'next']).optional()
+      }),
+      execute: async ({ workout_id, title_search, type, date }) => {
+        const where: any = {}
+
+        if (workout_id) where.id = workout_id
+        // Every word must match; distance words also match their aliases ("2k" finds "2000m Test").
+        const words = title_search?.trim().split(/\s+/).filter(Boolean) ?? []
+        if (words.length) {
+          where.AND = words.map((word) => ({
+            OR: distanceAliases(word).map((alias) => ({
+              title: { contains: alias, mode: 'insensitive' }
+            }))
+          }))
+        }
+        if (type) where.type = { contains: type, mode: 'insensitive' }
+        if (date) {
+          const start = getStartOfLocalDateUTC(timezone, date)
+          const end = getEndOfLocalDateUTC(timezone, date)
+
+          if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+            where.date = {
+              gte: start,
+              lte: end
+            }
+          }
+        }
+
+        const workouts = await workoutRepository.getForUser(userId, {
+          limit: 5,
+          orderBy: { date: 'desc' },
+          where
+        })
+
+        return workouts.map((w) => ({
           id: w.id,
           date: formatUserDate(w.date, timezone),
           title: w.title,
-          sport: w.source === 'strava' ? w.type : w.type, // Map types if needed
+          sport: w.type,
           tags: w.tags,
           duration: w.durationSec,
           tss: w.tss,
-          intensity: w.intensity,
-          calories: w.calories,
-          rpe: w.rpe,
-          feel: w.feel
+          calories: w.calories
         }))
       }
-    }
-  }),
-
-  search_workouts: tool({
-    description:
-      'Search for specific workouts by title, date, or unique characteristics. Useful for finding a specific session the user is referring to.',
-    inputSchema: z.object({
-      workout_id: z.string().optional().describe('Specific workout ID if known'),
-      title_search: z.string().optional().describe('Partial title match'),
-      type: z.string().optional(),
-      date: z.string().optional().describe('Specific date (YYYY-MM-DD)'),
-      relative_position: z.enum(['last', 'prev', 'next']).optional()
     }),
-    execute: async ({ workout_id, title_search, type, date }) => {
-      const where: any = {}
 
-      if (workout_id) where.id = workout_id
-      if (title_search) where.title = { contains: title_search, mode: 'insensitive' }
-      if (type) where.type = { contains: type, mode: 'insensitive' }
-      if (date) {
-        const start = getStartOfLocalDateUTC(timezone, date)
-        const end = getEndOfLocalDateUTC(timezone, date)
+    get_workout_details: tool({
+      description:
+        'Get detailed metrics for a specific workout, including summary scores, planned targets, and metadata.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to analyze')
+      }),
+      execute: async ({ workout_id }) => {
+        try {
+          const workoutRecord = (await workoutRepository.getById(workout_id, userId, {
+            include: {
+              plannedWorkout: true
+            }
+          })) as any
 
-        if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
-          where.date = {
-            gte: start,
-            lte: end
+          if (!workoutRecord) {
+            const planned = await prisma.plannedWorkout.findFirst({
+              where: { id: workout_id, userId },
+              include: {
+                trainingWeek: true
+              }
+            })
+
+            if (!planned) return { error: 'Workout not found' }
+
+            return {
+              ...planned,
+              isPlanned: true,
+              date: formatDateUTC(planned.date)
+            }
           }
-        }
-      }
 
-      const workouts = await workoutRepository.getForUser(userId, {
-        limit: 5,
-        orderBy: { date: 'desc' },
-        where
-      })
+          const workout = await attachStreamToWorkout(workoutRecord)
 
-      return workouts.map((w) => ({
-        id: w.id,
-        date: formatUserDate(w.date, timezone),
-        title: w.title,
-        sport: w.type,
-        tags: w.tags,
-        duration: w.durationSec,
-        tss: w.tss,
-        calories: w.calories
-      }))
-    }
-  }),
-
-  get_workout_details: tool({
-    description:
-      'Get detailed metrics for a specific workout, including summary scores, planned targets, and metadata.',
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to analyze')
-    }),
-    execute: async ({ workout_id }) => {
-      try {
-        const workoutRecord = (await workoutRepository.getById(workout_id, userId, {
-          include: {
-            plannedWorkout: true
+          return {
+            ...workout,
+            date: formatUserDate(workout.date, timezone),
+            streams: workout.streams
+              ? {
+                  avgPacePerKm: workout.streams.avgPacePerKm,
+                  paceVariability: workout.streams.paceVariability,
+                  hrZoneTimes: workout.streams.hrZoneTimes,
+                  powerZoneTimes: workout.streams.powerZoneTimes,
+                  paceZones: workout.streams.paceZones,
+                  pacingStrategy: workout.streams.pacingStrategy
+                }
+              : null
           }
-        })) as any
+        } catch (error: any) {
+          console.error('get_workout_details primary fetch failed', {
+            workoutId: workout_id,
+            userId,
+            error: error?.message || error
+          })
 
-        if (!workoutRecord) {
+          const fallbackWorkout = await prisma.workout.findFirst({
+            where: { id: workout_id, userId },
+            select: {
+              id: true,
+              userId: true,
+              date: true,
+              title: true,
+              type: true,
+              tags: true,
+              durationSec: true,
+              tss: true,
+              intensity: true,
+              calories: true,
+              rpe: true,
+              feel: true,
+              notes: true,
+              description: true,
+              plannedWorkoutId: true,
+              rawJson: true,
+              plannedWorkout: {
+                select: {
+                  id: true,
+                  title: true,
+                  description: true,
+                  durationSec: true,
+                  tss: true,
+                  structuredWorkout: true
+                }
+              }
+            }
+          })
+
+          if (fallbackWorkout) {
+            // CW-379: the degraded path used to select the `streams` relation
+            // directly, which reads the legacy V1 table only -- so the coach lost
+            // pace/zone context for V2-only athletes exactly when the primary
+            // path had already failed. Same repository the primary path uses, so
+            // both paths see the same generations of stream data.
+            const withStreams = await attachStreamToWorkout(fallbackWorkout)
+            return {
+              ...withStreams,
+              date: formatUserDate(fallbackWorkout.date, timezone),
+              streams: withStreams.streams
+                ? {
+                    avgPacePerKm: withStreams.streams.avgPacePerKm,
+                    paceVariability: withStreams.streams.paceVariability,
+                    hrZoneTimes: withStreams.streams.hrZoneTimes,
+                    powerZoneTimes: withStreams.streams.powerZoneTimes,
+                    paceZones: withStreams.streams.paceZones,
+                    pacingStrategy: withStreams.streams.pacingStrategy
+                  }
+                : null,
+              degraded: true
+            }
+          }
+
           const planned = await prisma.plannedWorkout.findFirst({
             where: { id: workout_id, userId },
-            include: {
-              trainingWeek: true
-            }
+            include: { trainingWeek: true }
           })
 
           if (!planned) return { error: 'Workout not found' }
@@ -169,571 +343,505 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           return {
             ...planned,
             isPlanned: true,
-            date: formatDateUTC(planned.date)
-          }
-        }
-
-        const workout = await attachStreamToWorkout(workoutRecord)
-
-        return {
-          ...workout,
-          date: formatUserDate(workout.date, timezone),
-          streams: workout.streams
-            ? {
-                avgPacePerKm: workout.streams.avgPacePerKm,
-                paceVariability: workout.streams.paceVariability,
-                hrZoneTimes: workout.streams.hrZoneTimes,
-                powerZoneTimes: workout.streams.powerZoneTimes,
-                paceZones: workout.streams.paceZones,
-                pacingStrategy: workout.streams.pacingStrategy
-              }
-            : null
-        }
-      } catch (error: any) {
-        console.error('get_workout_details primary fetch failed', {
-          workoutId: workout_id,
-          userId,
-          error: error?.message || error
-        })
-
-        const fallbackWorkout = await prisma.workout.findFirst({
-          where: { id: workout_id, userId },
-          select: {
-            id: true,
-            userId: true,
-            date: true,
-            title: true,
-            type: true,
-            tags: true,
-            durationSec: true,
-            tss: true,
-            intensity: true,
-            calories: true,
-            rpe: true,
-            feel: true,
-            notes: true,
-            description: true,
-            plannedWorkoutId: true,
-            rawJson: true,
-            plannedWorkout: {
-              select: {
-                id: true,
-                title: true,
-                description: true,
-                durationSec: true,
-                tss: true,
-                structuredWorkout: true
-              }
-            }
-          }
-        })
-
-        if (fallbackWorkout) {
-          // CW-379: the degraded path used to select the `streams` relation
-          // directly, which reads the legacy V1 table only -- so the coach lost
-          // pace/zone context for V2-only athletes exactly when the primary
-          // path had already failed. Same repository the primary path uses, so
-          // both paths see the same generations of stream data.
-          const withStreams = await attachStreamToWorkout(fallbackWorkout)
-          return {
-            ...withStreams,
-            date: formatUserDate(fallbackWorkout.date, timezone),
-            streams: withStreams.streams
-              ? {
-                  avgPacePerKm: withStreams.streams.avgPacePerKm,
-                  paceVariability: withStreams.streams.paceVariability,
-                  hrZoneTimes: withStreams.streams.hrZoneTimes,
-                  powerZoneTimes: withStreams.streams.powerZoneTimes,
-                  paceZones: withStreams.streams.paceZones,
-                  pacingStrategy: withStreams.streams.pacingStrategy
-                }
-              : null,
+            date: formatDateUTC(planned.date),
             degraded: true
           }
         }
+      }
+    }),
 
-        const planned = await prisma.plannedWorkout.findFirst({
-          where: { id: workout_id, userId },
-          include: { trainingWeek: true }
+    get_workout_analysis: tool({
+      description:
+        'Get the deep AI-generated analysis and performance scores for a specific workout. Use this when the user asks "how did I do?" or "show me the analysis for this workout".',
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to get analysis for')
+      }),
+      execute: async ({ workout_id }) => {
+        const workout = await workoutRepository.getById(workout_id, userId, {
+          select: {
+            id: true,
+            title: true,
+            date: true,
+            aiAnalysis: true,
+            aiAnalysisJson: true,
+            aiAnalysisStatus: true,
+            overallScore: true,
+            technicalScore: true,
+            effortScore: true,
+            pacingScore: true,
+            executionScore: true,
+            overallQualityExplanation: true,
+            technicalExecutionExplanation: true,
+            effortManagementExplanation: true,
+            pacingStrategyExplanation: true,
+            executionConsistencyExplanation: true
+          } as any
         })
 
-        if (!planned) return { error: 'Workout not found' }
+        if (!workout) return { error: 'Workout not found' }
+
+        const { aiAnalysis, ...analysisResult } = workout
+        const hasStructuredAnalysis =
+          workout.aiAnalysisJson !== null &&
+          typeof workout.aiAnalysisJson === 'object' &&
+          !Array.isArray(workout.aiAnalysisJson)
+
+        let queueResult: Awaited<ReturnType<typeof enqueueWorkoutAnalysis>> | undefined
+        if (workout.aiAnalysisStatus === 'NOT_STARTED' || workout.aiAnalysisStatus === 'FAILED') {
+          try {
+            queueResult = await enqueueWorkoutAnalysis({
+              workoutId: workout_id,
+              userId,
+              currentStatus: workout.aiAnalysisStatus,
+              source: 'MANUAL'
+            })
+          } catch (error: any) {
+            return {
+              ...analysisResult,
+              ...(hasStructuredAnalysis ? {} : { aiAnalysis }),
+              date: formatUserDate(workout.date, timezone),
+              message: `Deep analysis is not ready and could not be queued automatically (${error?.message || 'unknown error'}).`
+            }
+          }
+        }
 
         return {
-          ...planned,
-          isPlanned: true,
-          date: formatDateUTC(planned.date),
-          degraded: true
+          ...analysisResult,
+          ...(queueResult ? { aiAnalysisStatus: queueResult.status } : {}),
+          ...(hasStructuredAnalysis ? {} : { aiAnalysis }),
+          date: formatUserDate(workout.date, timezone),
+          ...(queueResult?.queued
+            ? {
+                analysis_queued: true,
+                analysis_run_id: queueResult.runId,
+                message:
+                  'Deep analysis was missing, so it has been queued. Summarize the available metrics now and tell the athlete to ask again shortly for the full breakdown.'
+              }
+            : {})
         }
       }
-    }
-  }),
-
-  get_workout_analysis: tool({
-    description:
-      'Get the deep AI-generated analysis and performance scores for a specific workout. Use this when the user asks "how did I do?" or "show me the analysis for this workout".',
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to get analysis for')
     }),
-    execute: async ({ workout_id }) => {
-      const workout = await workoutRepository.getById(workout_id, userId, {
-        select: {
-          id: true,
-          title: true,
-          date: true,
-          aiAnalysis: true,
-          aiAnalysisJson: true,
-          aiAnalysisStatus: true,
-          overallScore: true,
-          technicalScore: true,
-          effortScore: true,
-          pacingScore: true,
-          executionScore: true,
-          overallQualityExplanation: true,
-          technicalExecutionExplanation: true,
-          effortManagementExplanation: true,
-          pacingStrategyExplanation: true,
-          executionConsistencyExplanation: true
-        } as any
-      })
 
-      if (!workout) return { error: 'Workout not found' }
+    analyze_activity: tool({
+      description:
+        'Force a deep AI analysis of a specific completed activity. Use this when the user asks for a more detailed breakdown or if the initial analysis was missing details. This runs asynchronously and does not provide autonomous completion updates; do not claim you will proactively notify the user when it finishes.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to analyze')
+      }),
+      needsApproval: async () => aiSettings.aiRequireToolApproval,
+      execute: async ({ workout_id }) => {
+        const workout = await workoutRepository.getById(workout_id, userId)
+        if (!workout) return { error: 'Workout not found' }
 
-      const { aiAnalysis, ...analysisResult } = workout
-      const hasStructuredAnalysis =
-        workout.aiAnalysisJson !== null &&
-        typeof workout.aiAnalysisJson === 'object' &&
-        !Array.isArray(workout.aiAnalysisJson)
-
-      let queueResult: Awaited<ReturnType<typeof enqueueWorkoutAnalysis>> | undefined
-      if (workout.aiAnalysisStatus === 'NOT_STARTED' || workout.aiAnalysisStatus === 'FAILED') {
         try {
-          queueResult = await enqueueWorkoutAnalysis({
+          const result = await enqueueWorkoutAnalysis({
             workoutId: workout_id,
             userId,
             currentStatus: workout.aiAnalysisStatus,
-            source: 'MANUAL'
+            source: 'MANUAL',
+            allowReanalysis: true
           })
-        } catch (error: any) {
           return {
-            ...analysisResult,
-            ...(hasStructuredAnalysis ? {} : { aiAnalysis }),
-            date: formatUserDate(workout.date, timezone),
-            message: `Deep analysis is not ready and could not be queued automatically (${error?.message || 'unknown error'}).`
+            success: true,
+            message: result.queued
+              ? 'Workout re-analysis has been queued for processing.'
+              : `Workout analysis is already ${result.status.toLowerCase()}.`,
+            job_type: 'workout_analysis',
+            job_id: workout_id,
+            run_id: result.runId,
+            queued: result.queued
           }
+        } catch (e: any) {
+          return { error: `Failed to trigger analysis: ${e.message}` }
         }
       }
+    }),
 
-      return {
-        ...analysisResult,
-        ...(queueResult ? { aiAnalysisStatus: queueResult.status } : {}),
-        ...(hasStructuredAnalysis ? {} : { aiAnalysis }),
-        date: formatUserDate(workout.date, timezone),
-        ...(queueResult?.queued
-          ? {
-              analysis_queued: true,
-              analysis_run_id: queueResult.runId,
+    update_workout_notes: tool({
+      description:
+        'Update the personal notes/memos for a specific workout. Defaults to APPEND mode to preserve existing notes. Use REPLACE only when explicitly requested by the user.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to update notes for'),
+        notes: z.string().describe('The notes content to add or set (Markdown supported)'),
+        mode: z
+          .enum(['APPEND', 'REPLACE'])
+          .optional()
+          .describe(
+            'APPEND (default) adds to existing notes. REPLACE overwrites all existing notes.'
+          )
+      }),
+      needsApproval,
+      execute: async ({ workout_id, notes, mode = 'APPEND' }) => {
+        try {
+          const incomingNotes = notes.trim()
+          const workout = await workoutRepository.getById(workout_id, userId)
+
+          if (workout) {
+            const existingNotes = (workout.notes || '').trim()
+            const nextNotes =
+              mode === 'REPLACE'
+                ? incomingNotes
+                : existingNotes
+                  ? `${existingNotes}\n\n${incomingNotes}`
+                  : incomingNotes
+
+            await workoutRepository.update(workout_id, {
+              notes: nextNotes,
+              notesUpdatedAt: new Date()
+            })
+            return {
+              success: true,
               message:
-                'Deep analysis was missing, so it has been queued. Summarize the available metrics now and tell the athlete to ask again shortly for the full breakdown.'
+                mode === 'REPLACE'
+                  ? 'Workout notes update prepared (REPLACE).'
+                  : 'Workout notes update prepared (APPEND).'
             }
-          : {})
-      }
-    }
-  }),
+          }
 
-  analyze_activity: tool({
-    description:
-      'Force a deep AI analysis of a specific completed activity. Use this when the user asks for a more detailed breakdown or if the initial analysis was missing details. This runs asynchronously and does not provide autonomous completion updates; do not claim you will proactively notify the user when it finishes.',
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to analyze')
-    }),
-    needsApproval: async () => aiSettings.aiRequireToolApproval,
-    execute: async ({ workout_id }) => {
-      const workout = await workoutRepository.getById(workout_id, userId)
-      if (!workout) return { error: 'Workout not found' }
+          const plannedWorkout = await plannedWorkoutRepository.getById(workout_id, userId)
+          if (plannedWorkout) {
+            const existingNotes = (plannedWorkout.description || '').trim()
+            const nextNotes =
+              mode === 'REPLACE'
+                ? incomingNotes
+                : existingNotes
+                  ? `${existingNotes}\n\n${incomingNotes}`
+                  : incomingNotes
 
-      try {
-        const result = await enqueueWorkoutAnalysis({
-          workoutId: workout_id,
-          userId,
-          currentStatus: workout.aiAnalysisStatus,
-          source: 'MANUAL',
-          allowReanalysis: true
-        })
-        return {
-          success: true,
-          message: result.queued
-            ? 'Workout re-analysis has been queued for processing.'
-            : `Workout analysis is already ${result.status.toLowerCase()}.`,
-          job_type: 'workout_analysis',
-          job_id: workout_id,
-          run_id: result.runId,
-          queued: result.queued
+            await plannedWorkoutRepository.update(workout_id, userId, {
+              description: nextNotes
+            })
+            return {
+              success: true,
+              message:
+                mode === 'REPLACE'
+                  ? 'Workout notes update prepared (REPLACE).'
+                  : 'Workout notes update prepared (APPEND).'
+            }
+          }
+
+          return { error: 'Workout not found' }
+        } catch (e: any) {
+          return { error: `Failed to update notes: ${e.message}` }
         }
-      } catch (e: any) {
-        return { error: `Failed to trigger analysis: ${e.message}` }
       }
-    }
-  }),
-
-  update_workout_notes: tool({
-    description:
-      'Update the personal notes/memos for a specific workout. Defaults to APPEND mode to preserve existing notes. Use REPLACE only when explicitly requested by the user.',
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to update notes for'),
-      notes: z.string().describe('The notes content to add or set (Markdown supported)'),
-      mode: z
-        .enum(['APPEND', 'REPLACE'])
-        .optional()
-        .describe('APPEND (default) adds to existing notes. REPLACE overwrites all existing notes.')
     }),
-    needsApproval: async () => true,
-    execute: async ({ workout_id, notes, mode = 'APPEND' }) => {
-      try {
-        const incomingNotes = notes.trim()
+
+    update_workout: tool({
+      description:
+        "Update a completed workout metadata (rename/date/description/metrics/splits). Passing splits replaces the workout's split list. Use update_workout_tags for tag changes.",
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to update'),
+        title: z.string().optional().describe('New workout title'),
+        type: z.string().optional().describe('New workout type/sport'),
+        date: z.string().optional().describe('New workout date/time (ISO string or YYYY-MM-DD)'),
+        description: z
+          .string()
+          .nullable()
+          .optional()
+          .describe('Workout description. Use null to clear.'),
+        duration_seconds: z.number().optional().describe('Duration in seconds'),
+        distance_meters: z.number().nullable().optional().describe('Distance in meters'),
+        training_load: z.number().nullable().optional().describe('Training load value'),
+        tss: z.number().nullable().optional().describe('Training Stress Score'),
+        rpe: z
+          .number()
+          .int()
+          .min(1)
+          .max(10)
+          .optional()
+          .describe('Rate of perceived exertion (1-10)'),
+        feel: z.number().int().min(1).max(10).optional().describe('How the workout felt (1-10)'),
+        splits: splitsSchema
+      }),
+      needsApproval,
+      execute: async ({
+        workout_id,
+        title,
+        type,
+        date,
+        description,
+        duration_seconds,
+        distance_meters,
+        training_load,
+        tss,
+        rpe,
+        feel,
+        splits
+      }) => {
         const workout = await workoutRepository.getById(workout_id, userId)
-
-        if (workout) {
-          const existingNotes = (workout.notes || '').trim()
-          const nextNotes =
-            mode === 'REPLACE'
-              ? incomingNotes
-              : existingNotes
-                ? `${existingNotes}\n\n${incomingNotes}`
-                : incomingNotes
-
-          await workoutRepository.update(workout_id, {
-            notes: nextNotes,
-            notesUpdatedAt: new Date()
-          })
+        if (!workout) {
           return {
-            success: true,
-            message:
-              mode === 'REPLACE'
-                ? 'Workout notes update prepared (REPLACE).'
-                : 'Workout notes update prepared (APPEND).'
+            error:
+              'Completed workout not found. Planned workouts must be changed with the planned-workout tools.'
           }
         }
 
-        const plannedWorkout = await plannedWorkoutRepository.getById(workout_id, userId)
-        if (plannedWorkout) {
-          const existingNotes = (plannedWorkout.description || '').trim()
-          const nextNotes =
-            mode === 'REPLACE'
-              ? incomingNotes
-              : existingNotes
-                ? `${existingNotes}\n\n${incomingNotes}`
-                : incomingNotes
+        try {
+          const updateData: Record<string, any> = {}
+          if (title !== undefined) updateData.title = title
+          if (type !== undefined) updateData.type = type
+          if (description !== undefined) updateData.description = description
+          if (duration_seconds !== undefined) updateData.durationSec = duration_seconds
+          if (distance_meters !== undefined) updateData.distanceMeters = distance_meters
+          if (training_load !== undefined) updateData.trainingLoad = training_load
+          if (tss !== undefined) updateData.tss = tss
+          if (rpe !== undefined) {
+            updateData.rpe = rpe
+            const durationSec = duration_seconds ?? workout?.durationSec
+            if (typeof durationSec === 'number' && durationSec > 0) {
+              updateData.sessionRpe = Math.round(rpe * (durationSec / 60))
+            }
+          }
+          if (feel !== undefined) updateData.feel = feel
+          if (splits?.length) {
+            const laps = manualSplitLaps(splits, isRowingWorkoutType(type ?? workout.type))
+            updateData.rawJson = { ...((workout.rawJson as any) || {}), intervals: laps }
+          }
 
-          await plannedWorkoutRepository.update(workout_id, userId, {
-            description: nextNotes
-          })
+          if (date !== undefined) {
+            const parsedDate = new Date(date)
+            if (Number.isNaN(parsedDate.getTime())) {
+              return { error: 'Invalid date format. Use ISO date/time or YYYY-MM-DD.' }
+            }
+            updateData.date = parsedDate
+          }
+
+          if (Object.keys(updateData).length === 0) {
+            return { error: 'No fields provided to update.' }
+          }
+
+          const updatedWorkout = await workoutRepository.update(workout_id, updateData)
           return {
             success: true,
             message:
-              mode === 'REPLACE'
-                ? 'Workout notes update prepared (REPLACE).'
-                : 'Workout notes update prepared (APPEND).'
+              'Completed workout updated locally. Intervals.icu activity metrics are not changed by this action.',
+            entity_type: 'completed_workout',
+            sync_scope: 'local_only',
+            workout: {
+              id: updatedWorkout.id,
+              title: updatedWorkout.title,
+              type: updatedWorkout.type,
+              date: formatUserDate(updatedWorkout.date, timezone),
+              duration: updatedWorkout.durationSec,
+              tss: updatedWorkout.tss,
+              rpe: updatedWorkout.rpe,
+              feel: updatedWorkout.feel,
+              session_rpe: updatedWorkout.sessionRpe
+            }
           }
+        } catch (e: any) {
+          return { error: `Failed to update workout: ${e.message}` }
         }
-
-        return { error: 'Workout not found' }
-      } catch (e: any) {
-        return { error: `Failed to update notes: ${e.message}` }
       }
-    }
-  }),
-
-  update_workout: tool({
-    description:
-      "Update a completed workout metadata (rename/date/description/metrics/splits). Passing splits replaces the workout's split list. Use update_workout_tags for tag changes.",
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to update'),
-      title: z.string().optional().describe('New workout title'),
-      type: z.string().optional().describe('New workout type/sport'),
-      date: z.string().optional().describe('New workout date/time (ISO string or YYYY-MM-DD)'),
-      description: z
-        .string()
-        .nullable()
-        .optional()
-        .describe('Workout description. Use null to clear.'),
-      duration_seconds: z.number().optional().describe('Duration in seconds'),
-      distance_meters: z.number().nullable().optional().describe('Distance in meters'),
-      training_load: z.number().nullable().optional().describe('Training load value'),
-      tss: z.number().nullable().optional().describe('Training Stress Score'),
-      rpe: z.number().int().min(1).max(10).optional().describe('Rate of perceived exertion (1-10)'),
-      feel: z.number().int().min(1).max(10).optional().describe('How the workout felt (1-10)'),
-      splits: splitsSchema
     }),
-    needsApproval: async () => true,
-    execute: async ({
-      workout_id,
-      title,
-      type,
-      date,
-      description,
-      duration_seconds,
-      distance_meters,
-      training_load,
-      tss,
-      rpe,
-      feel,
-      splits
-    }) => {
-      const workout = await workoutRepository.getById(workout_id, userId)
-      if (!workout) {
-        return {
-          error:
-            'Completed workout not found. Planned workouts must be changed with the planned-workout tools.'
-        }
-      }
 
-      try {
-        const updateData: Record<string, any> = {}
-        if (title !== undefined) updateData.title = title
-        if (type !== undefined) updateData.type = type
-        if (description !== undefined) updateData.description = description
-        if (duration_seconds !== undefined) updateData.durationSec = duration_seconds
-        if (distance_meters !== undefined) updateData.distanceMeters = distance_meters
-        if (training_load !== undefined) updateData.trainingLoad = training_load
-        if (tss !== undefined) updateData.tss = tss
-        if (rpe !== undefined) {
-          updateData.rpe = rpe
-          const durationSec = duration_seconds ?? workout?.durationSec
-          if (typeof durationSec === 'number' && durationSec > 0) {
-            updateData.sessionRpe = Math.round(rpe * (durationSec / 60))
-          }
-        }
-        if (feel !== undefined) updateData.feel = feel
-        if (splits?.length) {
-          const laps = manualSplitLaps(splits, isRowingWorkoutType(type ?? workout.type))
-          updateData.rawJson = { ...((workout.rawJson as any) || {}), intervals: laps }
+    update_workout_tags: tool({
+      description:
+        'Update local tags for a completed workout. Intervals-imported tags prefixed with icu: are read-only and cannot be changed manually.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('The ID of the workout to update tags for'),
+        add_tags: z.array(z.string()).optional().describe('Local tags to add'),
+        remove_tags: z.array(z.string()).optional().describe('Tags to remove'),
+        set_local_tags: z
+          .array(z.string())
+          .optional()
+          .describe('Replace the local tag set while preserving icu: source tags'),
+        clear_local: z
+          .boolean()
+          .optional()
+          .describe('Remove all local tags while preserving icu: tags')
+      }),
+      needsApproval,
+      execute: async ({ workout_id, add_tags, remove_tags, set_local_tags, clear_local }) => {
+        const workout = await workoutRepository.getById(workout_id, userId)
+        if (!workout) return { error: 'Workout not found' }
+
+        if (
+          hasProtectedIntervalsTags(add_tags) ||
+          hasProtectedIntervalsTags(remove_tags) ||
+          hasProtectedIntervalsTags(set_local_tags)
+        ) {
+          return { error: 'Intervals tags are read-only. Only local tags can be edited.' }
         }
 
-        if (date !== undefined) {
-          const parsedDate = new Date(date)
-          if (Number.isNaN(parsedDate.getTime())) {
-            return { error: 'Invalid date format. Use ISO date/time or YYYY-MM-DD.' }
-          }
-          updateData.date = parsedDate
-        }
+        const nextTags = mergeWorkoutTags((workout.tags as string[]) || [], {
+          addLocalTags: add_tags,
+          removeTags: remove_tags,
+          setLocalTags: clear_local ? [] : set_local_tags
+        })
 
-        if (Object.keys(updateData).length === 0) {
-          return { error: 'No fields provided to update.' }
-        }
+        const updatedWorkout = await workoutRepository.update(workout_id, {
+          tags: nextTags
+        })
 
-        const updatedWorkout = await workoutRepository.update(workout_id, updateData)
         return {
           success: true,
-          message:
-            'Completed workout updated locally. Intervals.icu activity metrics are not changed by this action.',
-          entity_type: 'completed_workout',
-          sync_scope: 'local_only',
+          message: 'Workout tag update prepared successfully.',
           workout: {
             id: updatedWorkout.id,
             title: updatedWorkout.title,
-            type: updatedWorkout.type,
-            date: formatUserDate(updatedWorkout.date, timezone),
-            duration: updatedWorkout.durationSec,
-            tss: updatedWorkout.tss,
-            rpe: updatedWorkout.rpe,
-            feel: updatedWorkout.feel,
-            session_rpe: updatedWorkout.sessionRpe
+            tags: updatedWorkout.tags
           }
         }
-      } catch (e: any) {
-        return { error: `Failed to update workout: ${e.message}` }
       }
-    }
-  }),
-
-  update_workout_tags: tool({
-    description:
-      'Update local tags for a completed workout. Intervals-imported tags prefixed with icu: are read-only and cannot be changed manually.',
-    inputSchema: z.object({
-      workout_id: z.string().describe('The ID of the workout to update tags for'),
-      add_tags: z.array(z.string()).optional().describe('Local tags to add'),
-      remove_tags: z.array(z.string()).optional().describe('Tags to remove'),
-      set_local_tags: z
-        .array(z.string())
-        .optional()
-        .describe('Replace the local tag set while preserving icu: source tags'),
-      clear_local: z
-        .boolean()
-        .optional()
-        .describe('Remove all local tags while preserving icu: tags')
     }),
-    needsApproval: async () => true,
-    execute: async ({ workout_id, add_tags, remove_tags, set_local_tags, clear_local }) => {
-      const workout = await workoutRepository.getById(workout_id, userId)
-      if (!workout) return { error: 'Workout not found' }
 
-      if (
-        hasProtectedIntervalsTags(add_tags) ||
-        hasProtectedIntervalsTags(remove_tags) ||
-        hasProtectedIntervalsTags(set_local_tags)
-      ) {
-        return { error: 'Intervals tags are read-only. Only local tags can be edited.' }
-      }
-
-      const nextTags = mergeWorkoutTags((workout.tags as string[]) || [], {
-        addLocalTags: add_tags,
-        removeTags: remove_tags,
-        setLocalTags: clear_local ? [] : set_local_tags
-      })
-
-      const updatedWorkout = await workoutRepository.update(workout_id, {
-        tags: nextTags
-      })
-
-      return {
-        success: true,
-        message: 'Workout tag update prepared successfully.',
-        workout: {
-          id: updatedWorkout.id,
-          title: updatedWorkout.title,
-          tags: updatedWorkout.tags
+    create_manual_workout: tool({
+      description:
+        'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put EVERY split/interval row from the screen into `splits` (times in seconds), not only into the description. If the piece is a standard test distance/time (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) done as a max effort, also call log_rowing_test afterwards (with the new workout id) to save it as a test score. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
+      inputSchema: z.object({
+        title: z.string().describe('Workout title'),
+        date: z.string().describe('Workout date/time (ISO string or YYYY-MM-DD)'),
+        duration_seconds: z.number().int().positive().describe('Duration in seconds'),
+        type: z.string().optional().describe('Sport type (Ride, Run, Swim, WeightTraining, etc.)'),
+        description: z.string().optional().describe('Optional workout description'),
+        distance_meters: z.number().optional().describe('Distance in meters'),
+        tss: z.number().optional().describe('Training Stress Score'),
+        rpe: z
+          .number()
+          .int()
+          .min(1)
+          .max(10)
+          .optional()
+          .describe('Rate of perceived exertion (1-10)'),
+        average_watts: z.number().positive().optional().describe('Average power (W)'),
+        average_hr: z.number().int().positive().optional().describe('Average heart rate (bpm)'),
+        max_hr: z.number().int().positive().optional().describe('Max heart rate (bpm)'),
+        average_cadence: z
+          .number()
+          .positive()
+          .optional()
+          .describe('Average cadence; stroke rate (spm) for rowing'),
+        planned_workout_id: z
+          .string()
+          .optional()
+          .describe('Optional planned workout ID to mark as completed'),
+        splits: splitsSchema,
+        allow_duplicate: z
+          .boolean()
+          .optional()
+          .describe(
+            'Set true only after the athlete confirmed this is a separate session from the possible_duplicates returned earlier'
+          )
+      }),
+      needsApproval: manualWorkoutNeedsApproval,
+      execute: async ({
+        title,
+        date,
+        duration_seconds,
+        type,
+        description,
+        distance_meters,
+        tss,
+        rpe,
+        average_watts,
+        average_hr,
+        max_hr,
+        average_cadence,
+        planned_workout_id,
+        splits,
+        allow_duplicate
+      }) => {
+        const parsedDate = new Date(date)
+        if (Number.isNaN(parsedDate.getTime())) {
+          return { error: 'Invalid date format. Use ISO date/time or YYYY-MM-DD.' }
         }
-      }
-    }
-  }),
 
-  create_manual_workout: tool({
-    description:
-      'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put EVERY split/interval row from the screen into `splits` (times in seconds), not only into the description. If the piece is a standard test distance/time (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) done as a max effort, also call log_rowing_test afterwards (with the new workout id) to save it as a test score. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
-    inputSchema: z.object({
-      title: z.string().describe('Workout title'),
-      date: z.string().describe('Workout date/time (ISO string or YYYY-MM-DD)'),
-      duration_seconds: z.number().int().positive().describe('Duration in seconds'),
-      type: z.string().optional().describe('Sport type (Ride, Run, Swim, WeightTraining, etc.)'),
-      description: z.string().optional().describe('Optional workout description'),
-      distance_meters: z.number().optional().describe('Distance in meters'),
-      tss: z.number().optional().describe('Training Stress Score'),
-      rpe: z.number().int().min(1).max(10).optional().describe('Rate of perceived exertion (1-10)'),
-      average_watts: z.number().positive().optional().describe('Average power (W)'),
-      average_hr: z.number().int().positive().optional().describe('Average heart rate (bpm)'),
-      max_hr: z.number().int().positive().optional().describe('Max heart rate (bpm)'),
-      average_cadence: z
-        .number()
-        .positive()
-        .optional()
-        .describe('Average cadence; stroke rate (spm) for rowing'),
-      planned_workout_id: z
-        .string()
-        .optional()
-        .describe('Optional planned workout ID to mark as completed'),
-      splits: splitsSchema
-    }),
-    needsApproval: async () => true,
-    execute: async ({
-      title,
-      date,
-      duration_seconds,
-      type,
-      description,
-      distance_meters,
-      tss,
-      rpe,
-      average_watts,
-      average_hr,
-      max_hr,
-      average_cadence,
-      planned_workout_id,
-      splits
-    }) => {
-      const parsedDate = new Date(date)
-      if (Number.isNaN(parsedDate.getTime())) {
-        return { error: 'Invalid date format. Use ISO date/time or YYYY-MM-DD.' }
-      }
-
-      try {
-        const workout = await workoutRepository.create({
-          userId,
-          externalId: `manual-${Date.now()}`,
-          source: 'manual',
-          title,
-          description: description || null,
-          type: type || 'Activity',
-          date: parsedDate,
-          durationSec: duration_seconds,
-          distanceMeters: distance_meters ?? null,
-          tss: tss ?? null,
-          rpe: rpe ?? null,
-          sessionRpe: rpe ? Math.round(rpe * (duration_seconds / 60)) : null,
-          averageWatts: average_watts ? Math.round(average_watts) : null,
-          averageHr: average_hr ?? null,
-          maxHr: max_hr ?? null,
-          averageCadence: average_cadence ? Math.round(average_cadence) : null,
-          averageSpeed: distance_meters ? distance_meters / duration_seconds : null,
-          plannedWorkoutId: planned_workout_id || null,
-          ...(splits?.length
-            ? { rawJson: { intervals: manualSplitLaps(splits, isRowingWorkoutType(type)) } }
-            : {})
+        const duplicates = await findManualDuplicates({
+          date,
+          duration_seconds,
+          type,
+          distance_meters,
+          allow_duplicate
         })
-
-        try {
-          await calculateWorkoutStress(workout.id, userId)
-        } catch (error) {
-          console.error('Error calculating workout stress metrics:', error)
+        if (duplicates.length) {
+          return {
+            created: false,
+            possible_duplicates: duplicates.map((w) => ({
+              id: w.id,
+              title: w.title,
+              type: w.type,
+              source: w.source,
+              date: formatUserDate(w.date, timezone, 'yyyy-MM-dd HH:mm'),
+              duration_seconds: w.durationSec,
+              distance_meters: w.distanceMeters
+            })),
+            message:
+              'Not logged: this looks like a session that is already saved. Ask the athlete whether it is the same session (then update or merge that workout instead) or a separate one (then call create_manual_workout again with allow_duplicate: true).'
+          }
         }
 
-        if (planned_workout_id) {
-          await prisma.plannedWorkout.update({
-            where: { id: planned_workout_id, userId },
-            data: {
-              completed: true,
-              completionStatus: 'COMPLETED'
-            }
+        try {
+          const workout = await workoutRepository.create({
+            userId,
+            externalId: `manual-${Date.now()}`,
+            source: 'manual',
+            title,
+            description: description || null,
+            type: type || 'Activity',
+            date: parsedDate,
+            durationSec: duration_seconds,
+            distanceMeters: distance_meters ?? null,
+            tss: tss ?? null,
+            rpe: rpe ?? null,
+            sessionRpe: rpe ? Math.round(rpe * (duration_seconds / 60)) : null,
+            averageWatts: average_watts ? Math.round(average_watts) : null,
+            averageHr: average_hr ?? null,
+            maxHr: max_hr ?? null,
+            averageCadence: average_cadence ? Math.round(average_cadence) : null,
+            averageSpeed: distance_meters ? distance_meters / duration_seconds : null,
+            plannedWorkoutId: planned_workout_id || null,
+            ...(splits?.length
+              ? { rawJson: { intervals: manualSplitLaps(splits, isRowingWorkoutType(type)) } }
+              : {})
           })
-        }
 
-        try {
-          if (await isNutritionTrackingEnabled(userId)) {
-            await metabolicService.calculateFuelingPlanForDate(userId, workout.date, {
-              persist: true
+          try {
+            await calculateWorkoutStress(workout.id, userId)
+          } catch (error) {
+            console.error('Error calculating workout stress metrics:', error)
+          }
+
+          if (planned_workout_id) {
+            await prisma.plannedWorkout.update({
+              where: { id: planned_workout_id, userId },
+              data: {
+                completed: true,
+                completionStatus: 'COMPLETED'
+              }
             })
           }
-        } catch (err) {
-          console.error('[ManualWorkoutCreate] Failed to trigger regeneration:', err)
-        }
 
-        return {
-          success: true,
-          message: 'Manual workout logged successfully.',
-          workout: {
-            id: workout.id,
-            title: workout.title,
-            type: workout.type,
-            date: formatUserDate(workout.date, timezone),
-            duration_seconds: workout.durationSec,
-            distance_meters: workout.distanceMeters,
-            tss: workout.tss,
-            rpe: workout.rpe,
-            splits_saved: (workout.rawJson as any)?.intervals?.length ?? 0
+          try {
+            if (await isNutritionTrackingEnabled(userId)) {
+              await metabolicService.calculateFuelingPlanForDate(userId, workout.date, {
+                persist: true
+              })
+            }
+          } catch (err) {
+            console.error('[ManualWorkoutCreate] Failed to trigger regeneration:', err)
           }
-        }
-      } catch (e: any) {
-        return { error: `Failed to create manual workout: ${e.message}` }
-      }
-    }
-  }),
 
-  get_workout_streams: tool({
-    description:
-      'Get raw stream data (heart rate, power, cadence) for a workout. Use sparingly for deep analysis.',
-    inputSchema: z.object({
-      workout_id: z.string(),
-      include_streams: z
-        .array(z.string())
-        .optional()
-        .describe('List of streams: "watts", "heartrate", "cadence"'),
-      sample_rate: z.number().optional().describe('Sample every N seconds (default 1)')
-    }),
-    execute: async () => {
-      return {
-        message:
-          'Stream access restricted for performance. Use get_workout_details for summary metrics.'
+          return {
+            success: true,
+            message: 'Manual workout logged successfully.',
+            workout: {
+              id: workout.id,
+              title: workout.title,
+              type: workout.type,
+              date: formatUserDate(workout.date, timezone),
+              duration_seconds: workout.durationSec,
+              distance_meters: workout.distanceMeters,
+              tss: workout.tss,
+              rpe: workout.rpe,
+              splits_saved: (workout.rawJson as any)?.intervals?.length ?? 0
+            }
+          }
+        } catch (e: any) {
+          return { error: `Failed to create manual workout: ${e.message}` }
+        }
       }
-    }
-  })
-})
+    })
+  }
+}

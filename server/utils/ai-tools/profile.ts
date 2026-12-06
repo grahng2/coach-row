@@ -7,6 +7,34 @@ import { prisma } from '../../utils/db'
 import { getStartOfDaysAgoUTC, getEndOfDayUTC } from '../../utils/date'
 import { LBS_TO_KG } from '../number'
 import type { AiSettings } from '../ai-user-settings'
+import {
+  isRowingSportProfile,
+  resolveRowingZones,
+  formatRowingZoneLines,
+  formatDurationClock,
+  formatRowingPace
+} from '../../../shared/rowing'
+
+/** Rowing extras for a sport profile: 2k reference + zones as split · W · spm · HR (no hand conversion needed). */
+function rowingProfileExtras(s: any) {
+  if (!isRowingSportProfile(s.types)) return {}
+  const twoKSec = Number(s.zoneConfiguration?.rowing2kSec) || null
+  const zones = resolveRowingZones({
+    powerZones: s.powerZones,
+    hrZones: s.hrZones,
+    twoKSec,
+    maxHr: s.maxHr
+  })
+  return {
+    rowing_2k: twoKSec
+      ? `${formatDurationClock(twoKSec)} (${formatRowingPace(twoKSec / 4)})`
+      : null,
+    rowing_zones:
+      zones.powerZones || zones.hrZones
+        ? formatRowingZoneLines(zones.powerZones, zones.hrZones)
+        : null
+  }
+}
 
 export const profileTools = (userId: string, timezone: string, aiSettings: AiSettings) => ({
   get_user_profile: tool({
@@ -156,7 +184,7 @@ export const profileTools = (userId: string, timezone: string, aiSettings: AiSet
 
   get_sport_settings: tool({
     description:
-      'Get sport-specific profiles (e.g. Cycling vs Running FTP/Zones). Use this when the user asks about their sport settings or zones.',
+      'Get sport-specific profiles (e.g. Rowing vs Cycling FTP/Zones). Use this when the user asks about their sport settings or zones. Rowing profiles include the 2k reference and each zone as split /500m · watts · spm · HR, already converted: quote them, do not recompute.',
     inputSchema: z.object({}),
     execute: async () => {
       const settings = await sportSettingsRepository.getByUserId(userId)
@@ -171,7 +199,8 @@ export const profileTools = (userId: string, timezone: string, aiSettings: AiSet
           max_hr: s.maxHr,
           lthr: s.lthr,
           threshold_pace: s.thresholdPace,
-          source: s.source
+          source: s.source,
+          ...rowingProfileExtras(s)
         }))
       }
     }
@@ -179,10 +208,10 @@ export const profileTools = (userId: string, timezone: string, aiSettings: AiSet
 
   update_sport_settings: tool({
     description:
-      'Update or create a sport-specific profile. Use this to change FTP, zones, or threshold pace for a specific sport like Cycling or Running.',
+      'Update an existing sport profile (pass its id from get_sport_settings) or create a new one (name and types required). Changes FTP, max HR, LTHR, resting HR, threshold pace, name or types. It does NOT set rowing zones or the 2k reference: use apply_rowing_zones or log_rowing_test for that. Never call it just to read or check settings; use get_sport_settings.',
     inputSchema: z.object({
       id: z.string().optional().describe('Profile ID if updating existing, omit for new'),
-      name: z.string().optional().describe('Name of the profile (e.g. Cycling, Running)'),
+      name: z.string().optional().describe('Name of the profile (e.g. Rowing, Running)'),
       types: z.array(z.string()).optional().describe('Activity types using this profile'),
       ftp: z.number().optional(),
       maxHr: z.number().optional(),
@@ -193,12 +222,29 @@ export const profileTools = (userId: string, timezone: string, aiSettings: AiSet
     needsApproval: async () => aiSettings.aiRequireToolApproval,
     execute: async (data) => {
       try {
-        // Prepare payload for repo (expects array of objects)
-        const payload = {
-          ...data,
-          source: data.id ? undefined : 'manual' // Mark as manual if new
+        const { id, ...fields } = data
+        const changed = Object.fromEntries(
+          Object.entries(fields).filter(([, v]) => v !== undefined && v !== null)
+        )
+        if (!Object.keys(changed).length) {
+          return {
+            error:
+              'No fields to change. To read settings use get_sport_settings; rowing zones/2k use apply_rowing_zones or log_rowing_test.'
+          }
+        }
+        if (id) {
+          const owned = await sportSettingsRepository.getByUserId(userId)
+          if (!owned.some((s: any) => s.id === id)) {
+            return { error: `Sport profile ${id} not found. Use get_sport_settings for valid ids.` }
+          }
+        } else if (!changed.name || !(changed.types as string[] | undefined)?.length) {
+          return {
+            error:
+              'Creating a sport profile needs name and types. To update an existing one pass its id (from get_sport_settings).'
+          }
         }
 
+        const payload = id ? { id, ...changed } : { ...changed, source: 'manual' }
         const results = await sportSettingsRepository.upsertSettings(userId, [payload])
         const updated = results[0]
 
@@ -208,7 +254,8 @@ export const profileTools = (userId: string, timezone: string, aiSettings: AiSet
 
         return {
           success: true,
-          message: `Sport profile "${updated.name}" updated successfully.`,
+          message: `Sport profile "${updated.name}" ${id ? 'updated' : 'created'}.`,
+          updated_fields: Object.keys(changed),
           profile: {
             id: updated.id,
             name: updated.name,

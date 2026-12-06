@@ -17,6 +17,8 @@ import { temporalTools } from './ai-tools/temporal'
 import { summaryTools } from './ai-tools/summary'
 import { integrationTools } from './ai-tools/integrations'
 import { rowingTestTools } from './ai-tools/rowing-tests'
+import { workoutDataTools } from './ai-tools/workout-data'
+import { goalTools } from './ai-tools/goals'
 import type { AiSettings } from './ai-user-settings'
 import type { ChatToolExecutionContext } from './chat/turns'
 import { wrapChatToolsForExecution } from './chat/tool-execution'
@@ -71,7 +73,9 @@ export const getToolsWithContext = (
     ...temporalTools(userId, timezone),
     ...summaryTools(userId, timezone),
     ...integrationTools(userId),
-    ...rowingTestTools(userId)
+    ...rowingTestTools(userId, settings),
+    ...workoutDataTools(userId, timezone, settings),
+    ...goalTools(userId, timezone, settings)
   }
 
   const filteredTools = filterChatToolsForChat(tools)

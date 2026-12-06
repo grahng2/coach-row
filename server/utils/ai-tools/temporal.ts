@@ -9,13 +9,13 @@ import {
 export const temporalTools = (_userId: string, timezone: string) => ({
   resolve_temporal_reference: tool({
     description:
-      'Resolve relative date phrases and simple date arithmetic into a mathematically valid calendar date. Use this before any date-sensitive write when the user said things like "yesterday", "last night", "day before yesterday", "next Monday", or when you need to add/subtract days from a known YYYY-MM-DD date.',
+      'Resolve relative date phrases (English or Swedish) and simple date arithmetic into a mathematically valid calendar date. Use this before any date-sensitive write when the user said things like "yesterday"/"igår", "last night", "next Monday"/"på måndag", "i måndags", "30 days ago"/"för 2 veckor sedan", "30 november", "2026-11-28", or when you need to add/subtract days from a known YYYY-MM-DD date. Week phrases ("week 49"/"vecka 49", "last week"/"förra veckan") return the Monday as resolved_date plus range_end_date (Sunday).',
     inputSchema: z.object({
       reference: z
         .string()
         .optional()
         .describe(
-          'Relative phrase like "yesterday", "last night", "day before yesterday", or "next Monday".'
+          'Phrase like "yesterday", "igår", "next Monday", "i måndags", "3 weeks ago", "30 november", "vecka 49", or a YYYY-MM-DD date.'
         ),
       base_date: z
         .string()
@@ -61,6 +61,7 @@ export const temporalTools = (_userId: string, timezone: string) => ({
           reference,
           base_date: resolved.baseDateString,
           resolved_date: resolved.resolvedDateString,
+          range_end_date: resolved.rangeEndDateString,
           timezone,
           assumed_time_of_day: resolved.assumedTimeOfDay,
           explanation: `Resolved "${reference}" relative to ${resolved.baseDateString}.`

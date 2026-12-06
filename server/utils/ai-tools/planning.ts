@@ -17,8 +17,6 @@ import {
   getUserLocalDate,
   formatUserDate,
   formatDateUTC,
-  getStartOfLocalDateUTC,
-  getEndOfLocalDateUTC,
   parseCalendarDate,
   buildInvalidCalendarDateResult
 } from '../../utils/date'
@@ -475,28 +473,125 @@ const trainingWeekUpdateSchema = trainingWeekLookupBaseSchema
     message: 'Provide either week_id or workout_id'
   })
 
+const updatePlannedWorkoutSchema = z.object({
+  workout_id: z.string(),
+  date: z.string().optional(),
+  time_of_day: z.string().optional().describe('Time in HH:mm format'),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  type: z.string().optional(),
+  duration_minutes: z.number().optional(),
+  tss: z.number().optional(),
+  generate_structure: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set to true to regenerate structured intervals after the update. Defaults to false — use only when duration, type, intensity, or structure changed, or the user asked to rebuild intervals.'
+    ),
+  targeting_override: targetingOverrideSchema.describe(
+    'Optional per-workout targeting override for this regeneration only (does not change profile defaults).'
+  )
+})
+
+type UpdatePlannedWorkoutArgs = z.infer<typeof updatePlannedWorkoutSchema>
+
+const BULK_UPDATE_MAX = 60
+
+// Shared by update_planned_workout and bulk_update_planned_workouts.
+async function updatePlannedWorkout(userId: string, args: UpdatePlannedWorkoutArgs) {
+  const shouldRegenerateStructure = args.generate_structure === true
+
+  // 0. Quota Check
+  if (shouldRegenerateStructure) {
+    await checkQuota(userId, 'generate_structured_workout')
+  }
+
+  const existing = await plannedWorkoutRepository.getById(args.workout_id, userId, {
+    select: { id: true, syncStatus: true, title: true, type: true }
+  })
+  if (!existing) return { success: false, error: 'Planned workout not found' }
+
+  const nextSyncStatus = getPendingSyncStatus((existing as any).syncStatus)
+  const data: any = {}
+  if (args.title !== undefined) data.title = args.title
+  if (args.description !== undefined) data.description = args.description
+  if (args.type !== undefined) data.type = args.type
+  if (args.time_of_day !== undefined) data.startTime = args.time_of_day
+  if (args.duration_minutes !== undefined) {
+    data.durationSec = args.duration_minutes * 60
+  }
+  if (args.tss !== undefined) data.tss = args.tss
+  if (args.date) {
+    const parsedDate = parsePlanningDateInput('date', args.date, args)
+    if ('error' in parsedDate) return parsedDate.error
+    data.date = parsedDate.date
+  }
+  data.modifiedLocally = true
+  data.syncStatus = nextSyncStatus
+  data.syncError = null
+
+  const workout = await plannedWorkoutRepository.update(args.workout_id, userId, data)
+
+  let structureStatus: StructureGenerationStatus = 'skipped'
+  let structureError: string | undefined
+  let runId: string | undefined
+  if (shouldRegenerateStructure) {
+    try {
+      const queued = await enqueuePlannedWorkoutStructureGeneration({
+        userId,
+        plannedWorkoutId: workout.id,
+        targetingOverride: args.targeting_override || null,
+        source: 'chat'
+      })
+      if (queued.status !== 'queued') throw new Error(queued.error)
+      structureStatus = 'queued'
+      runId = queued.runId
+    } catch (e) {
+      console.error('Failed to trigger structured workout regeneration:', e)
+      structureStatus = 'failed'
+      structureError = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  // Surface what a rename/retype overwrote so the model can notice a wrong target.
+  const prev = existing as { title?: string | null; type?: string | null }
+  const identityChanged =
+    (args.title !== undefined && args.title !== prev.title) ||
+    (args.type !== undefined && args.type !== prev.type)
+
+  return {
+    success: true,
+    workout_id: workout.id,
+    ...(identityChanged ? { previous: { title: prev.title, type: prev.type } } : {}),
+    ...(shouldRegenerateStructure ? { structure_generation: structureStatus } : {}),
+    ...(runId ? { run_id: runId } : {}),
+    ...(structureError ? { structure_error: structureError } : {}),
+    status: nextSyncStatus === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : 'QUEUED_FOR_SYNC'
+  }
+}
+
 export const planningTools = (userId: string, timezone: string, aiSettings: AiSettings) => ({
   get_planned_workouts: tool({
     description: 'Get a list of planned workouts for a specific date range.',
     inputSchema: z.object({
       start_date: z.string().optional().describe('YYYY-MM-DD (defaults to today)'),
       end_date: z.string().optional().describe('YYYY-MM-DD'),
-      limit: z.number().optional().default(20)
+      limit: z.number().int().min(1).max(200).optional().default(60)
     }),
     execute: async ({ start_date, end_date, limit }) => {
-      const start = start_date
-        ? getStartOfLocalDateUTC(timezone, start_date)
-        : getUserLocalDate(timezone)
-      const end = end_date ? getEndOfLocalDateUTC(timezone, end_date) : undefined
+      // PlannedWorkout.date is a calendar date (UTC midnight): compare in UTC, not local time,
+      // or Europe/Stockholm pulls in the previous day.
+      const start = start_date ? new Date(`${start_date}T00:00:00Z`) : getUserLocalDate(timezone)
+      const end = end_date ? new Date(`${end_date}T23:59:59.999Z`) : undefined
 
-      const workouts = await plannedWorkoutRepository.list(userId, {
-        startDate: start,
-        endDate: end,
-        limit
-      })
+      // ponytail: loads the whole range to get an exact total; plan ranges are small.
+      const all = await plannedWorkoutRepository.list(userId, { startDate: start, endDate: end })
+      const workouts = all.slice(0, limit)
 
       return {
         count: workouts.length,
+        total: all.length,
+        has_more: all.length > workouts.length,
         workouts: workouts.map((w) => ({
           id: w.id,
           date: formatDateUTC(w.date),
@@ -517,9 +612,10 @@ export const planningTools = (userId: string, timezone: string, aiSettings: AiSe
       query: z.string().describe('Search term for title or description'),
       type: z.string().optional(),
       start_date: z.string().optional().describe('YYYY-MM-DD'),
-      end_date: z.string().optional().describe('YYYY-MM-DD')
+      end_date: z.string().optional().describe('YYYY-MM-DD'),
+      limit: z.number().int().min(1).max(200).optional().default(60)
     }),
-    execute: async ({ query, type, start_date, end_date }) => {
+    execute: async ({ query, type, start_date, end_date, limit }) => {
       const start = start_date ? new Date(`${start_date}T00:00:00Z`) : undefined
       const end = end_date ? new Date(`${end_date}T00:00:00Z`) : undefined
 
@@ -534,22 +630,27 @@ export const planningTools = (userId: string, timezone: string, aiSettings: AiSe
         where.type = { contains: type, mode: 'insensitive' }
       }
 
-      const workouts = await plannedWorkoutRepository.list(userId, {
+      const all = await plannedWorkoutRepository.list(userId, {
         startDate: start,
         endDate: end,
-        where,
-        limit: 10
+        where
       })
+      const workouts = all.slice(0, limit)
 
-      return workouts.map((w) => ({
-        id: w.id,
-        date: formatDateUTC(w.date),
-        time: w.startTime,
-        title: w.title,
-        type: w.type,
-        duration: w.durationSec ? Math.round(w.durationSec / 60) + ' min' : undefined,
-        description: w.description
-      }))
+      return {
+        count: workouts.length,
+        total: all.length,
+        has_more: all.length > workouts.length,
+        workouts: workouts.map((w) => ({
+          id: w.id,
+          date: formatDateUTC(w.date),
+          time: w.startTime,
+          title: w.title,
+          type: w.type,
+          duration: w.durationSec ? Math.round(w.durationSec / 60) + ' min' : undefined,
+          description: w.description
+        }))
+      }
     }
   }),
 
@@ -1207,88 +1308,125 @@ export const planningTools = (userId: string, timezone: string, aiSettings: AiSe
   update_planned_workout: tool({
     description:
       'Update an existing planned workout (rename, reschedule, etc). If updating the date from a relative phrase, first call `resolve_temporal_reference` and use its `resolved_date`.',
+    inputSchema: updatePlannedWorkoutSchema,
+    needsApproval: async () => aiSettings.aiRequireToolApproval,
+    execute: async (args) => updatePlannedWorkout(userId, args)
+  }),
+
+  bulk_update_planned_workouts: tool({
+    description:
+      'Apply the same change to every planned workout in a date range that matches a filter (e.g. "make all weekday rowing sessions 90 min"). Always call with dry_run: true first to see the matches and check that no unrelated sessions (other sports, strength) are included, then call again without dry_run, passing the same range and the dry run\'s match ids as `ids` so exactly those sessions change. Never use ids from other messages. Completed sessions are skipped unless include_completed is true. At most ' +
+      BULK_UPDATE_MAX +
+      ' sessions per call; narrow the range or filter for more. Date changes are not supported; use reschedule_planned_workout.',
     inputSchema: z.object({
-      workout_id: z.string(),
-      date: z.string().optional(),
-      time_of_day: z.string().optional().describe('Time in HH:mm format'),
-      title: z.string().optional(),
-      description: z.string().optional(),
-      type: z.string().optional(),
-      duration_minutes: z.number().optional(),
-      tss: z.number().optional(),
-      generate_structure: z
+      start_date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .describe('YYYY-MM-DD, inclusive'),
+      end_date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .describe('YYYY-MM-DD, inclusive'),
+      filter: z
+        .object({
+          type: z
+            .string()
+            .optional()
+            .describe('Exact workout type, e.g. Rowing, Ride, WeightTraining'),
+          title_contains: z.string().optional().describe('Case-insensitive title substring'),
+          weekdays: z
+            .array(z.number().int().min(1).max(7))
+            .optional()
+            .describe('ISO weekdays: 1=Mon … 7=Sun')
+        })
+        .optional(),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe('Only these planned workout ids (from the dry run), still limited to the range'),
+      include_completed: z
         .boolean()
         .optional()
-        .describe(
-          'Set to true to regenerate structured intervals after the update. Defaults to false — use only when duration, type, intensity, or structure changed, or the user asked to rebuild intervals.'
-        ),
-      targeting_override: targetingOverrideSchema.describe(
-        'Optional per-workout targeting override for this regeneration only (does not change profile defaults).'
-      )
+        .describe('Also change completed sessions (default false)'),
+      changes: updatePlannedWorkoutSchema.omit({ workout_id: true, date: true }),
+      dry_run: z.boolean().optional().describe('Only list matches, change nothing')
     }),
-    needsApproval: async () => aiSettings.aiRequireToolApproval,
-    execute: async (args) => {
-      const shouldRegenerateStructure = args.generate_structure === true
-
-      // 0. Quota Check
-      if (shouldRegenerateStructure) {
-        await checkQuota(userId, 'generate_structured_workout')
+    needsApproval: async ({ dry_run }) => !dry_run && aiSettings.aiRequireToolApproval,
+    execute: async ({ start_date, end_date, filter, ids, include_completed, changes, dry_run }) => {
+      const changedFields = Object.entries(changes)
+        .filter(([, v]) => v !== undefined)
+        .map(([k]) => k)
+      if (
+        !dry_run &&
+        !changedFields.some((k) => k !== 'generate_structure' && k !== 'targeting_override')
+      ) {
+        return { success: false, error: 'No changes given' }
       }
 
-      const existing = await plannedWorkoutRepository.getById(args.workout_id, userId, {
-        select: { id: true, syncStatus: true }
+      const where: any = {}
+      if (filter?.type) where.type = { equals: filter.type, mode: 'insensitive' }
+      if (filter?.title_contains) {
+        where.title = { contains: filter.title_contains, mode: 'insensitive' }
+      }
+      // Planned workout dates are stored as UTC-midnight calendar dates.
+      const workouts = await plannedWorkoutRepository.list(userId, {
+        startDate: new Date(`${start_date}T00:00:00Z`),
+        endDate: new Date(`${end_date}T23:59:59.999Z`),
+        where
       })
-      if (!existing) return { success: false, error: 'Planned workout not found' }
+      // list() is scoped to userId, so ids from another user never match.
+      const matches = workouts.filter(
+        (w) =>
+          (!filter?.weekdays?.length || filter.weekdays.includes(w.date.getUTCDay() || 7)) &&
+          (!ids || ids.includes(w.id)) &&
+          (include_completed || !(w.completed || w.completionStatus === 'COMPLETED'))
+      )
+      const summary = (w: (typeof matches)[number]) => ({
+        id: w.id,
+        date: formatDateUTC(w.date),
+        title: w.title,
+        type: w.type,
+        duration: w.durationSec ? Math.round(w.durationSec / 60) + ' min' : undefined
+      })
 
-      const nextSyncStatus = getPendingSyncStatus((existing as any).syncStatus)
-      const data: any = {}
-      if (args.title !== undefined) data.title = args.title
-      if (args.description !== undefined) data.description = args.description
-      if (args.type !== undefined) data.type = args.type
-      if (args.time_of_day !== undefined) data.startTime = args.time_of_day
-      if (args.duration_minutes !== undefined) {
-        data.durationSec = args.duration_minutes * 60
-      }
-      if (args.tss !== undefined) data.tss = args.tss
-      if (args.date) {
-        const parsedDate = parsePlanningDateInput('date', args.date, args)
-        if ('error' in parsedDate) return parsedDate.error
-        data.date = parsedDate.date
-      }
-      data.modifiedLocally = true
-      data.syncStatus = nextSyncStatus
-      data.syncError = null
-
-      const workout = await plannedWorkoutRepository.update(args.workout_id, userId, data)
-
-      let structureStatus: StructureGenerationStatus = 'skipped'
-      let structureError: string | undefined
-      let runId: string | undefined
-      if (shouldRegenerateStructure) {
-        try {
-          const queued = await enqueuePlannedWorkoutStructureGeneration({
-            userId,
-            plannedWorkoutId: workout.id,
-            targetingOverride: args.targeting_override || null,
-            source: 'chat'
-          })
-          if (queued.status !== 'queued') throw new Error(queued.error)
-          structureStatus = 'queued'
-          runId = queued.runId
-        } catch (e) {
-          console.error('Failed to trigger structured workout regeneration:', e)
-          structureStatus = 'failed'
-          structureError = e instanceof Error ? e.message : String(e)
+      if (dry_run) {
+        return {
+          dry_run: true,
+          count: matches.length,
+          changes: changedFields,
+          matches: matches.map(summary)
         }
       }
 
+      if (matches.length > BULK_UPDATE_MAX) {
+        return {
+          success: false,
+          count: matches.length,
+          error: `${matches.length} sessions match; at most ${BULK_UPDATE_MAX} can be changed at once. Narrow the date range or filter.`
+        }
+      }
+
+      const results: Array<Record<string, unknown>> = []
+      for (const w of matches) {
+        try {
+          const r = await updatePlannedWorkout(userId, { ...changes, workout_id: w.id })
+          // summary(w) is the pre-update row: label its duration as previous, not current.
+          const { duration: previous_duration, ...before } = summary(w)
+          results.push({ ...before, previous_duration, ...r })
+        } catch (e) {
+          results.push({
+            ...summary(w),
+            success: false,
+            error: e instanceof Error ? e.message : String(e)
+          })
+        }
+      }
       return {
-        success: true,
-        workout_id: workout.id,
-        ...(shouldRegenerateStructure ? { structure_generation: structureStatus } : {}),
-        ...(runId ? { run_id: runId } : {}),
-        ...(structureError ? { structure_error: structureError } : {}),
-        status: nextSyncStatus === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : 'QUEUED_FOR_SYNC'
+        success: results.every((r) => r.success),
+        count: results.length,
+        updated: results.filter((r) => r.success).length,
+        changes: changedFields,
+        results
       }
     }
   }),
@@ -1332,8 +1470,8 @@ export const planningTools = (userId: string, timezone: string, aiSettings: AiSe
         if ('error' in parsedCurrentDate) return parsedCurrentDate.error
 
         const candidates = await plannedWorkoutRepository.list(userId, {
-          startDate: getStartOfLocalDateUTC(timezone, args.current_date),
-          endDate: getEndOfLocalDateUTC(timezone, args.current_date),
+          startDate: new Date(`${args.current_date}T00:00:00Z`),
+          endDate: new Date(`${args.current_date}T23:59:59.999Z`),
           limit: 50
         })
 

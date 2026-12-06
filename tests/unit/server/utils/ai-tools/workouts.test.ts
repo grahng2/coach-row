@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { workoutTools } from '../../../../../server/utils/ai-tools/workouts'
+import {
+  workoutTools,
+  distanceAliases,
+  isSimilarWorkout
+} from '../../../../../server/utils/ai-tools/workouts'
 import { workoutRepository } from '../../../../../server/utils/repositories/workoutRepository'
 import { prisma } from '../../../../../server/utils/db'
 
@@ -209,7 +213,7 @@ describe('workoutTools', () => {
           limit: 5,
           orderBy: { date: 'desc' },
           where: expect.objectContaining({
-            title: { contains: 'Blur', mode: 'insensitive' },
+            AND: [{ OR: [{ title: { contains: 'Blur', mode: 'insensitive' } }] }],
             date: {
               gte: new Date('2025-07-29T00:00:00.000Z'),
               lte: new Date('2025-07-29T23:59:59.999Z')
@@ -360,6 +364,87 @@ describe('workoutTools', () => {
           'Completed workout not found. Planned workouts must be changed with the planned-workout tools.'
       })
       expect(workoutRepository.update).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('search aliases, duplicate check, approval', () => {
+    it('maps distance words to their aliases', () => {
+      expect(distanceAliases('2k')).toEqual(['2k', '2000m', '2000 m', '2000'])
+      expect(distanceAliases('5000m')).toContain('5k')
+      expect(distanceAliases('500m')).toEqual(['500m', '500 m', '500'])
+      expect(distanceAliases('test')).toEqual(['test'])
+    })
+
+    it('search_workouts "2k test" matches a "2000m Test" title', async () => {
+      vi.mocked(workoutRepository.getForUser).mockResolvedValue([])
+      await tools.search_workouts.execute(
+        { title_search: '2k test' },
+        { toolCallId: '1', messages: [] }
+      )
+      const where = vi.mocked(workoutRepository.getForUser).mock.calls[0]![1]!.where as any
+      expect(where.AND[0].OR).toContainEqual({ title: { contains: '2000m', mode: 'insensitive' } })
+      expect(where.AND[1].OR).toEqual([{ title: { contains: 'test', mode: 'insensitive' } }])
+    })
+
+    it('treats rows within 10% duration or distance as similar', () => {
+      const row = { type: 'Rowing', durationSec: 1800, distanceMeters: 7000 }
+      expect(isSimilarWorkout(row, { type: 'VirtualRow', durationSec: 1700 })).toBe(true)
+      expect(
+        isSimilarWorkout(row, { type: 'Rowing', durationSec: 900, distanceMeters: 7200 })
+      ).toBe(true)
+      expect(
+        isSimilarWorkout(row, { type: 'Rowing', durationSec: 900, distanceMeters: 3000 })
+      ).toBe(false)
+      expect(isSimilarWorkout(row, { type: 'Run', durationSec: 1800 })).toBe(false)
+    })
+
+    it('needs a type match; untyped logs only match on distance within 3%', () => {
+      const ride = { type: 'Ride', durationSec: 3600, distanceMeters: 30000 }
+      expect(isSimilarWorkout(ride, { durationSec: 3600 })).toBe(false)
+      expect(isSimilarWorkout(ride, { durationSec: 1000, distanceMeters: 30500 })).toBe(true)
+      expect(isSimilarWorkout(ride, { durationSec: 3600, distanceMeters: 32000 })).toBe(false)
+      expect(isSimilarWorkout({ ...ride, type: null }, { type: 'Ride', durationSec: 3600 })).toBe(
+        false
+      )
+    })
+
+    it('create_manual_workout returns possible duplicates instead of creating', async () => {
+      vi.mocked(workoutRepository.getForUser).mockResolvedValue([
+        {
+          id: 'c2',
+          title: '30:00',
+          type: 'Rowing',
+          source: 'concept2',
+          date: new Date('2026-12-05T08:00:00Z'),
+          durationSec: 1800,
+          distanceMeters: 7000
+        }
+      ] as any)
+      const result: any = await tools.create_manual_workout.execute(
+        { title: 'Erg', date: '2026-12-05', duration_seconds: 1790, type: 'Rowing' },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result.created).toBe(false)
+      expect(result.possible_duplicates[0].id).toBe('c2')
+    })
+
+    it('create_manual_workout skips approval when it would only report duplicates', async () => {
+      const strict = workoutTools(userId, timezone, { aiRequireToolApproval: true } as any)
+      const needsApproval = (strict.create_manual_workout as any).needsApproval
+      const args = { title: 'Erg', date: '2026-12-05', duration_seconds: 1790, type: 'Rowing' }
+      vi.mocked(workoutRepository.getForUser).mockResolvedValue([
+        { id: 'c2', type: 'Rowing', durationSec: 1800, distanceMeters: 7000 }
+      ] as any)
+      await expect(needsApproval(args)).resolves.toBe(false)
+      await expect(needsApproval({ ...args, allow_duplicate: true })).resolves.toBe(true)
+      vi.mocked(workoutRepository.getForUser).mockResolvedValue([])
+      await expect(needsApproval(args)).resolves.toBe(true)
+    })
+
+    it('write tools follow the approval setting', async () => {
+      await expect((tools.update_workout as any).needsApproval()).resolves.toBe(false)
+      const strict = workoutTools(userId, timezone, { aiRequireToolApproval: true } as any)
+      await expect((strict.create_manual_workout as any).needsApproval()).resolves.toBe(true)
     })
   })
 })

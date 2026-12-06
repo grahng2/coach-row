@@ -11,7 +11,73 @@ const WEEKDAY_INDEX: Record<string, number> = {
   wednesday: 3,
   thursday: 4,
   friday: 5,
-  saturday: 6
+  saturday: 6,
+  // Swedish
+  söndag: 0,
+  måndag: 1,
+  tisdag: 2,
+  onsdag: 3,
+  torsdag: 4,
+  fredag: 5,
+  lördag: 6
+}
+const WEEKDAY_RE = Object.keys(WEEKDAY_INDEX).join('|')
+const MONTH_NAMES = [
+  ['january', 'januari'],
+  ['february', 'februari'],
+  ['march', 'mars'],
+  ['april'],
+  ['may', 'maj'],
+  ['june', 'juni'],
+  ['july', 'juli'],
+  ['august', 'augusti'],
+  ['september'],
+  ['october', 'oktober'],
+  ['november'],
+  ['december']
+]
+// "nov", "sept", "november", "okt" ... -> 0-based month. At least 3 letters.
+const monthIndex = (word: string) =>
+  word.length < 3 ? -1 : MONTH_NAMES.findIndex((names) => names.some((n) => n.startsWith(word)))
+
+// Fixed day offsets (EN + SV), value = [days, assumedTimeOfDay?]
+const DAY_OFFSETS: Record<string, [number, string?]> = {
+  today: [0],
+  tomorrow: [1],
+  yesterday: [-1],
+  'last night': [-1, 'evening'],
+  'day before yesterday': [-2],
+  tonight: [0, 'evening'],
+  'this morning': [0, 'morning'],
+  'this afternoon': [0, 'afternoon'],
+  'this evening': [0, 'evening'],
+  idag: [0],
+  'i dag': [0],
+  imorgon: [1],
+  'i morgon': [1],
+  igår: [-1],
+  'i går': [-1],
+  'i går kväll': [-1, 'evening'],
+  igårkväll: [-1, 'evening'],
+  'i förrgår': [-2],
+  ikväll: [0, 'evening'],
+  'i kväll': [0, 'evening'],
+  'i morse': [0, 'morning'],
+  'i eftermiddag': [0, 'afternoon']
+}
+
+const WEEK_OFFSETS: Record<string, number> = {
+  'this week': 0,
+  'last week': -1,
+  'next week': 1,
+  'denna vecka': 0,
+  'denna veckan': 0,
+  'den här veckan': 0,
+  'i veckan': 0,
+  'förra veckan': -1,
+  'förra vecka': -1,
+  'nästa vecka': 1,
+  'nästa veckan': 1
 }
 
 /**
@@ -250,6 +316,58 @@ const resolveBareWeekdayReference = (baseDate: Date, weekday: string) => {
   return shiftUtcCalendarDate(baseDate, delta)
 }
 
+const shiftUtcCalendarMonths = (date: Date, months: number) => {
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1))
+  const daysInMonth = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
+  ).getUTCDate()
+  target.setUTCDate(Math.min(date.getUTCDate(), daysInMonth))
+  return target
+}
+
+// Monday of ISO week `week` in ISO year `year` (Jan 4 is always in week 1).
+const isoWeekMonday = (year: number, week: number) => {
+  const jan4 = new Date(Date.UTC(year, 0, 4))
+  return shiftUtcCalendarDate(jan4, -((jan4.getUTCDay() + 6) % 7) + (week - 1) * 7)
+}
+
+// "30 november" / "nov 30": explicit year wins; next/nästa/på → on/after baseDate,
+// last/förra → on/before it; no qualifier → the nearest occurrence.
+const resolveDayMonth = (
+  baseDate: Date,
+  day: number,
+  monthWord: string,
+  yearStr: string | undefined,
+  qualifier: string | undefined
+) => {
+  const month = monthIndex(monthWord)
+  if (month < 0) return null
+  const build = (year: number) =>
+    parseCalendarDate(
+      `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    )
+  if (yearStr) return build(Number(yearStr))
+
+  const year = baseDate.getUTCFullYear()
+  const future = qualifier === 'next' || qualifier === 'nästa' || qualifier === 'på'
+  const past = qualifier === 'last' || qualifier === 'förra'
+  const candidate = build(year)
+  if (future) return candidate && candidate >= baseDate ? candidate : build(year + 1)
+  // Feb 29 in a non-leap year: fall back to the previous year (which may also be invalid → null).
+  if (past) return candidate && candidate <= baseDate ? candidate : build(year - 1)
+  // No qualifier/year: nearest occurrence (ties go to the future), so "December 20" on Dec 6 is this year.
+  let best: Date | null = null
+  for (const d of [build(year), build(year + 1), build(year - 1)]) {
+    if (
+      d &&
+      (!best ||
+        Math.abs(d.getTime() - baseDate.getTime()) < Math.abs(best.getTime() - baseDate.getTime()))
+    )
+      best = d
+  }
+  return best
+}
+
 export function resolveRelativeDateReference(
   reference: string,
   timezone: string,
@@ -268,42 +386,83 @@ export function resolveRelativeDateReference(
     }
   }
 
-  const normalized = reference.trim().toLowerCase().replace(/\s+/g, ' ')
+  const normalized = reference
+    .trim()
+    .toLowerCase()
+    .replace(/[.,!?]+$/, '')
+    .replace(/\s+/g, ' ')
   let resolvedDate: Date | null = null
+  let rangeEnd: Date | undefined
   let assumedTimeOfDay: string | undefined
+  let match: RegExpMatchArray | null
 
-  if (normalized === 'today') resolvedDate = baseDate
-  else if (normalized === 'tomorrow') resolvedDate = shiftUtcCalendarDate(baseDate, 1)
-  else if (normalized === 'yesterday' || normalized === 'last night') {
-    resolvedDate = shiftUtcCalendarDate(baseDate, -1)
-    if (normalized === 'last night') assumedTimeOfDay = 'evening'
-  } else if (normalized === 'day before yesterday') {
-    resolvedDate = shiftUtcCalendarDate(baseDate, -2)
-  } else if (normalized === 'tonight') {
-    resolvedDate = baseDate
-    assumedTimeOfDay = 'evening'
-  } else if (normalized === 'this morning') {
-    resolvedDate = baseDate
-    assumedTimeOfDay = 'morning'
-  } else if (normalized === 'this afternoon') {
-    resolvedDate = baseDate
-    assumedTimeOfDay = 'afternoon'
-  } else if (normalized === 'this evening') {
-    resolvedDate = baseDate
-    assumedTimeOfDay = 'evening'
-  } else {
-    const weekdayMatch = normalized.match(
-      /^(this|next|last) (monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/
+  const fixed = DAY_OFFSETS[normalized]
+  const weekOffset = WEEK_OFFSETS[normalized]
+  if (fixed) {
+    resolvedDate = shiftUtcCalendarDate(baseDate, fixed[0])
+    assumedTimeOfDay = fixed[1]
+  } else if (ISO_DATE_RE.test(normalized)) {
+    resolvedDate = parseCalendarDate(normalized)
+  } else if (weekOffset !== undefined) {
+    // Monday–Sunday range of the current / previous / next ISO week.
+    resolvedDate = shiftUtcCalendarDate(
+      baseDate,
+      -((baseDate.getUTCDay() + 6) % 7) + weekOffset * 7
     )
-    if (weekdayMatch) {
-      resolvedDate = resolveWeekdayReference(
-        baseDate,
-        weekdayMatch[2]!,
-        weekdayMatch[1]! as 'this' | 'next' | 'last'
-      )
-    } else if (WEEKDAY_INDEX[normalized] !== undefined) {
-      resolvedDate = resolveBareWeekdayReference(baseDate, normalized)
+    rangeEnd = shiftUtcCalendarDate(resolvedDate, 6)
+  } else if ((match = normalized.match(/^(?:week|vecka|v\.?) ?(\d{1,2})(?: (\d{4}))?$/))) {
+    const week = Number(match[1])
+    if (week >= 1 && week <= 53) {
+      // Without a year: the current year's week N, or last year's if that is more
+      // than 4 weeks in the future ("week 49" said in January means last December).
+      const year = match[2] ? Number(match[2]) : baseDate.getUTCFullYear()
+      resolvedDate = isoWeekMonday(year, week)
+      if (!match[2] && resolvedDate.getTime() - baseDate.getTime() > 28 * 86_400_000) {
+        resolvedDate = isoWeekMonday(year - 1, week)
+      }
+      rangeEnd = shiftUtcCalendarDate(resolvedDate, 6)
     }
+  } else if (
+    (match =
+      normalized.match(/^(\d+|an?|one) (day|week|month)s? ago$/) ||
+      normalized.match(/^för (\d+|en|ett) (dag|vecka|veckor|månad|månader|dagar) sedan$/))
+  ) {
+    const n = /^\d+$/.test(match[1]!) ? Number(match[1]) : 1
+    const unit = match[2]!
+    if (unit.startsWith('d')) resolvedDate = shiftUtcCalendarDate(baseDate, -n)
+    else if (unit.startsWith('w') || unit.startsWith('v'))
+      resolvedDate = shiftUtcCalendarDate(baseDate, -7 * n)
+    else resolvedDate = shiftUtcCalendarMonths(baseDate, -n)
+  } else if (
+    (match = normalized.match(
+      /^(?:(next|nästa|last|förra|on|den|på) )?(\d{1,2})(?:st|nd|rd|th|:e|:a)?(?: of)? ([a-zåäö]+)\.?(?: (\d{4}))?$/
+    ))
+  ) {
+    resolvedDate = resolveDayMonth(baseDate, Number(match[2]), match[3]!, match[4], match[1])
+  } else if (
+    (match = normalized.match(
+      /^(?:(next|nästa|last|förra|on|den|på) )?([a-zåäö]+)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/
+    ))
+  ) {
+    resolvedDate = resolveDayMonth(baseDate, Number(match[3]), match[2]!, match[4], match[1])
+  } else if (
+    (match = normalized.match(new RegExp(`^(this|next|last|nästa|förra) (${WEEKDAY_RE})$`)))
+  ) {
+    const qualifier =
+      ({ nästa: 'next', förra: 'last' } as Record<string, string>)[match[1]!] ?? match[1]!
+    resolvedDate = resolveWeekdayReference(
+      baseDate,
+      match[2]!,
+      qualifier as 'this' | 'next' | 'last'
+    )
+  } else if ((match = normalized.match(new RegExp(`^i (${WEEKDAY_RE})s$`)))) {
+    // "i måndags" = the most recent past Monday
+    resolvedDate = resolveWeekdayReference(baseDate, match[1]!, 'last')
+  } else if ((match = normalized.match(new RegExp(`^på (${WEEKDAY_RE})$`)))) {
+    // "på måndag" = the coming Monday
+    resolvedDate = resolveWeekdayReference(baseDate, match[1]!, 'next')
+  } else if (WEEKDAY_INDEX[normalized] !== undefined) {
+    resolvedDate = resolveBareWeekdayReference(baseDate, normalized)
   }
 
   if (!resolvedDate) {
@@ -320,6 +479,7 @@ export function resolveRelativeDateReference(
     resolvedDateString: formatDateUTC(resolvedDate, 'yyyy-MM-dd'),
     baseDate,
     baseDateString: formatDateUTC(baseDate, 'yyyy-MM-dd'),
+    rangeEndDateString: rangeEnd ? formatDateUTC(rangeEnd, 'yyyy-MM-dd') : undefined,
     assumedTimeOfDay
   }
 }

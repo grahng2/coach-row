@@ -1,6 +1,5 @@
-import { z } from 'zod'
-import { prisma } from '../../utils/db'
 import { requireAuth } from '../../utils/auth-guard'
+import { updateGoal } from '../../utils/goal-writes'
 
 defineRouteMeta({
   openAPI: {
@@ -60,40 +59,8 @@ defineRouteMeta({
   }
 })
 
-// Empty form fields arrive as '' — treat them as cleared.
-const num = (schema: z.ZodNumber) =>
-  z.preprocess((v) => (v === '' ? null : v), schema.nullable().optional())
-const str = z.string().max(5000).nullable().optional()
-const date = z.string().nullable().optional()
-
-// Unknown keys are stripped so arbitrary columns (userId, createdAt, ...) can't be written.
-const patchSchema = z.object({
-  type: z.enum(['BODY_COMPOSITION', 'EVENT', 'PERFORMANCE', 'CONSISTENCY']).optional(),
-  title: z.string().min(1).max(500).optional(),
-  description: str,
-  status: z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED']).optional(),
-  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
-  metric: z.string().max(100).nullable().optional(),
-  targetValue: num(z.number().positive()),
-  startValue: num(z.number().nonnegative()),
-  currentValue: num(z.number().nonnegative()),
-  targetDate: date,
-  eventDate: date,
-  eventType: str,
-  aiContext: str,
-  distance: num(z.number()),
-  elevation: num(z.number().int()),
-  duration: num(z.number()),
-  terrain: str,
-  phase: str,
-  eventId: z.string().nullable().optional(),
-  eventIds: z.array(z.string()).nullable().optional(),
-  eventData: z.record(z.string(), z.any()).nullable().optional()
-})
-
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['goal:write'])
-  const userId = user.id
   const id = event.context.params?.id
 
   if (!id) {
@@ -103,156 +70,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Verify the goal belongs to this user
-  const existingGoal = await prisma.goal.findUnique({
-    where: { id },
-    include: { events: true }
-  })
-
-  if (!existingGoal) {
-    throw createError({
-      statusCode: 404,
-      message: 'Goal not found'
-    })
-  }
-
-  if (existingGoal.userId !== userId) {
-    throw createError({
-      statusCode: 403,
-      message: 'Not authorized to edit this goal'
-    })
-  }
-
-  const parsed = patchSchema.safeParse(await readBody(event))
-  if (!parsed.success) {
-    throw createError({ statusCode: 400, message: 'Invalid input', data: parsed.error.issues })
-  }
-  const body = parsed.data
-
-  // Handle Event updates
-  const { eventData, eventId, eventIds, ...goalData } = body as any
-  const data: any = { ...goalData }
-
-  const requestedEventIds: string[] | null =
-    eventIds && Array.isArray(eventIds) ? eventIds : eventId ? [eventId] : null
-
-  if (requestedEventIds) {
-    // Prevent IDOR: only the caller's events may be linked to their goal
-    const uniqueEventIds = [...new Set(requestedEventIds)]
-    if (uniqueEventIds.length > 0) {
-      const ownedEvents = await prisma.event.findMany({
-        where: {
-          id: { in: uniqueEventIds },
-          userId
-        },
-        select: { id: true }
-      })
-
-      if (ownedEvents.length !== uniqueEventIds.length) {
-        throw createError({
-          statusCode: 403,
-          message: 'Not authorized to link one or more events'
-        })
-      }
-    }
-
-    data.events = {
-      set: requestedEventIds.map((id) => ({ id }))
-    }
-  }
-
-  if (eventData) {
-    const { externalId, source, title, date, ...details } = eventData
-    if (externalId && source) {
-      const eventRecord = await prisma.event.upsert({
-        where: {
-          userId_source_externalId: {
-            userId,
-            source,
-            externalId
-          }
-        },
-        update: {
-          title,
-          date: new Date(date),
-          type: details.type,
-          subType: details.subType,
-          distance: details.distance,
-          elevation: details.elevation,
-          expectedDuration: details.expectedDuration,
-          terrain: details.terrain
-        },
-        create: {
-          userId,
-          externalId,
-          source,
-          title,
-          date: new Date(date),
-          type: details.type,
-          subType: details.subType,
-          distance: details.distance,
-          elevation: details.elevation,
-          expectedDuration: details.expectedDuration,
-          terrain: details.terrain
-        }
-      })
-      data.events = { connect: { id: eventRecord.id } }
-    } else if (title && date) {
-      // Determine which event to update
-      const existingEvent = existingGoal.events[0]
-      if (existingEvent) {
-        await prisma.event.update({
-          where: { id: existingEvent.id },
-          data: {
-            title,
-            date: new Date(date),
-            type: details.type,
-            subType: details.subType,
-            distance: details.distance,
-            elevation: details.elevation,
-            expectedDuration: details.expectedDuration,
-            terrain: details.terrain
-          }
-        })
-      } else {
-        const eventRecord = await prisma.event.create({
-          data: {
-            userId,
-            title,
-            date: new Date(date),
-            type: details.type,
-            subType: details.subType,
-            distance: details.distance,
-            elevation: details.elevation,
-            expectedDuration: details.expectedDuration,
-            terrain: details.terrain
-          }
-        })
-        data.events = { connect: { id: eventRecord.id } }
-      }
-    }
-  }
-
-  // Convert date strings to Date objects for Prisma
-  if (data.targetDate && typeof data.targetDate === 'string') {
-    data.targetDate = new Date(data.targetDate)
-  }
-  if (data.eventDate && typeof data.eventDate === 'string') {
-    data.eventDate = new Date(data.eventDate)
-  }
-  data.updatedAt = new Date()
-
   try {
-    const goal = await prisma.goal.update({
-      where: { id },
-      data
-    })
-
-    return {
-      success: true,
-      goal
-    }
-  } catch (error) {
+    const goal = await updateGoal(user.id, id, await readBody(event))
+    return { success: true, goal }
+  } catch (error: any) {
+    if (error?.statusCode) throw error
     throw createError({
       statusCode: 500,
       message: `Failed to update goal: ${error instanceof Error ? error.message : 'Unknown error'}`

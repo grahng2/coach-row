@@ -1,4 +1,5 @@
 import { requireAuth } from '../../utils/auth-guard'
+import { deleteGoal } from '../../utils/goal-writes'
 
 defineRouteMeta({
   openAPI: {
@@ -46,26 +47,10 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    // Check if goal belongs to user
-    const goal = await prisma.goal.findUnique({
-      where: { id }
-    })
-
-    if (!goal || goal.userId !== user.id) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'Goal not found'
-      })
-    }
-
-    await prisma.goal.delete({
-      where: { id }
-    })
-
-    return {
-      success: true
-    }
-  } catch (error) {
+    await deleteGoal(user.id, id)
+    return { success: true }
+  } catch (error: any) {
+    if (error?.statusCode) throw error
     console.error('Error deleting goal:', error)
     throw createError({
       statusCode: 500,

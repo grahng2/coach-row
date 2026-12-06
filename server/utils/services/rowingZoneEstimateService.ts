@@ -228,6 +228,18 @@ export async function applyRowingZoneEstimate(
     throw createError({ statusCode: 422, message: 'No rowing data in this window' })
   }
 
+  await saveRowingZones(userId, { twoKSec: estimate.twoK?.sec, maxHr: estimate.maxHr?.bpm })
+  return estimateRowingZones(userId, window)
+}
+
+/**
+ * Writes a 2k (rowing2kSec + power zones) and/or max HR (maxHr + HR zones) to the Rowing
+ * profile, creating it if missing. Omitted parts are left unchanged.
+ */
+export async function saveRowingZones(
+  userId: string,
+  input: { twoKSec?: number | null; maxHr?: number | null }
+) {
   let profile = await loadRowingProfile(userId)
   if (!profile) {
     const user = await prisma.user.findUnique({
@@ -239,18 +251,17 @@ export async function applyRowingZoneEstimate(
   }
 
   const data: Record<string, any> = {}
-  if (estimate.twoK) {
-    data.powerZones = estimate.powerZones
+  if (input.twoKSec) {
+    const twoKSec = Math.round(input.twoKSec * 10) / 10
+    data.powerZones = rowingPowerZonesFromSplit(twoKSec / 4)
     data.zoneConfiguration = {
       ...((profile!.zoneConfiguration as Record<string, unknown>) || {}),
-      rowing2kSec: estimate.twoK.sec
+      rowing2kSec: twoKSec
     }
   }
-  if (estimate.maxHr) {
-    data.hrZones = estimate.hrZones
-    data.maxHr = estimate.maxHr.bpm
+  if (input.maxHr) {
+    data.hrZones = rowingHrZones(input.maxHr)
+    data.maxHr = input.maxHr
   }
-  await prisma.sportSettings.update({ where: { id: profile!.id }, data })
-
-  return estimateRowingZones(userId, window)
+  return prisma.sportSettings.update({ where: { id: profile!.id }, data })
 }

@@ -5,7 +5,7 @@ import { performCalculation } from '../chat-tools/math-tools'
 export const mathTools = () => ({
   perform_calculation: tool({
     description:
-      'Evaluate a general mathematical expression. Use this for ad-hoc calculations that do not fit into specific training metric tools (e.g. "what is 30% of 2500", "5 * 12"). Supported operators: +, -, *, /, ^, %, (). Supported functions: sqrt, abs, round, floor, ceil, sin, cos, tan, log, etc.',
+      'Evaluate a general mathematical expression. Use this for ad-hoc calculations that do not fit into specific training metric tools (e.g. "what is 30% of 2500", "5 * 12"). Supported operators: +, -, *, /, ^, %, (). Supported functions: sqrt, abs, round, floor, ceil, sin, cos, tan, log, etc. Do NOT use it for rowing split/500m <-> watts conversions: those values are already in get_sport_settings and get_rowing_zones.',
     inputSchema: z.object({
       expression: z
         .string()

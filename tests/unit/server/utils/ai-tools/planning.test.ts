@@ -911,6 +911,188 @@ describe('planningTools', () => {
     })
   })
 
+  describe('get_planned_workouts', () => {
+    it('returns total and has_more beyond the limit', async () => {
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(
+        Array.from({ length: 5 }, (_, i) => ({
+          id: `pw-${i}`,
+          date: new Date('2026-12-07T00:00:00Z'),
+          title: 'Row',
+          type: 'Rowing'
+        })) as any
+      )
+      const result: any = await tools.get_planned_workouts.execute(
+        { start_date: '2026-12-07', end_date: '2026-12-27', limit: 3 },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result).toMatchObject({ count: 3, total: 5, has_more: true })
+    })
+
+    it('queries calendar dates in UTC, not the user timezone', async () => {
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce([])
+      await planningTools(userId, 'Europe/Stockholm', {
+        aiRequireToolApproval: false
+      } as any).get_planned_workouts.execute(
+        { start_date: '2026-12-14', end_date: '2026-12-20', limit: 60 },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(plannedWorkoutRepository.list).toHaveBeenLastCalledWith(userId, {
+        startDate: new Date('2026-12-14T00:00:00Z'),
+        endDate: new Date('2026-12-20T23:59:59.999Z')
+      })
+    })
+  })
+
+  describe('update_planned_workout', () => {
+    it('reports previous title/type when they change', async () => {
+      vi.mocked(plannedWorkoutRepository.getById).mockResolvedValueOnce({
+        id: 'pw-1',
+        syncStatus: 'LOCAL_ONLY',
+        title: 'Benstyrka',
+        type: 'WeightTraining'
+      } as any)
+      vi.mocked(plannedWorkoutRepository.update).mockResolvedValueOnce({ id: 'pw-1' } as any)
+      const result: any = await tools.update_planned_workout.execute(
+        { workout_id: 'pw-1', title: 'Distans rodd 90 min' } as any,
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result.previous).toEqual({ title: 'Benstyrka', type: 'WeightTraining' })
+    })
+
+    it('omits previous for duration-only changes', async () => {
+      vi.mocked(plannedWorkoutRepository.getById).mockResolvedValueOnce({
+        id: 'pw-1',
+        syncStatus: 'LOCAL_ONLY',
+        title: 'Row',
+        type: 'Rowing'
+      } as any)
+      vi.mocked(plannedWorkoutRepository.update).mockResolvedValueOnce({ id: 'pw-1' } as any)
+      const result: any = await tools.update_planned_workout.execute(
+        { workout_id: 'pw-1', duration_minutes: 90 } as any,
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result.previous).toBeUndefined()
+    })
+  })
+
+  describe('bulk_update_planned_workouts', () => {
+    const rows = [
+      { id: 'mon', date: new Date('2026-12-07T00:00:00Z'), title: 'Distans', type: 'Rowing' },
+      { id: 'sat', date: new Date('2026-12-12T00:00:00Z'), title: 'Distans', type: 'Rowing' },
+      { id: 'tue', date: new Date('2026-12-08T00:00:00Z'), title: 'Distans', type: 'Rowing' }
+    ]
+
+    it('dry run lists weekday matches and changes nothing', async () => {
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(rows as any)
+      const result: any = await tools.bulk_update_planned_workouts.execute(
+        {
+          start_date: '2026-12-07',
+          end_date: '2026-12-13',
+          filter: { type: 'Rowing', weekdays: [1, 2, 3, 4, 5] },
+          changes: { duration_minutes: 90 },
+          dry_run: true
+        },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(plannedWorkoutRepository.list).toHaveBeenCalledWith(
+        userId,
+        expect.objectContaining({
+          where: { type: { equals: 'Rowing', mode: 'insensitive' } }
+        })
+      )
+      expect(result.matches.map((m: any) => m.id)).toEqual(['mon', 'tue'])
+      expect(plannedWorkoutRepository.update).not.toHaveBeenCalled()
+    })
+
+    it('updates each match through the single-update path', async () => {
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(rows as any)
+      vi.mocked(plannedWorkoutRepository.getById).mockImplementation(
+        async (id: string) =>
+          ({ id, syncStatus: 'LOCAL_ONLY', title: 'Distans', type: 'Rowing' }) as any
+      )
+      vi.mocked(plannedWorkoutRepository.update).mockImplementation(
+        async (id: string) => ({ id }) as any
+      )
+      const result: any = await tools.bulk_update_planned_workouts.execute(
+        {
+          start_date: '2026-12-07',
+          end_date: '2026-12-13',
+          filter: { weekdays: [1, 2] },
+          changes: { duration_minutes: 90 }
+        },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result).toMatchObject({ success: true, count: 2, updated: 2 })
+      expect(plannedWorkoutRepository.update).toHaveBeenCalledTimes(2)
+      expect(plannedWorkoutRepository.update).toHaveBeenCalledWith(
+        'tue',
+        userId,
+        expect.objectContaining({ durationSec: 5400, modifiedLocally: true })
+      )
+    })
+
+    it('skips completed sessions unless include_completed', async () => {
+      const withDone = [
+        ...rows,
+        { ...rows[0], id: 'done1', completed: true },
+        { ...rows[0], id: 'done2', completionStatus: 'COMPLETED' }
+      ]
+      const args = {
+        start_date: '2026-12-07',
+        end_date: '2026-12-13',
+        changes: { duration_minutes: 90 },
+        dry_run: true
+      }
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(withDone as any)
+      const skipped: any = await tools.bulk_update_planned_workouts.execute(args, {
+        toolCallId: '1',
+        messages: []
+      })
+      expect(skipped.matches.map((m: any) => m.id)).toEqual(['mon', 'sat', 'tue'])
+
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(withDone as any)
+      const all: any = await tools.bulk_update_planned_workouts.execute(
+        { ...args, include_completed: true },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(all.count).toBe(5)
+    })
+
+    it('limits to the given ids within the range', async () => {
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(rows as any)
+      const result: any = await tools.bulk_update_planned_workouts.execute(
+        {
+          start_date: '2026-12-07',
+          end_date: '2026-12-13',
+          ids: ['tue', 'not-in-range'],
+          changes: { duration_minutes: 90 },
+          dry_run: true
+        },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result.matches.map((m: any) => m.id)).toEqual(['tue'])
+    })
+
+    it('refuses real updates of more than 60 matches', async () => {
+      const many = Array.from({ length: 61 }, (_, i) => ({ ...rows[0], id: `w${i}` }))
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValueOnce(many as any)
+      const result: any = await tools.bulk_update_planned_workouts.execute(
+        { start_date: '2026-01-01', end_date: '2026-12-31', changes: { duration_minutes: 90 } },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result).toMatchObject({ success: false, count: 61 })
+      expect(result.error).toMatch(/Narrow/)
+      expect(plannedWorkoutRepository.update).not.toHaveBeenCalled()
+    })
+
+    it('needs approval only for real runs when approval is on', async () => {
+      const strict = planningTools(userId, timezone, { aiRequireToolApproval: true } as any)
+      const needs = strict.bulk_update_planned_workouts.needsApproval as any
+      expect(await needs({ dry_run: true })).toBe(false)
+      expect(await needs({})).toBe(true)
+    })
+  })
+
   describe('reschedule_planned_workout', () => {
     it('reschedules by workout_id', async () => {
       vi.mocked(plannedWorkoutRepository.getById).mockResolvedValueOnce({

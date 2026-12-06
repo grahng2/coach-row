@@ -1,6 +1,5 @@
 import { tool } from 'ai'
 import { z } from 'zod/v3'
-import { workoutRepository } from '../repositories/workoutRepository'
 import { dispatchTask } from '../task-dispatcher'
 import { prisma } from '../../utils/db'
 import {
@@ -11,11 +10,17 @@ import {
   getStartOfLocalDateUTC,
   getEndOfLocalDateUTC
 } from '../../utils/date'
-import { calculateProjectedPMC, getInitialPMCValues } from '../../utils/training-stress'
+import {
+  calculatePMCForDateRange,
+  calculateProjectedPMC,
+  getFormStatus,
+  getInitialPMCValues
+} from '../../utils/training-stress'
 import type { AiSettings } from '../ai-user-settings'
 
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')
 
+const DAY_MS = 24 * 60 * 60 * 1000
 const roundToOne = (value: number) => Math.round(value * 10) / 10
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -83,37 +88,88 @@ const buildForecastSummary = ({
 export const analysisTools = (userId: string, timezone: string, settings: AiSettings) => ({
   analyze_training_load: tool({
     description:
-      'Analyze training load (ATL, CTL, TSB) and progression over a time range. Use this to assess fatigue, fitness, and form.',
+      'Analyze training load over a date range: current fitness (CTL), fatigue (ATL), form (TSB), 7/28-day load, weekly totals and ramp rate. Same numbers as the Performance page. Check baseline_reliable before judging fitness or form: when false, too little history exists before the range and fitness is understated / form too negative.',
     inputSchema: z.object({
-      start_date: z.string().describe('Start date (YYYY-MM-DD)'),
-      end_date: z.string().optional().describe('End date (YYYY-MM-DD)')
+      start_date: isoDateSchema.describe('Start date (YYYY-MM-DD)'),
+      end_date: isoDateSchema.optional().describe('End date (YYYY-MM-DD), default today')
     }),
     execute: async ({ start_date, end_date }) => {
-      const start = getStartOfLocalDateUTC(timezone, start_date)
-      const end = end_date ? getEndOfLocalDateUTC(timezone, end_date) : new Date()
+      // Calendar-day anchors at UTC midnight, like /api/performance/pmc.
+      const start = new Date(`${start_date}T00:00:00Z`)
+      const end = end_date ? new Date(`${end_date}T00:00:00Z`) : getUserLocalDate(timezone)
+      if (start > end) return { error: 'start_date must be on or before end_date' }
 
-      const workouts = await workoutRepository.getForUser(userId, {
-        startDate: start,
-        endDate: end,
-        orderBy: { date: 'asc' },
-        select: {
-          date: true,
-          tss: true,
-          durationSec: true
-        } as any // Cast because repo types might be slightly strict on select vs include
-      })
+      // Compute from at least 6 weeks before the end so 7/28-day load and the
+      // baseline check below see complete data.
+      const calcStart = new Date(Math.min(start.getTime(), end.getTime() - 41 * DAY_MS))
+      const initial = await getInitialPMCValues(userId, calcStart)
+      const [metrics, earliest] = await Promise.all([
+        calculatePMCForDateRange(calcStart, end, userId, initial.ctl, initial.atl),
+        prisma.workout.findFirst({
+          where: { userId, isDuplicate: false },
+          orderBy: { date: 'asc' },
+          select: { date: true }
+        })
+      ])
+      if (metrics.length === 0) return { error: 'No data for this range' }
 
-      // Simple aggregation (in reality would fetch pre-calculated metrics)
-      const totalTSS = workouts.reduce((sum: number, w: any) => sum + (w.tss || 0), 0)
-      const avgTSS = totalTSS / (workouts.length || 1)
+      const last = metrics[metrics.length - 1]!
+      const weekAgo = metrics[metrics.length - 8]
+      const loadSum = (days: number) =>
+        Math.round(metrics.slice(-days).reduce((sum, m) => sum + m.tss, 0))
+      const inRange = metrics.filter((m) => m.date >= start)
+
+      // Weekly totals (weeks start Monday), last 12 weeks of the range.
+      const weekly = new Map<string, { tss: number; days_trained: number }>()
+      for (const m of inRange) {
+        const monday = new Date(m.date)
+        monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
+        const key = formatDateUTC(monday)
+        const week = weekly.get(key) ?? { tss: 0, days_trained: 0 }
+        week.tss += m.tss
+        if (m.tss > 0) week.days_trained++
+        weekly.set(key, week)
+      }
+
+      const historyWeeks = earliest
+        ? Math.max(0, Math.floor((start.getTime() - earliest.date.getTime()) / (7 * DAY_MS)))
+        : 0
+      // Fitness (CTL) is a ~6-week average: it needs 6+ weeks of history before the
+      // range AND regular training in the 6 weeks ending at the range end.
+      // ponytail: 5-of-6 active weeks is a heuristic; tune if it flags real breaks.
+      const last42 = metrics.slice(-42)
+      const activeWeeksLast6 = [0, 1, 2, 3, 4, 5].filter((w) =>
+        last42.slice(w * 7, w * 7 + 7).some((m) => m.tss > 0)
+      ).length
+      const baselineReliable = historyWeeks >= 6 && activeWeeksLast6 >= 5
 
       return {
-        period: { start: start_date, end: end_date || 'now' },
-        total_workouts: workouts.length,
-        total_tss: Math.round(totalTSS),
-        avg_tss: Math.round(avgTSS),
-        // TODO: Implement actual ATL/CTL/TSB calculation or fetch from DB
-        metrics: 'Detailed ATL/CTL/TSB requires historical processing.'
+        period: { start: start_date, end: formatDateUTC(last.date) },
+        current: {
+          fitness_ctl: roundToOne(last.ctl),
+          fatigue_atl: roundToOne(last.atl),
+          form_tsb: roundToOne(last.tsb),
+          form_status: getFormStatus(last.tsb).status
+        },
+        load_7d: loadSum(7),
+        load_28d: loadSum(28),
+        ramp_rate_7d: weekAgo ? roundToOne(last.ctl - weekAgo.ctl) : null,
+        range_total_tss: Math.round(inRange.reduce((sum, m) => sum + m.tss, 0)),
+        days_trained: inRange.filter((m) => m.tss > 0).length,
+        weekly_totals: [...weekly].slice(-12).map(([week_start, w]) => ({
+          week_start,
+          tss: Math.round(w.tss),
+          days_trained: w.days_trained
+        })),
+        first_workout_date: earliest ? formatDateUTC(earliest.date) : null,
+        history_weeks: historyWeeks,
+        active_weeks_last_6: activeWeeksLast6,
+        baseline_reliable: baselineReliable,
+        ...(baselineReliable
+          ? {}
+          : {
+              baseline_note: `Thin history: ${historyWeeks} week(s) of workouts before ${start_date}, ${activeWeeksLast6} of the last 6 weeks with training. Fitness (CTL) builds over ~6 weeks, so it is understated and form (TSB) looks more negative than it is. Do not recommend a deload on TSB alone; earlier training may simply not be synced.`
+            })
       }
     }
   }),

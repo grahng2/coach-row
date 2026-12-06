@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getServerSession } from '../../utils/session'
 import { prisma } from '../../utils/db'
+import { markWorkoutAsDuplicate } from '../../utils/workout-merge'
 
 defineRouteMeta({
   openAPI: {
@@ -84,50 +85,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 500, message: 'Error retrieving workouts' })
   }
 
-  // Logic:
-  // 1. Mark secondary as duplicate of primary
-  // 2. Transfer plannedWorkoutId if primary doesn't have one but secondary does
-  // 3. Ensure primary is not marked as duplicate
-
   try {
-    await prisma.$transaction(async (tx) => {
-      // If primary needs a planned workout link and secondary has one, take it
-      if (!primaryWorkout.plannedWorkoutId && secondaryWorkout.plannedWorkoutId) {
-        await tx.workout.update({
-          where: { id: primaryWorkoutId },
-          data: {
-            plannedWorkoutId: secondaryWorkout.plannedWorkoutId
-          }
-        })
-
-        // Ensure the planned workout is marked as completed
-        await tx.plannedWorkout.update({
-          where: { id: secondaryWorkout.plannedWorkoutId },
-          data: {
-            completed: true,
-            completionStatus: 'COMPLETED'
-          }
-        })
-      }
-
-      // Mark secondary as duplicate
-      await tx.workout.update({
-        where: { id: secondaryWorkoutId },
-        data: {
-          isDuplicate: true,
-          duplicateOf: primaryWorkoutId
-        }
-      })
-
-      // Ensure primary is NOT a duplicate (in case it was previously)
-      await tx.workout.update({
-        where: { id: primaryWorkoutId },
-        data: {
-          isDuplicate: false,
-          duplicateOf: null
-        }
-      })
-    })
+    await markWorkoutAsDuplicate(primaryWorkout, secondaryWorkout)
 
     // Recalculate stress scores for the user after the earliest workout date in the merge
     const earliestDate =

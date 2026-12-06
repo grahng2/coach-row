@@ -168,7 +168,10 @@ describe('Timezone Integrity across Utilities', () => {
 
       const { plannedWorkoutRepository } =
         await import('../../../../server/utils/repositories/plannedWorkoutRepository')
-      vi.mocked(plannedWorkoutRepository.list).mockResolvedValue(mockWorkouts as any)
+      vi.mocked(plannedWorkoutRepository.list).mockResolvedValue([
+        ...mockWorkouts,
+        { ...mockWorkouts[0], id: 'pw2', date: new Date('2026-02-11T00:00:00Z') }
+      ] as any)
 
       const result = await (tools.get_planned_workouts.execute as any)(
         {
@@ -183,11 +186,11 @@ describe('Timezone Integrity across Utilities', () => {
       // 2026-02-10 NY Start = 2026-02-10 05:00 UTC
       expect(vi.mocked(plannedWorkoutRepository.list)).toHaveBeenCalledWith(
         userId,
-        expect.objectContaining({
-          startDate: expect.any(Date),
-          limit: 1
-        })
+        expect.objectContaining({ startDate: expect.any(Date) })
       )
+      // All rows are fetched and the limit is applied in the tool.
+      expect(result.count).toBe(1)
+      expect(result.has_more).toBe(true)
     }, 15_000)
   })
 })
