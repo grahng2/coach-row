@@ -15,6 +15,29 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from './db'
 import { attachStreamToWorkout } from './repositories/workoutStreamRepository'
 import { userRepository } from './repositories/userRepository'
+import { sportSettingsRepository } from './repositories/sportSettingsRepository'
+import { isRowingWorkoutType, rowingThresholdWatts } from '../../shared/rowing'
+
+/**
+ * Power threshold (W) for power-based TSS of this workout type, or null when that sport has
+ * none. The Default profile's FTP is a cycling FTP, so it only applies to rides; runs need
+ * their own profile FTP and rows their rowing profile (FTP or 80% of the 2k watts).
+ */
+export async function getPowerThresholdForWorkout(
+  userId: string,
+  type: string | null | undefined
+): Promise<number | null> {
+  const settings = await sportSettingsRepository.getForActivityType(userId, type || '')
+  if (isRowingWorkoutType(type)) {
+    return settings && !settings.isDefault ? rowingThresholdWatts(settings) : null
+  }
+  if (/ride/i.test(type || '')) {
+    if (settings?.ftp) return settings.ftp
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { ftp: true } })
+    return user?.ftp || null
+  }
+  return settings && !settings.isDefault ? settings.ftp || null : null
+}
 
 export interface TSSNormalizationResult {
   tss: number | null
@@ -246,8 +269,11 @@ export async function normalizeTSS(
     }
   }
 
-  // 3. Try to calculate from power stream
-  if (workout.streams && user?.ftp) {
+  // 3. Try to calculate from power stream (only with a threshold for this sport)
+  const powerThreshold = workout.streams
+    ? await getPowerThresholdForWorkout(userId, workout.type)
+    : null
+  if (workout.streams && powerThreshold) {
     const wattsData = parseStreamData((workout.streams as any).watts)
     if (wattsData && wattsData.length > 0) {
       // Calculate Normalized Power with Altitude Adjustment
@@ -255,7 +281,7 @@ export async function normalizeTSS(
       // FTP effectively drops, so we should calculate Stress against a LOWER FTP for the same watts.
       // Rule of thumb: FTP drops ~1% per 100m above 1500m (simplified Bassett/Bassett model)
 
-      let effectiveFtp = user.ftp
+      let effectiveFtp = powerThreshold
 
       // Get home altitude from user profile
       // TODO: Get altitude for workout location if available, otherwise use home altitude
@@ -271,10 +297,10 @@ export async function normalizeTSS(
         // 3000m: 85%
         // Linear approx for >1500m: 1% drop per 100m elevation gain
         const dropPercent = Math.max(0, (altitude - 1500) / 100)
-        effectiveFtp = Math.round(user.ftp * (1 - dropPercent / 100))
+        effectiveFtp = Math.round(powerThreshold * (1 - dropPercent / 100))
 
         console.log(
-          `[normalizeTSS] Altitude ${altitude}m: Adjusted FTP ${user.ftp} -> ${effectiveFtp}W`
+          `[normalizeTSS] Altitude ${altitude}m: Adjusted FTP ${powerThreshold} -> ${effectiveFtp}W`
         )
       }
 

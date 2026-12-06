@@ -10,6 +10,7 @@ import {
   getInitialPMCValues,
   getCurrentFitnessSummary,
   calculateProjectedPMC,
+  computeDailyLoads,
   PMCMetrics
 } from '../../../../server/utils/training-stress'
 import { prisma } from '../../../../server/utils/db'
@@ -100,6 +101,36 @@ describe('Training Stress Utils', () => {
     })
   })
 
+  describe('computeDailyLoads', () => {
+    const w = (date: string, tss: number) => ({ date: new Date(date), tss })
+
+    it('decays across rest days', () => {
+      const [load] = computeDailyLoads(
+        [w('2026-10-25T08:00:00Z', 0)],
+        { ctl: 42, atl: 70, day: '2026-10-07' },
+        (x) => x.tss
+      )
+      // 18 days later with no TSS: 18 decay steps
+      expect(load!.atl).toBeCloseTo(70 * (6 / 7) ** 18, 6)
+      expect(load!.ctl).toBeCloseTo(42 * (41 / 42) ** 18, 6)
+    })
+
+    it('counts two workouts on the same day as one day', () => {
+      const loads = computeDailyLoads(
+        [
+          w('2026-12-05T08:00:00Z', 50),
+          w('2026-12-05T17:00:00Z', 30),
+          w('2026-12-06T09:00:00Z', 0)
+        ],
+        { ctl: 10, atl: 20, day: '2026-12-04' },
+        (x) => x.tss
+      )
+      expect(loads[0]).toEqual(loads[1])
+      expect(loads[0]!.atl).toBeCloseTo(calculateATL(20, 80), 6)
+      expect(loads[2]!.atl).toBeCloseTo(calculateATL(calculateATL(20, 80), 0), 6)
+    })
+  })
+
   describe('calculatePMCForDateRange', () => {
     it('should calculate PMC correctly merging workouts and wellness', async () => {
       const userId = 'user1'
@@ -167,7 +198,7 @@ describe('Training Stress Utils', () => {
         atl: 50
       } as any)
 
-      const result = await getInitialPMCValues('user1', new Date())
+      const result = await getInitialPMCValues('user1', new Date('2023-01-06'))
       expect(result).toEqual({ ctl: 100, atl: 100 })
     })
 
@@ -183,7 +214,7 @@ describe('Training Stress Utils', () => {
         atl: 100
       } as any)
 
-      const result = await getInitialPMCValues('user1', new Date())
+      const result = await getInitialPMCValues('user1', new Date('2023-01-06'))
       expect(result).toEqual({ ctl: 100, atl: 100 })
     })
   })
@@ -198,7 +229,7 @@ describe('Training Stress Utils', () => {
     })
 
     it('should prioritize wellness if same day as workout', async () => {
-      const today = new Date('2023-01-01T12:00:00Z')
+      const today = new Date()
       vi.mocked(prisma.workout.findFirst).mockResolvedValue({
         date: today,
         ctl: 50,
@@ -210,8 +241,34 @@ describe('Training Stress Utils', () => {
         atl: 60
       } as any)
 
-      const result = await getCurrentFitnessSummary('user1')
+      const result = await getCurrentFitnessSummary('user1', undefined, { timezone: 'UTC' })
       expect(result).toMatchObject({ ctl: 60, atl: 60 })
+    })
+
+    it('decays the last stored load across rest days up to today', async () => {
+      const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
+      vi.mocked(prisma.workout.findFirst).mockResolvedValue({
+        date: threeDaysAgo,
+        ctl: 42,
+        atl: 70
+      } as any)
+      vi.mocked(prisma.wellness.findFirst).mockResolvedValue(null)
+
+      const result = await getCurrentFitnessSummary('user1', undefined, { timezone: 'UTC' })
+      expect(result.atl).toBeCloseTo(70 * (6 / 7) ** 3, 6)
+      expect(result.ctl).toBeCloseTo(42 * (41 / 42) ** 3, 6)
+    })
+
+    it('decays to the day before the range start in getInitialPMCValues', async () => {
+      vi.mocked(prisma.workout.findFirst).mockResolvedValue({
+        date: new Date('2026-10-07T15:00:00Z'),
+        ctl: 15,
+        atl: 88
+      } as any)
+      vi.mocked(prisma.wellness.findFirst).mockResolvedValue(null)
+
+      const result = await getInitialPMCValues('user1', new Date('2026-10-25T00:00:00Z'))
+      expect(result.atl).toBeCloseTo(88 * (6 / 7) ** 17, 6)
     })
 
     it('should subtract today uncompleted planned TSS when readiness mode is enabled', async () => {

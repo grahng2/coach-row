@@ -50,6 +50,71 @@ export function calculateTSB(ctl: number | null, atl: number | null): number | n
   return ctl - atl
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** UTC calendar day (YYYY-MM-DD); PMC days are UTC days throughout. */
+export function utcDayKey(date: Date | string): string {
+  return new Date(date).toISOString().slice(0, 10)
+}
+
+/** Whole days from day key `from` to day key `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)
+}
+
+/** Apply `days` rest days (TSS 0) to a CTL/ATL pair. */
+export function decayLoad(
+  load: { ctl: number; atl: number },
+  days: number
+): { ctl: number; atl: number } {
+  let { ctl, atl } = load
+  for (let i = 0; i < days; i++) {
+    ctl = calculateCTL(ctl, 0)
+    atl = calculateATL(atl, 0)
+  }
+  return { ctl, atl }
+}
+
+/**
+ * Per-day EWMA over workouts sorted by date: TSS is summed per UTC day, rest days decay,
+ * and every workout gets the CTL/ATL at the end of its day. `seed` is the end-of-day value
+ * of an earlier day (null = start from 0). A workout with an authoritative load (Intervals)
+ * sets its day's value instead of stepping it.
+ */
+export function computeDailyLoads<T extends { date: Date }>(
+  workouts: T[],
+  seed: { ctl: number; atl: number; day: string } | null,
+  getTss: (workout: T) => number,
+  getAuthoritative: (workout: T) => { ctl: number; atl: number } | null = () => null
+): { ctl: number; atl: number }[] {
+  let load = { ctl: seed?.ctl ?? 0, atl: seed?.atl ?? 0 }
+  let lastDay = seed?.day ?? null
+  const out: { ctl: number; atl: number }[] = []
+
+  let i = 0
+  while (i < workouts.length) {
+    const day = utcDayKey(workouts[i]!.date)
+    let tss = 0
+    let authoritative: { ctl: number; atl: number } | null = null
+    let j = i
+    for (; j < workouts.length && utcDayKey(workouts[j]!.date) === day; j++) {
+      authoritative = getAuthoritative(workouts[j]!) ?? authoritative
+      tss += getTss(workouts[j]!)
+    }
+
+    if (lastDay) load = decayLoad(load, daysBetween(lastDay, day) - 1)
+    load = authoritative
+      ? { ...authoritative }
+      : { ctl: calculateCTL(load.ctl, tss), atl: calculateATL(load.atl, tss) }
+
+    for (let k = i; k < j; k++) out.push({ ...load })
+    lastDay = day
+    i = j
+  }
+
+  return out
+}
+
 /**
  * Get training stress score from workout
  * Prioritizes: power-based TSS > HRSS > TRIMP
@@ -221,7 +286,7 @@ export async function calculatePMCForDateRange(
     })
 
     // Move to next day
-    currentDate.setUTCDate(currentDate.getDate() + 1)
+    currentDate.setUTCDate(currentDate.getUTCDate() + 1)
   }
 
   return results
@@ -266,18 +331,21 @@ export async function getInitialPMCValues(
   const workoutDate = lastWorkout?.date ? new Date(lastWorkout.date).getTime() : 0
   const wellnessDate = lastWellness?.date ? new Date(lastWellness.date).getTime() : 0
 
+  let knownDate: Date | null = null
+
   if (workoutDate > wellnessDate && lastWorkout) {
     startCTL = lastWorkout.ctl ?? 0
     startATL = lastWorkout.atl ?? 0
+    knownDate = lastWorkout.date
   } else if (lastWellness) {
     startCTL = lastWellness.ctl ?? 0
     startATL = lastWellness.atl ?? 0
+    knownDate = lastWellness.date
   }
 
-  return {
-    ctl: startCTL,
-    atl: startATL
-  }
+  // The range starts at beforeDate, so decay rest days up to the end of the day before it.
+  const gap = knownDate ? daysBetween(utcDayKey(knownDate), utcDayKey(beforeDate)) - 1 : 0
+  return decayLoad({ ctl: startCTL, atl: startATL }, Math.max(0, gap))
 }
 
 /**
@@ -295,24 +363,15 @@ export async function backfillPMCMetrics(userId: string): Promise<number> {
     orderBy: { date: 'asc' }
   })
 
-  let ctl = 0
-  let atl = 0
-  let updated = 0
-
-  for (const workout of workouts) {
-    const tss = getStressScore(workout)
-    ctl = calculateCTL(ctl, tss)
-    atl = calculateATL(atl, tss)
-
+  const loads = computeDailyLoads(workouts, null, getStressScore)
+  for (const [i, workout] of workouts.entries()) {
     await prisma.workout.update({
       where: { id: workout.id },
-      data: { ctl, atl }
+      data: loads[i]!
     })
-
-    updated++
   }
 
-  return updated
+  return workouts.length
 }
 
 /**
@@ -390,21 +449,26 @@ export async function getCurrentFitnessSummary(
     }
   }
 
+  let timezone = options.timezone
+  if (!timezone) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { timezone: true }
+    })
+    timezone = user?.timezone || 'UTC'
+  }
+  timezone = timezone || 'UTC'
+  const todayDate = getUserLocalDate(timezone)
+  const todayKey = formatDateUTC(todayDate)
+
+  // Stored loads are end-of-day values; decay the rest days since then up to today.
+  const restDays = lastUpdated ? daysBetween(utcDayKey(lastUpdated), todayKey) : 0
+  if (restDays > 0) ({ ctl, atl } = decayLoad({ ctl, atl }, restDays))
+
   // Optional readiness-mode correction:
   // Intervals.icu wellness can include today's planned TSS in ATL.
   // For pre-workout readiness checks, remove uncompleted planned TSS for today.
   if (options.adjustForTodayUncompletedPlannedTSS && lastUpdated && loadSource) {
-    let timezone = options.timezone
-    if (!timezone) {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { timezone: true }
-      })
-      timezone = user?.timezone || 'UTC'
-    }
-    timezone = timezone || 'UTC'
-    const todayDate = getUserLocalDate(timezone)
-    const todayKey = formatDateUTC(todayDate)
     const sourceDayKey =
       loadSource === 'wellness' ? formatDateUTC(lastUpdated) : formatUserDate(lastUpdated, timezone)
 
@@ -466,8 +530,12 @@ export async function getCurrentFitnessSummary(
           0
         )
 
-        ctl = calculateCTL(baseline.ctl, completedTodayTSS)
-        atl = calculateATL(baseline.atl, completedTodayTSS)
+        const start = decayLoad(
+          baseline,
+          Math.max(0, daysBetween(utcDayKey(baseline.date), todayKey) - 1)
+        )
+        ctl = calculateCTL(start.ctl, completedTodayTSS)
+        atl = calculateATL(start.atl, completedTodayTSS)
         lastUpdated = baseline.date
       }
     }
@@ -551,7 +619,7 @@ export function calculateProjectedPMC(
     })
 
     // Move to next day
-    currentDate.setUTCDate(currentDate.getDate() + 1)
+    currentDate.setUTCDate(currentDate.getUTCDate() + 1)
   }
 
   return results

@@ -5,6 +5,8 @@ import {
   recalculateStressAfterDate
 } from '../../../../server/utils/calculate-workout-stress'
 import { calculateATL, calculateCTL } from '../../../../server/utils/training-stress'
+import { getPowerThresholdForWorkout, normalizeTSS } from '../../../../server/utils/normalize-tss'
+import { workoutStreamRepository } from '../../../../server/utils/repositories/workoutStreamRepository'
 
 vi.mock('../../../../server/utils/db', () => ({
   prisma: {
@@ -17,22 +19,15 @@ vi.mock('../../../../server/utils/db', () => ({
   }
 }))
 
-vi.mock('../../../../server/utils/training-stress', () => ({
-  calculateCTL: vi.fn((previous: number, todayTss: number) => previous + todayTss + 0.1),
-  calculateATL: vi.fn((previous: number, todayTss: number) => previous + todayTss + 0.2),
-  getStressScore: vi.fn(
-    (workout: { tss?: number | null; trimp?: number | null }) => workout.tss ?? workout.trimp ?? 0
-  )
-}))
-
-vi.mock('../../../../server/utils/repositories/userRepository', () => ({
-  userRepository: {
-    getFtpForDate: vi.fn()
+vi.mock('../../../../server/utils/repositories/workoutStreamRepository', () => ({
+  workoutStreamRepository: {
+    findByWorkoutId: vi.fn()
   }
 }))
 
 vi.mock('../../../../server/utils/normalize-tss', () => ({
-  normalizeTSS: vi.fn()
+  normalizeTSS: vi.fn(),
+  getPowerThresholdForWorkout: vi.fn()
 }))
 
 describe('calculate-workout-stress', () => {
@@ -73,6 +68,7 @@ describe('calculate-workout-stress', () => {
 
   it('preserves Intervals raw CTL/ATL during bulk recalculation after dedupe', async () => {
     vi.mocked(prisma.workout.findFirst).mockResolvedValue({
+      date: new Date('2026-03-07T10:00:00.000Z'),
       ctl: 40,
       atl: 50,
       source: 'strava',
@@ -81,11 +77,9 @@ describe('calculate-workout-stress', () => {
     vi.mocked(prisma.workout.findMany).mockResolvedValue([
       {
         id: 'intervals-workout',
+        date: new Date('2026-03-08T10:00:00.000Z'),
         source: 'intervals',
-        rawJson: {
-          icu_ctl: 55,
-          icu_atl: 65
-        },
+        rawJson: { icu_ctl: 55, icu_atl: 65 },
         ctl: 12,
         atl: 14,
         tss: 20,
@@ -93,6 +87,7 @@ describe('calculate-workout-stress', () => {
       },
       {
         id: 'strava-workout',
+        date: new Date('2026-03-09T10:00:00.000Z'),
         source: 'strava',
         rawJson: null,
         ctl: null,
@@ -103,18 +98,113 @@ describe('calculate-workout-stress', () => {
     ] as any)
     vi.mocked(prisma.workout.update).mockResolvedValue({} as any)
 
-    const updatedCount = await recalculateStressAfterDate('user-1', new Date('2026-03-08'))
+    const updatedCount = await recalculateStressAfterDate(
+      'user-1',
+      new Date('2026-03-08T15:00:00.000Z')
+    )
 
     expect(updatedCount).toBe(2)
-    expect(calculateCTL).toHaveBeenCalledWith(55, 30)
-    expect(calculateATL).toHaveBeenCalledWith(65, 30)
+    // Snaps to the start of the UTC day
+    expect(vi.mocked(prisma.workout.findMany).mock.calls[0]![0]!.where!.date).toEqual({
+      gte: new Date('2026-03-08T00:00:00.000Z')
+    })
     expect(prisma.workout.update).toHaveBeenNthCalledWith(1, {
       where: { id: 'intervals-workout' },
       data: { ctl: 55, atl: 65 }
     })
     expect(prisma.workout.update).toHaveBeenNthCalledWith(2, {
       where: { id: 'strava-workout' },
-      data: { ctl: 85.1, atl: 95.2 }
+      data: { ctl: calculateCTL(55, 30), atl: calculateATL(65, 30) }
+    })
+  })
+
+  it('decays across rest days and sums workouts on the same day', async () => {
+    vi.mocked(prisma.workout.findFirst).mockResolvedValue({
+      date: new Date('2026-10-07T15:00:00.000Z'),
+      ctl: 15,
+      atl: 88,
+      source: 'garmin',
+      rawJson: null
+    } as any)
+    vi.mocked(prisma.workout.findMany).mockResolvedValue([
+      { id: 'a', date: new Date('2026-10-25T08:00:00.000Z'), tss: 20, source: 'manual' },
+      { id: 'b', date: new Date('2026-10-25T18:00:00.000Z'), tss: 18, source: 'manual' }
+    ] as any)
+    vi.mocked(prisma.workout.update).mockResolvedValue({} as any)
+
+    await recalculateStressAfterDate('user-1', new Date('2026-10-25T08:00:00.000Z'))
+
+    // 17 rest days (10-08..10-24), then one step with 38 TSS; both workouts share it.
+    const atl = calculateATL(88 * (6 / 7) ** 17, 38)
+    const calls = vi.mocked(prisma.workout.update).mock.calls.map((c) => c[0].data as any)
+    expect(calls).toHaveLength(2)
+    expect(calls[0].atl).toBeCloseTo(atl, 6)
+    expect(calls[1].atl).toBeCloseTo(atl, 6)
+    expect(calls[0].atl).toBeLessThan(15) // was ~81 with one step per workout
+  })
+
+  it('does not compute power TSS for a run without a run power threshold', async () => {
+    vi.mocked(prisma.workout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'run-1',
+        date: new Date('2026-12-05T17:28:00.000Z'),
+        type: 'Run',
+        durationSec: 1935,
+        normalizedPower: 414,
+        tss: null,
+        trimp: null,
+        ctl: null,
+        atl: null,
+        source: 'garmin',
+        rawJson: null
+      } as any)
+      .mockResolvedValueOnce({ ctl: 1, atl: 2 } as any)
+    vi.mocked(getPowerThresholdForWorkout).mockResolvedValue(null)
+    vi.mocked(normalizeTSS).mockResolvedValue({ tss: 40, source: 'estimated' } as any)
+    vi.mocked(prisma.workout.findFirst).mockResolvedValue(null)
+    vi.mocked(prisma.workout.findMany).mockResolvedValue([])
+
+    const result = await calculateWorkoutStress('run-1', 'user-1')
+
+    expect(getPowerThresholdForWorkout).toHaveBeenCalledWith('user-1', 'Run')
+    expect(workoutStreamRepository.findByWorkoutId).not.toHaveBeenCalled()
+    expect(normalizeTSS).toHaveBeenCalledWith('run-1', 'user-1', false)
+    expect(result).toEqual({ ctl: 1, atl: 2 })
+  })
+
+  it('overwrites stale stored ctl/atl of non-Intervals workouts', async () => {
+    vi.mocked(prisma.workout.findUnique)
+      .mockResolvedValueOnce({
+        id: 'm-1',
+        date: new Date('2026-10-25T00:00:00.000Z'),
+        type: 'Rowing',
+        tss: 38,
+        trimp: null,
+        ctl: 15.2,
+        atl: 80.7,
+        source: 'manual',
+        rawJson: null
+      } as any)
+      .mockResolvedValueOnce({ ctl: 0.9, atl: 5.4 } as any)
+    vi.mocked(prisma.workout.findFirst).mockResolvedValue(null)
+    vi.mocked(prisma.workout.findMany).mockResolvedValue([
+      {
+        id: 'm-1',
+        date: new Date('2026-10-25T00:00:00.000Z'),
+        tss: 38,
+        ctl: 15.2,
+        atl: 80.7,
+        source: 'manual',
+        rawJson: null
+      }
+    ] as any)
+    vi.mocked(prisma.workout.update).mockResolvedValue({} as any)
+
+    await calculateWorkoutStress('m-1', 'user-1')
+
+    expect(prisma.workout.update).toHaveBeenCalledWith({
+      where: { id: 'm-1' },
+      data: { ctl: calculateCTL(0, 38), atl: calculateATL(0, 38) }
     })
   })
 })

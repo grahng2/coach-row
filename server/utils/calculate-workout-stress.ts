@@ -4,9 +4,8 @@
  */
 
 import { prisma } from './db'
-import { calculateCTL, calculateATL, getStressScore } from './training-stress'
-import { userRepository } from './repositories/userRepository'
-import { normalizeTSS } from './normalize-tss'
+import { computeDailyLoads, getStressScore, utcDayKey } from './training-stress'
+import { getPowerThresholdForWorkout, normalizeTSS } from './normalize-tss'
 import { workoutStreamRepository } from './repositories/workoutStreamRepository'
 
 const verboseWorkoutStressLogs = process.env.CW_VERBOSE_WORKOUT_STRESS_LOGS === '1'
@@ -57,6 +56,9 @@ export async function calculateWorkoutStress(
     select: {
       id: true,
       date: true,
+      type: true,
+      durationSec: true,
+      normalizedPower: true,
       tss: true,
       trimp: true,
       ctl: true,
@@ -70,7 +72,8 @@ export async function calculateWorkoutStress(
     throw new Error(`Workout ${workoutId} not found`)
   }
 
-  const authoritativeLoad = getAuthoritativeLoad(workout)
+  // Only Intervals' own load is authoritative here; stored columns are recomputed below.
+  const authoritativeLoad = getIntervalsSourceLoad(workout)
 
   // Intervals raw CTL/ATL are the source of truth. If they exist, keep columns aligned to them.
   if (authoritativeLoad) {
@@ -84,22 +87,6 @@ export async function calculateWorkoutStress(
     return authoritativeLoad
   }
 
-  // Get the previous workout's CTL/ATL (chronologically before this one)
-  const previousWorkout = await prisma.workout.findFirst({
-    where: {
-      userId,
-      date: { lt: workout.date },
-      isDuplicate: false,
-      OR: [{ ctl: { not: null } }, { atl: { not: null } }]
-    },
-    orderBy: { date: 'desc' },
-    select: { ctl: true, atl: true }
-  })
-
-  // Get initial values (0 if no previous workout)
-  const previousCTL = previousWorkout?.ctl ?? 0
-  const previousATL = previousWorkout?.atl ?? 0
-
   // Calculate stress score
   let tss = getStressScore(workout)
   if (verboseWorkoutStressLogs) {
@@ -112,12 +99,11 @@ export async function calculateWorkoutStress(
     // If TSS is 0, try to calculate it from streams if available
     // This handles cases where TSS wasn't in the FIT file header but can be derived
 
-    // REFACTOR: Use userRepository to get the FTP correct for THIS workout's date
-    const ftp = await userRepository.getFtpForDate(userId, workout.date)
+    // Power TSS only against a threshold for THIS sport (a cycling FTP says nothing about
+    // running power). ponytail: current profile threshold, not historical per date.
+    const ftp = (await getPowerThresholdForWorkout(userId, workout.type)) ?? 0
     if (verboseWorkoutStressLogs) {
-      console.log(
-        `[calculateWorkoutStress] Using FTP ${ftp}W for date ${workout.date.toISOString().split('T')[0]}`
-      )
+      console.log(`[calculateWorkoutStress] Power threshold ${ftp}W for ${workout.type}`)
     }
 
     if (ftp > 0) {
@@ -132,10 +118,11 @@ export async function calculateWorkoutStress(
 
         // Simple normalized power approximation (often ~5-10% higher than avg for variable rides)
         // Ideally we'd do the real 30s rolling avg calculation
-        const np = (workout as any).normalizedPower || avgPower
+        const np = workout.normalizedPower || avgPower
 
         const intensity = np / ftp
-        const durationSec = watts.length // assuming 1s recording
+        // Streams can be per stroke/sample (Concept2), so use the recorded duration.
+        const durationSec = workout.durationSec || watts.length
 
         const calculatedTss = ((durationSec * np * intensity) / (ftp * 3600)) * 100
         if (verboseWorkoutStressLogs) {
@@ -188,61 +175,53 @@ export async function calculateWorkoutStress(
     }
   }
 
-  // Calculate new CTL and ATL
-  const ctl = calculateCTL(previousCTL, tss)
-  const atl = calculateATL(previousATL, tss)
-
-  // Update the workout
-  await prisma.workout.update({
+  // A new workout changes its day's total and every later day, so recompute from its day.
+  // ponytail: rewrites later workouts on each ingest; batch if backfills get slow.
+  await recalculateStressAfterDate(userId, workout.date)
+  const updated = await prisma.workout.findUnique({
     where: { id: workoutId },
-    data: { ctl, atl }
+    select: { ctl: true, atl: true }
   })
-
-  return { ctl, atl }
+  return { ctl: updated?.ctl ?? 0, atl: updated?.atl ?? 0 }
 }
 
 /**
- * Recalculate CTL/ATL for all workouts after a specific date
- * Useful when a workout is deleted or modified
+ * Recalculate CTL/ATL for all workouts from the (UTC) day of `afterDate` onwards,
+ * one EWMA step per day (see computeDailyLoads).
+ * Useful when a workout is added, deleted or modified
  */
 export async function recalculateStressAfterDate(userId: string, afterDate: Date): Promise<number> {
-  // Get the CTL/ATL just before the affected date
+  const dayStart = new Date(afterDate)
+  dayStart.setUTCHours(0, 0, 0, 0)
+
+  // End-of-day CTL/ATL of the last workout day before the affected day
   const lastGoodWorkout = await prisma.workout.findFirst({
     where: {
       userId,
-      date: { lt: afterDate },
+      date: { lt: dayStart },
       isDuplicate: false
     },
     orderBy: { date: 'desc' },
-    select: { ctl: true, atl: true, source: true, rawJson: true }
+    select: { date: true, ctl: true, atl: true, source: true, rawJson: true }
   })
 
   const lastGoodLoad = lastGoodWorkout ? getAuthoritativeLoad(lastGoodWorkout) : null
-  let ctl = lastGoodLoad?.ctl ?? 0
-  let atl = lastGoodLoad?.atl ?? 0
+  const seed = lastGoodLoad ? { ...lastGoodLoad, day: utcDayKey(lastGoodWorkout!.date) } : null
 
-  // Get all workouts from the affected date onwards
   const workoutsToUpdate = await prisma.workout.findMany({
     where: {
       userId,
-      date: { gte: afterDate },
+      date: { gte: dayStart },
       isDuplicate: false
     },
     orderBy: { date: 'asc' }
   })
 
-  // Recalculate each workout
-  for (const workout of workoutsToUpdate) {
-    const authoritativeLoad = getAuthoritativeLoad(workout)
-    if (authoritativeLoad) {
-      ctl = authoritativeLoad.ctl
-      atl = authoritativeLoad.atl
-    } else {
-      const tss = getStressScore(workout)
-      ctl = calculateCTL(ctl, tss)
-      atl = calculateATL(atl, tss)
-    }
+  // Only Intervals' own load overrides; stored ctl/atl columns are what we're recomputing.
+  const loads = computeDailyLoads(workoutsToUpdate, seed, getStressScore, getIntervalsSourceLoad)
 
+  for (const [i, workout] of workoutsToUpdate.entries()) {
+    const { ctl, atl } = loads[i]!
     if (workout.ctl !== ctl || workout.atl !== atl) {
       await prisma.workout.update({
         where: { id: workout.id },
