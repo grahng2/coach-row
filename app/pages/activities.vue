@@ -34,23 +34,6 @@
             </UDropdownMenu>
 
             <UButton
-              icon="i-heroicons-arrow-path"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              class="font-black uppercase tracking-widest text-[10px]"
-              :loading="status === 'pending' || integrationStore.syncingData"
-              :aria-label="t('header_refresh')"
-              @click="
-                () => {
-                  void handleRefresh()
-                }
-              "
-            >
-              <span class="hidden md:inline">{{ t('header_refresh') }}</span>
-            </UButton>
-
-            <UButton
               to="/chat"
               icon="i-heroicons-chat-bubble-left-right"
               color="primary"
@@ -64,16 +47,6 @@
             </UButton>
 
             <template #mobile>
-              <LayoutNavbarIconButton
-                icon="i-heroicons-arrow-path"
-                :label="t('header_refresh')"
-                :loading="status === 'pending' || integrationStore.syncingData"
-                @click="
-                  () => {
-                    void handleRefresh()
-                  }
-                "
-              />
               <LayoutNavbarIconButton
                 to="/chat"
                 icon="i-heroicons-chat-bubble-left-right"
@@ -394,9 +367,9 @@
                         }}</span>
                       </div>
 
-                      <!-- TSS -->
+                      <!-- Load -->
                       <div class="grid grid-cols-[30px_1fr_1fr] gap-x-0.5 items-center">
-                        <span class="text-gray-500">TSS:</span>
+                        <span class="text-gray-500">Load:</span>
                         <span class="font-bold text-gray-400 text-right">{{
                           Math.round(summary.tss + summary.plannedTss)
                         }}</span>
@@ -509,7 +482,7 @@
                         >{{
                           Math.round(getWeekSummary(week).tss || getWeekSummary(week).plannedTss)
                         }}
-                        TSS</span
+                        load</span
                       >
                     </div>
                   </div>
@@ -624,7 +597,7 @@
                                     v-for="(item, i) in [
                                       activity.tss || activity.plannedTss
                                         ? {
-                                            label: `${Math.round(activity.tss || activity.plannedTss || 0)} TSS`,
+                                            label: `Load ${Math.round(activity.tss || activity.plannedTss || 0)}`,
                                             class: 'text-green-600 font-medium'
                                           }
                                         : null,
@@ -1219,7 +1192,6 @@
     layout: 'default'
   })
 
-  const integrationStore = useIntegrationStore()
   const comparisonStore = useWorkoutComparisonStore()
   const userStore = useUserStore()
   const route = useRoute()
@@ -2476,7 +2448,7 @@
       },
       {
         accessorKey: 'tss',
-        header: isTReady ? t.value('controls_table_columns_tss') : 'TSS',
+        header: isTReady ? t.value('controls_table_columns_tss') : 'Load',
         id: 'tss'
       },
       {
@@ -2572,6 +2544,7 @@
   const columnVisibility = useStorage<Record<string, boolean>>(
     'activities-list-columns-visibility',
     {
+      tss: false,
       trainingLoad: false,
       trimp: false,
       sessionRpe: false,
@@ -2725,11 +2698,6 @@
     }
     selectedWeekStreams.value = weekStreams
     showWeekZoneModal.value = true
-  }
-
-  function handleRefresh() {
-    refresh()
-    integrationStore.syncAllData()
   }
 
   function onWorkoutsMatched() {

@@ -34,11 +34,6 @@
         to: '/profile/settings'
       },
       {
-        label: ready.value ? t.value('navigation_settings_changelog') : 'Changelog',
-        icon: 'i-lucide-scroll-text',
-        to: '/settings/changelog'
-      },
-      {
         label: ready.value ? t.value('sidebar_community_discord') : 'Discord',
         icon: 'i-simple-icons-discord',
         to: 'https://discord.gg/dPYkzg49T9',

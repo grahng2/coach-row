@@ -50,22 +50,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('intervals')"
-            @click="
-              () => {
-                void $emit('sync', 'intervals')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
-
           <UDropdownMenu :items="intervalsActions">
             <UButton
               color="neutral"
@@ -120,21 +104,6 @@
             </UTooltip>
           </div>
           <div v-else class="flex items-center gap-2">
-            <UButton
-              color="success"
-              variant="solid"
-              size="sm"
-              class="font-bold"
-              icon="i-heroicons-arrow-path"
-              :loading="syncingProviders.has('whoop')"
-              @click="
-                () => {
-                  void $emit('sync', 'whoop')
-                }
-              "
-            >
-              Sync Now
-            </UButton>
             <UDropdownMenu :items="whoopActions">
               <UButton
                 color="neutral"
@@ -179,21 +148,6 @@
             </UButton>
           </div>
           <div v-else class="flex items-center gap-2">
-            <UButton
-              color="success"
-              variant="solid"
-              size="sm"
-              class="font-bold"
-              icon="i-heroicons-arrow-path"
-              :loading="syncingProviders.has('oura')"
-              @click="
-                () => {
-                  void $emit('sync', 'oura')
-                }
-              "
-            >
-              Sync Now
-            </UButton>
             <UDropdownMenu :items="ouraActions">
               <UButton
                 color="neutral"
@@ -243,21 +197,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('withings')"
-            @click="
-              () => {
-                void $emit('sync', 'withings')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="withingsActions">
             <UButton
               color="neutral"
@@ -306,21 +245,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('yazio')"
-            @click="
-              () => {
-                void $emit('sync', 'yazio')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="yazioActions">
             <UButton
               color="neutral"
@@ -369,21 +293,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('fitbit')"
-            @click="
-              () => {
-                void $emit('sync', 'fitbit')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="fitbitActions">
             <UButton
               color="neutral"
@@ -428,21 +337,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('hevy')"
-            @click="
-              () => {
-                void $emit('sync', 'hevy')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="hevyActions">
             <UButton
               color="neutral"
@@ -489,21 +383,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('liftosaur')"
-            @click="
-              () => {
-                void $emit('sync', 'liftosaur')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="liftosaurActions">
             <UButton
               color="neutral"
@@ -546,17 +425,6 @@
         </UButton>
         <div v-else class="flex items-center gap-2">
           <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('concept2')"
-            @click="() => void $emit('sync', 'concept2')"
-          >
-            Sync Now
-          </UButton>
-          <UButton
             color="error"
             variant="outline"
             size="sm"
@@ -598,17 +466,6 @@
           Connect
         </UButton>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('garmin_personal')"
-            @click="() => void $emit('sync', 'garmin_personal')"
-          >
-            Sync Now
-          </UButton>
           <UButton
             color="error"
             variant="outline"
@@ -658,21 +515,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('garmin')"
-            @click="
-              () => {
-                void $emit('sync', 'garmin')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="garminActions">
             <UButton
               color="neutral"
@@ -721,21 +563,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('wahoo')"
-            @click="
-              () => {
-                void $emit('sync', 'wahoo')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="wahooActions">
             <UButton
               color="neutral"
@@ -784,21 +611,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('polar')"
-            @click="
-              () => {
-                void $emit('sync', 'polar')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="polarActions">
             <UButton
               color="neutral"
@@ -854,21 +666,6 @@
           </UTooltip>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('strava')"
-            @click="
-              () => {
-                void $emit('sync', 'strava')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="stravaActions">
             <UButton
               color="neutral"
@@ -915,21 +712,6 @@
           </UButton>
         </div>
         <div v-else class="flex items-center gap-2">
-          <UButton
-            color="success"
-            variant="solid"
-            size="sm"
-            class="font-bold"
-            icon="i-heroicons-arrow-path"
-            :loading="syncingProviders.has('rouvy')"
-            @click="
-              () => {
-                void $emit('sync', 'rouvy')
-              }
-            "
-          >
-            Sync Now
-          </UButton>
           <UDropdownMenu :items="rouvyActions">
             <UButton
               color="neutral"
@@ -975,21 +757,6 @@
             </UButton>
           </div>
           <div v-else class="flex items-center gap-2">
-            <UButton
-              color="success"
-              variant="solid"
-              size="sm"
-              class="font-bold"
-              icon="i-heroicons-arrow-path"
-              :loading="syncingProviders.has('ultrahuman')"
-              @click="
-                () => {
-                  void $emit('sync', 'ultrahuman')
-                }
-              "
-            >
-              Sync Now
-            </UButton>
             <UDropdownMenu :items="ultrahumanActions">
               <UButton
                 color="neutral"
@@ -1428,7 +1195,6 @@
     ultrahumanConnected: boolean
     ultrahumanIngestWorkouts: boolean
     telegramConnected: boolean
-    syncingProviders: Set<string>
     integrationSettings: Record<string, any>
     wahooConnected: boolean
     wahooIngestWorkouts: boolean
@@ -1759,7 +1525,7 @@
   const intervalsActions = computed(() => [
     [
       {
-        label: 'Sync Profile',
+        label: 'Import profile & thresholds',
         icon: 'i-heroicons-user',
         onSelect: () => emit('sync-profile', 'intervals')
       },

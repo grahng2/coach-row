@@ -13,39 +13,6 @@
           <p class="text-xs text-gray-600 dark:text-gray-400">
             💡 Click category or individual task badges to run
           </p>
-          <button
-            :disabled="isRunning"
-            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold rounded-lg transition-colors flex items-center gap-2"
-            @click="
-              () => {
-                void syncAllCategories()
-              }
-            "
-          >
-            <svg
-              v-if="isRunning"
-              class="animate-spin h-5 w-5"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              />
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
-            <span v-if="isRunning">Running...</span>
-            <span v-else>🔄 Run All Categories</span>
-          </button>
         </div>
       </div>
 
@@ -60,30 +27,6 @@
             class="bg-blue-600 h-2 rounded-full transition-all duration-500"
             :style="{ width: overallProgress + '%' }"
           />
-        </div>
-      </div>
-
-      <!-- Error Display -->
-      <div
-        v-if="errorMessage"
-        class="mb-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg"
-      >
-        <div class="flex items-start gap-2">
-          <svg
-            class="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5"
-            fill="currentColor"
-            viewBox="0 0 20 20"
-          >
-            <path
-              fill-rule="evenodd"
-              d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-              clip-rule="evenodd"
-            />
-          </svg>
-          <div class="flex-1">
-            <p class="text-sm font-medium text-red-800 dark:text-red-200">Error</p>
-            <p class="text-sm text-red-700 dark:text-red-300 mt-1">{{ errorMessage }}</p>
-          </div>
         </div>
       </div>
     </div>
@@ -356,7 +299,7 @@
 </template>
 
 <script setup lang="ts">
-  import { ref, computed, onMounted, onUnmounted } from 'vue'
+  import { ref, computed, onMounted } from 'vue'
   import {
     TASK_DEPENDENCIES,
     type TaskExecutionState,
@@ -373,8 +316,6 @@
   const isRunning = ref(false)
   const overallProgress = ref(0)
   const currentPhase = ref('')
-  const errorMessage = ref('')
-  const eventSource = ref<EventSource | null>(null)
   const taskMetadata = ref<
     Record<
       string,
@@ -665,34 +606,6 @@
     })
   }
 
-  // Run all categories sequentially
-  async function syncAllCategories() {
-    if (isRunning.value) return
-
-    isRunning.value = true
-
-    toast.add({
-      title: 'Starting Full Sync',
-      description: 'Running all categories in sequence',
-      color: 'info',
-      icon: 'i-heroicons-play'
-    })
-
-    // Run categories in order
-    for (const category of categories) {
-      await runCategoryTasks(category.id)
-    }
-
-    isRunning.value = false
-
-    toast.add({
-      title: 'Full Sync Complete',
-      description: 'All categories have been processed',
-      color: 'success',
-      icon: 'i-heroicons-check-badge'
-    })
-  }
-
   // Trigger a single task
   async function triggerSingleTask(taskId: string, showToast = true) {
     if (isRunning.value && showToast) return
@@ -786,127 +699,8 @@
     }
   }
 
-  // Start full sync
-  async function startFullSync() {
-    if (isRunning.value) return
-
-    try {
-      isRunning.value = true
-      errorMessage.value = ''
-      overallProgress.value = 0
-
-      // Initialize all tasks as pending
-      const initialStates: Record<string, TaskExecutionState> = {}
-      Object.keys(TASK_DEPENDENCIES).forEach((taskId) => {
-        initialStates[taskId] = {
-          taskId,
-          status: 'pending'
-        }
-      })
-      taskStates.value = initialStates
-
-      toast.add({
-        title: 'Starting Full Data Sync',
-        description: 'This may take several minutes to complete',
-        color: 'info',
-        icon: 'i-heroicons-information-circle'
-      })
-
-      // Connect to SSE endpoint for real-time updates
-      connectToProgressStream()
-
-      // Trigger the orchestrated sync
-      const response = await $fetch<any, string & {}>('/api/orchestrate/full-sync', {
-        method: 'POST'
-      })
-
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to start sync')
-      }
-    } catch (error: any) {
-      console.error('Error starting full sync:', error)
-      errorMessage.value = error.data?.message || error.message || 'Failed to start sync'
-      isRunning.value = false
-
-      toast.add({
-        title: 'Sync Failed',
-        description: errorMessage.value,
-        color: 'error',
-        icon: 'i-heroicons-exclamation-circle'
-      })
-    }
-  }
-
-  // Connect to progress stream
-  function connectToProgressStream() {
-    if (eventSource.value) {
-      eventSource.value.close()
-    }
-
-    eventSource.value = new EventSource('/api/orchestrate/progress')
-
-    eventSource.value.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data)
-
-        if (data.type === 'task_update') {
-          // Update specific task state
-          taskStates.value[data.taskId] = {
-            ...taskStates.value[data.taskId],
-            ...data.state
-          }
-        } else if (data.type === 'progress') {
-          overallProgress.value = data.progress
-          currentPhase.value = data.phase || ''
-        } else if (data.type === 'complete') {
-          isRunning.value = false
-          overallProgress.value = 100
-
-          toast.add({
-            title: 'Sync Completed',
-            description: 'All data has been successfully synced and analyzed',
-            color: 'success',
-            icon: 'i-heroicons-check-badge'
-          })
-
-          disconnectProgressStream()
-        } else if (data.type === 'error') {
-          errorMessage.value = data.error
-          isRunning.value = false
-
-          toast.add({
-            title: 'Sync Error',
-            description: data.error,
-            color: 'error',
-            icon: 'i-heroicons-exclamation-circle'
-          })
-
-          disconnectProgressStream()
-        }
-      } catch (error) {
-        console.error('Error parsing SSE message:', error)
-      }
-    }
-
-    eventSource.value.onerror = (error) => {
-      console.error('SSE connection error:', error)
-      disconnectProgressStream()
-    }
-  }
-
-  function disconnectProgressStream() {
-    if (eventSource.value) {
-      eventSource.value.close()
-      eventSource.value = null
-    }
-  }
-
   // Lifecycle
   onMounted(() => {
     fetchTaskMetadata()
-  })
-
-  onUnmounted(() => {
-    disconnectProgressStream()
   })
 </script>

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { showDashboardProgressToast } from '~/utils/dashboard-progress-toast'
+import { ACTIVE_STATUSES } from '~/utils/user-runs-client'
 
 interface IntegrationStatus {
   provider: string
@@ -27,7 +28,38 @@ export const useIntegrationStore = defineStore('integration', () => {
   const dataSyncStatus = ref<DataSyncStatus | null>(null)
   const syncingData = ref(false)
   const toast = useToast()
-  const { onTaskCompleted, onTaskFailed } = useUserRunsState()
+  const { runs, onTaskCompleted, onTaskFailed } = useUserRunsState()
+
+  // Mirror the ingest-all run (from this tab, auto-sync, or another tab): spin while it is
+  // active, stop when it disappears or finishes (also covers CANCELED/TIMED_OUT).
+  const ingestAllActive = computed(() =>
+    (runs?.value ?? []).some(
+      (r) => r.taskIdentifier === 'ingest-all' && ACTIVE_STATUSES.includes(r.status)
+    )
+  )
+  watch(ingestAllActive, (active, wasActive) => {
+    if (active) {
+      syncingData.value = true
+    } else if (wasActive) {
+      syncingData.value = false
+      void fetchStatus()
+    }
+  })
+
+  // ponytail: safety net in case the run is never observed (missed WS + poll); 15 min cap.
+  let syncTimeout: ReturnType<typeof setTimeout> | null = null
+  watch(syncingData, (syncing) => {
+    if (syncTimeout) clearTimeout(syncTimeout)
+    syncTimeout = syncing
+      ? setTimeout(
+          () => {
+            syncingData.value = false
+            void fetchStatus()
+          },
+          15 * 60 * 1000
+        )
+      : null
+  })
 
   onTaskCompleted('ingest-all', async () => {
     syncingData.value = false
@@ -85,8 +117,11 @@ export const useIntegrationStore = defineStore('integration', () => {
     }
   }
 
-  async function syncAllData() {
+  async function syncAllData(options: { silent?: boolean } = {}) {
     if (syncingData.value) return
+    const notify: typeof showDashboardProgressToast = (...args) => {
+      if (!options.silent) showDashboardProgressToast(...args)
+    }
 
     syncingData.value = true
 
@@ -96,7 +131,7 @@ export const useIntegrationStore = defineStore('integration', () => {
         body: { provider: 'all' }
       })
 
-      showDashboardProgressToast(
+      notify(
         toast,
         {
           title: 'Data Sync Started',
@@ -125,7 +160,7 @@ export const useIntegrationStore = defineStore('integration', () => {
       if (conflict) {
         // Adopt in-progress UI when the batch sync itself is already running.
         syncingData.value = reason === 'ingest-all'
-        showDashboardProgressToast(
+        notify(
           toast,
           {
             title: 'Sync already in progress',
@@ -140,7 +175,7 @@ export const useIntegrationStore = defineStore('integration', () => {
       }
 
       syncingData.value = false
-      showDashboardProgressToast(
+      notify(
         toast,
         {
           title: 'Sync Failed',

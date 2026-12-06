@@ -71,7 +71,6 @@
       :ultrahuman-connected="ultrahumanConnected"
       :ultrahuman-ingest-workouts="ultrahumanIngestWorkouts"
       :telegram-connected="telegramConnected"
-      :syncing-providers="syncingProviders"
       :integration-settings="integrationSettings"
       @disconnect="disconnectIntegration"
       @sync="syncIntegration"
@@ -472,8 +471,6 @@
     )
   })
 
-  const syncingProviders = ref(new Set<string>())
-
   const { data: publicApps, pending: pendingPublicApps } = (await useAsyncData<any[] | null>(
     'public-apps',
     () => ($fetch as any)('/api/oauth/public-apps'),
@@ -731,8 +728,6 @@
   }
 
   const syncIntegration = async (provider: string, days?: number) => {
-    syncingProviders.value.add(provider)
-
     try {
       await $fetch<any, string & {}>('/api/integrations/sync', {
         method: 'POST',
@@ -766,8 +761,6 @@
             : `Failed to sync ${provider}`),
         color: conflict ? 'warning' : 'error'
       })
-    } finally {
-      syncingProviders.value.delete(provider)
     }
   }
 

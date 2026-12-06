@@ -167,10 +167,6 @@ export function useAnalytics() {
       })
     },
 
-    trackManualSyncAll: () => {
-      trackEvent('sync_all_manual')
-    },
-
     // 5. Engagement & Training
     trackDailyCheckinStart: () => {
       trackEvent('daily_checkin_start')
