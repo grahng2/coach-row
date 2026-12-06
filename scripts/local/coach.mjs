@@ -562,13 +562,12 @@ async function build(email) {
 // Returns true if .output now matches `head`; false = build locally. Never throws for download problems.
 async function fetchPrebuilt(head) {
   if (!head || process.env.COACH_NO_PREBUILT === '1') return false
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') return false
   const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout?.trim() ?? ''
   if (git('status', '--porcelain', '--untracked-files=no'))
     return (log('Local changes: building locally instead of downloading'), false)
   const repo = /github\.com[:/](.+?)(?:\.git)?\/?$/.exec(git('remote', 'get-url', 'origin'))?.[1]
   if (!repo) return false
-  const asset = `coach-output-darwin-arm64-node${process.versions.modules}.tar.gz`
+  const asset = `coach-output-${process.platform}-${process.arch}-node${process.versions.modules}.tar.gz`
   const t0 = Date.now()
   log(`Downloading prebuilt build ${head.slice(0, 7)} from GitHub`)
   const dir = (downloadDir = join(ROOT, `.output.download-${stamp()}`))
@@ -587,7 +586,7 @@ async function fetchPrebuilt(head) {
     if (err) {
       if (/no assets? match/i.test(err))
         log(
-          `No prebuilt build for this Node version (Node ${process.versions.node}); building locally`
+          `No prebuilt build for this machine (${process.platform}-${process.arch}, Node ${process.versions.node}); building locally`
         )
       // gh says "release not found" both when CI hasn't published it yet and when gh has no access
       else
