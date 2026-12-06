@@ -1718,6 +1718,7 @@
   import { WORKOUT_ICONS } from '~/utils/activity-types'
   import {
     formatSplit,
+    isRowingWorkoutType,
     isRowingSportProfile,
     rowingHrZones,
     rowingPowerZones,
@@ -2430,6 +2431,7 @@
   }
 
   function getIconForTypes(types: string[]) {
+    if (types.some(isRowingWorkoutType)) return 'i-lucide-waves'
     if (types.includes('Run') || types.includes('VirtualRun')) return 'i-lucide-footprints'
     if (types.includes('Ride') || types.includes('VirtualRide')) return 'i-lucide-bike'
     if (types.includes('Swim')) return 'i-lucide-waves'

@@ -219,7 +219,7 @@
             </template>
             <UInput
               v-model="form.title"
-              placeholder="e.g. Sub-4 Hour Marathon or Lose 5kg"
+              placeholder="e.g. Sub-7:00 2k or 1,000,000 m this year"
               size="xl"
               class="w-full"
             />
@@ -320,18 +320,56 @@
               </template>
               <USelect
                 v-model="form.metric"
-                :items="[
-                  'FTP (Watts)',
-                  'VO2 Max',
-                  '5k Pace (min/km)',
-                  '10k Pace (min/km)',
-                  'Max Heart Rate'
-                ]"
+                :items="performanceMetricItems"
                 size="xl"
                 class="w-full"
               />
             </UFormField>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div v-if="rowingMetric" class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <UFormField>
+                <template #label>
+                  <div class="flex items-center gap-2 font-medium">
+                    <UIcon name="i-heroicons-arrow-right-circle" class="w-4 h-4 text-muted" />
+                    Current Value (optional)
+                  </div>
+                </template>
+                <UInput
+                  v-model="startText"
+                  size="xl"
+                  :placeholder="rowingPlaceholder.start"
+                  class="w-full"
+                  data-testid="rowing-start-input"
+                />
+                <template #help>
+                  <span v-if="startText" data-testid="rowing-start-preview">{{
+                    rowingPreview(startText)
+                  }}</span>
+                  <span v-else>Leave empty to use your latest test.</span>
+                </template>
+              </UFormField>
+              <UFormField>
+                <template #label>
+                  <div class="flex items-center gap-2 font-medium">
+                    <UIcon name="i-heroicons-bolt" class="w-4 h-4 text-muted" />
+                    Target Value
+                  </div>
+                </template>
+                <UInput
+                  v-model="targetText"
+                  size="xl"
+                  :placeholder="rowingPlaceholder.target"
+                  class="w-full"
+                  data-testid="rowing-target-input"
+                />
+                <template #help>
+                  <span v-if="targetText" data-testid="rowing-target-preview">{{
+                    rowingPreview(targetText)
+                  }}</span>
+                  <span v-else>{{ rowingMetric.kind === 'time' ? 'm:ss.t' : rowingUnit }}</span>
+                </template>
+              </UFormField>
+            </div>
+            <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-6">
               <UFormField>
                 <template #label>
                   <div class="flex items-center gap-2 font-medium">
@@ -369,20 +407,25 @@
                 <template #label>
                   <div class="flex items-center gap-2 font-medium">
                     <UIcon name="i-heroicons-arrow-path" class="w-4 h-4 text-muted" />
-                    Weekly Commitment
+                    Target
                   </div>
                 </template>
                 <UInputNumber
                   v-model="form.targetValue"
                   size="xl"
-                  placeholder="10"
+                  :placeholder="
+                    rowingMetric ? (rowingMetric.kind === 'sessions' ? '5' : '50000') : '10'
+                  "
                   class="w-full"
                 />
+                <template v-if="rowingMetric && form.targetValue" #help>
+                  {{ formatRowingGoalValue(rowingMetric.id, form.targetValue) }}
+                </template>
               </UFormField>
               <UFormField label="Metric">
                 <USelect
                   v-model="form.metric"
-                  :items="['Hours', 'Workouts', 'TSS']"
+                  :items="consistencyMetricItems"
                   size="xl"
                   class="w-full"
                 />
@@ -456,7 +499,7 @@
                   <span class="text-[10px] text-muted block uppercase font-bold">Distance</span>
                   <span class="text-sm font-medium">{{ formatDistance(event) }}</span>
                 </div>
-                <div>
+                <div v-if="!isRowingType(event.type)">
                   <span class="text-[10px] text-muted block uppercase font-bold">Elevation</span>
                   <span class="text-sm font-medium">{{
                     event.elevation ? `${event.elevation} m` : 'N/A'
@@ -510,6 +553,16 @@
 </template>
 
 <script setup lang="ts">
+  import {
+    ROWING_EVENT_TYPES,
+    ROWING_GOAL_METRICS,
+    formatDurationClock,
+    formatRowingGoalValue,
+    getRowingGoalMetric,
+    isRowingWorkoutType,
+    parseRowingGoalInput
+  } from '#shared/rowing'
+
   const props = defineProps<{
     goal?: any
     hideApproach?: boolean
@@ -535,11 +588,11 @@
     targetValue: undefined as number | undefined,
     targetDate: undefined as string | undefined,
     eventDate: undefined as string | undefined,
-    eventType: 'Road Race',
+    eventType: 'Regatta',
     distance: undefined as number | undefined,
     elevation: undefined as number | undefined,
     expectedDuration: undefined as number | undefined,
-    terrain: 'Rolling',
+    terrain: undefined as string | undefined,
     phase: 'BASE',
     metric: '',
     eventId: undefined as string | undefined,
@@ -552,7 +605,7 @@
     {
       id: 'EVENT',
       label: 'Event Preparation',
-      description: 'Prepare for a specific race or event.',
+      description: 'Prepare for a regatta, head race or erg event.',
       icon: 'i-heroicons-calendar',
       color: 'bg-purple-100 text-purple-600 dark:bg-purple-900/30'
     },
@@ -566,20 +619,23 @@
     {
       id: 'PERFORMANCE',
       label: 'Performance',
-      description: 'Improve FTP, VO2 Max, or pace.',
+      description: 'Erg test target: 2k, 6k, 500m, 30′…',
       icon: 'i-heroicons-bolt',
       color: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30'
     },
     {
       id: 'CONSISTENCY',
       label: 'Consistency',
-      description: 'Build habits like weekly hours or frequency.',
+      description: 'Metres per week/month, sessions.',
       icon: 'i-heroicons-arrow-path',
       color: 'bg-green-100 text-green-600 dark:bg-green-900/30'
     }
   ]
 
   const eventSubTypes = [
+    { type: 'label' as const, label: 'Rowing' },
+    ...ROWING_EVENT_TYPES,
+    { type: 'label' as const, label: 'Other' },
     'Road Race',
     'Criterium',
     'Time Trial',
@@ -600,6 +656,68 @@
     'Triathlon (70.3)',
     'Triathlon (Full)'
   ]
+
+  // Calendar events carry a sport type ("Rowing") or one of our subtypes.
+  function isRowingType(t?: string | null) {
+    return !!t && (ROWING_EVENT_TYPES.some((e) => e.value === t) || isRowingWorkoutType(t))
+  }
+
+  // For the event being created: fall back to the form's type.
+  function isRowingEventType(type?: string | null) {
+    return isRowingType(type || form.eventType)
+  }
+
+  const rowingItem = (m: (typeof ROWING_GOAL_METRICS)[number]) => ({ label: m.label, value: m.id })
+
+  const performanceMetricItems = [
+    { type: 'label' as const, label: 'Rowing' },
+    ...ROWING_GOAL_METRICS.filter((m) => m.id === 'ROWING_2K_WATTS').map(rowingItem),
+    ...ROWING_GOAL_METRICS.filter((m) => m.testType).map(rowingItem),
+    { type: 'label' as const, label: 'Other sports' },
+    'FTP (Watts)',
+    'VO2 Max',
+    '5k Pace (min/km)',
+    '10k Pace (min/km)',
+    'Max Heart Rate'
+  ]
+
+  const consistencyMetricItems = [
+    { type: 'label' as const, label: 'Rowing' },
+    ...ROWING_GOAL_METRICS.filter((m) => m.period).map(rowingItem),
+    { type: 'label' as const, label: 'Other' },
+    'Hours',
+    'Workouts',
+    'TSS'
+  ]
+
+  const rowingMetric = computed(() => getRowingGoalMetric(form.metric))
+  const rowingUnit = computed(() => (rowingMetric.value?.kind === 'watts' ? 'W' : 'm'))
+  const rowingPlaceholder = computed(() => {
+    const id = rowingMetric.value?.id
+    if (rowingMetric.value?.kind === 'time') {
+      return id === 'ROWING_TEST_2K'
+        ? { start: '7:10.0', target: '6:55.0' }
+        : { start: 'm:ss.t', target: 'm:ss.t' }
+    }
+    if (rowingMetric.value?.kind === 'watts') return { start: '280', target: '313' }
+    return { start: '7800', target: '8000' }
+  })
+
+  // Rowing PERFORMANCE values are typed as text ("6:55.0" or "7800") and parsed into catalogue units.
+  const startText = ref('')
+  const targetText = ref('')
+
+  function rowingPreview(text: string) {
+    const value = parseRowingGoalInput(form.metric, text)
+    return value == null ? 'Not a valid value' : formatRowingGoalValue(form.metric, value)
+  }
+
+  function rowingValueText(metricId: string, value: number | null | undefined) {
+    if (value == null) return ''
+    return getRowingGoalMetric(metricId)?.kind === 'time'
+      ? formatDurationClock(value)
+      : String(value)
+  }
 
   const priorityOptions = [
     {
@@ -635,7 +753,7 @@
     {
       id: 'BUILD',
       label: 'Build',
-      description: 'Raise FTP and improve specific race intensities.',
+      description: 'Raise 2k power and sharpen race-pace work.',
       icon: 'i-heroicons-chart-bar'
     },
     {
@@ -660,9 +778,14 @@
     return userEvents.value.filter((e) => form.eventIds.includes(e.id))
   })
 
-  function formatDistance(event: { distance?: number | null }) {
+  function formatDistance(event: { distance?: number | null; type?: string | null }) {
     const distance = event.distance ?? props.goal?.distance
-    return distance == null ? 'N/A' : `${distance} km`
+    if (distance == null) return 'N/A'
+    // Stored in km; rowers think in metres.
+    if (isRowingType(event.type)) {
+      return `${Math.round(distance * 1000).toLocaleString('en-US')} m`
+    }
+    return `${distance} km`
   }
 
   // Proxy to handle unified date input in Step 3
@@ -744,6 +867,8 @@
 
   function selectType(id: string) {
     selectedType.value = id
+    if (id === 'PERFORMANCE' && !form.metric) form.metric = 'ROWING_TEST_2K'
+    if (id === 'CONSISTENCY' && !form.metric) form.metric = 'ROWING_METERS_WEEK'
     if (id === 'EVENT') {
       step.value = 2
       fetchUserEvents()
@@ -762,7 +887,16 @@
     // Construct AI Context
     let aiContext = `Type: ${selectedType.value}. Goal: ${form.title}. Phase Preference: ${form.phase}.`
     if (selectedType.value === 'EVENT') {
-      aiContext += ` Race Type: ${form.eventType}. Distance: ${form.distance}km. Elevation: ${form.elevation}m. Terrain: ${form.terrain}. Expected Duration: ${form.expectedDuration}h.`
+      aiContext += isRowingEventType(form.eventType)
+        ? ` Race Type: ${form.eventType} (rowing).${form.distance != null ? ` Distance: ${Math.round(form.distance * 1000)} m.` : ''}${form.expectedDuration != null ? ` Expected Duration: ${form.expectedDuration}h.` : ''}`
+        : ` Race Type: ${form.eventType}. Distance: ${form.distance}km. Elevation: ${form.elevation}m. Terrain: ${form.terrain}. Expected Duration: ${form.expectedDuration}h.`
+    }
+
+    if (selectedType.value === 'PERFORMANCE' && rowingMetric.value) {
+      form.startValue = startText.value
+        ? (parseRowingGoalInput(form.metric, startText.value) ?? undefined)
+        : undefined
+      form.targetValue = parseRowingGoalInput(form.metric, targetText.value) ?? undefined
     }
 
     // Construct Payload
@@ -849,12 +983,15 @@
       form.eventDate = props.goal.eventDate
         ? formatDateUTC(props.goal.eventDate, 'yyyy-MM-dd')
         : undefined
-      form.eventType = props.goal.eventType || 'Road Race'
+      form.eventType = props.goal.eventType || 'Regatta'
       form.distance = props.goal.distance
       form.elevation = props.goal.elevation
       form.expectedDuration = props.goal.duration
-      form.terrain = props.goal.terrain || 'Rolling'
+      form.terrain = props.goal.terrain || undefined
       form.phase = props.goal.phase || 'BASE'
+      form.metric = props.goal.metric || ''
+      startText.value = rowingValueText(props.goal.metric, props.goal.startValue)
+      targetText.value = rowingValueText(props.goal.metric, props.goal.targetValue)
       form.eventId = props.goal.eventId
       form.eventIds =
         props.goal.events?.map((e: any) => e.id) || (props.goal.eventId ? [props.goal.eventId] : []) // Note: events relation usually returns Event objects with id, not join table with eventId

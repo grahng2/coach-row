@@ -560,22 +560,27 @@
   const coachJoinPage = ref(structuredClone(buildDefaultCoachPublicProfile().joinPage))
   const coachStartPage = ref(structuredClone(buildDefaultCoachPublicProfile().startPage))
 
-  const { data: coachData, refresh: refreshCoach } = await useFetch('/api/profile/public/coach', {
-    key: 'public-presence-coach'
+  const { data: coachData, refresh: refreshCoach } = await useFetch<any, Error, string & {}>(
+    '/api/profile/public/coach',
+    {
+      key: 'public-presence-coach'
+    }
+  )
+  const { data: coachJoinData, refresh: refreshCoachJoin } = await useFetch<
+    any,
+    Error,
+    string & {}
+  >('/api/profile/public/coach/join', {
+    key: 'public-presence-coach-join'
   })
-  const { data: coachJoinData, refresh: refreshCoachJoin } = await useFetch(
-    '/api/profile/public/coach/join',
-    {
-      key: 'public-presence-coach-join'
-    }
-  )
-  const { data: coachStartData, refresh: refreshCoachStart } = await useFetch(
-    '/api/profile/public/coach/start',
-    {
-      key: 'public-presence-coach-start'
-    }
-  )
-  const { data: athleteData, refresh: refreshAthlete } = await useFetch(
+  const { data: coachStartData, refresh: refreshCoachStart } = await useFetch<
+    any,
+    Error,
+    string & {}
+  >('/api/profile/public/coach/start', {
+    key: 'public-presence-coach-start'
+  })
+  const { data: athleteData, refresh: refreshAthlete } = await useFetch<any, Error, string & {}>(
     '/api/profile/public/athlete',
     {
       key: 'public-presence-athlete'

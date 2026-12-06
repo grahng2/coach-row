@@ -59,6 +59,23 @@
         />
       </div>
 
+      <div v-else-if="rowingMetric" class="space-y-2">
+        <div class="flex justify-between gap-2 text-xs font-medium">
+          <span class="text-gray-700 dark:text-gray-300">{{
+            formatRowingGoalValue(goal.metric, goal.currentValue)
+          }}</span>
+          <span class="text-gray-500 text-right"
+            >Target: {{ formatRowingGoalValue(goal.metric, goal.targetValue) }}</span
+          >
+        </div>
+        <UProgress
+          v-if="rowingProgress !== null"
+          :model-value="rowingProgress"
+          size="sm"
+          color="primary"
+        />
+      </div>
+
       <div v-else-if="goal.type === 'EVENT'" class="text-xs font-medium space-y-3">
         <template v-if="goal.events && goal.events.length > 0">
           <div
@@ -99,6 +116,7 @@
 
 <script setup lang="ts">
   import { mobileListCardUi } from '~/utils/mobile-surface-ui'
+  import { formatRowingGoalValue, getRowingGoalMetric, rowingGoalProgress } from '#shared/rowing'
 
   const { formatDate, getUserLocalDate } = useFormat()
 
@@ -107,6 +125,16 @@
   }>()
 
   const emit = defineEmits(['delete', 'edit'])
+
+  const rowingMetric = computed(() => getRowingGoalMetric(props.goal.metric))
+  const rowingProgress = computed(() =>
+    rowingGoalProgress(
+      props.goal.metric,
+      props.goal.startValue,
+      props.goal.currentValue,
+      props.goal.targetValue
+    )
+  )
 
   const typeIcon = computed(() => {
     switch (props.goal.type) {

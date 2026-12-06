@@ -116,19 +116,7 @@
           </div>
 
           <!-- Summary Stats -->
-          <FitnessSummaryCards
-            :loading-f-t-p="loadingFTP"
-            :ftp-data="ftpData"
-            :loading-p-m-c="loadingPMC"
-            :pmc-data="pmcData"
-            :ctl-change="ctlChange"
-            :loading-zones="loadingZones"
-            :current-week-tss="currentWeekTss"
-            :avg-weekly-tss="avgWeeklyTss"
-            :loading="loading"
-            :avg-h-r-v="avgHRV"
-            :hrv-trend="hrvTrend"
-          />
+          <FitnessSummaryCards :wellness="filteredWellness" :loading="loading" />
 
           <RecoveryContextStrip :items="activeRecoveryItems" @select="openRecoveryItem">
             <template #actions>
@@ -277,61 +265,77 @@
               :plugins="[ChartDataLabels]"
               @settings="openChartSettings('stress', 'Stress')"
             />
+
+            <FitnessDailyHrChart v-if="showDailyHrChart" :days="dailyHrDays" />
           </div>
 
           <RecoveryContextTimeline :items="recoveryContextItems" @select="openRecoveryItem" />
 
-          <!-- Filter Area -->
-          <UCard
-            :ui="{ root: 'rounded-none sm:rounded-lg shadow-none sm:shadow', body: 'p-3' }"
-            class="bg-gray-50/50 dark:bg-gray-900/40 border-dashed border-gray-200 dark:border-gray-800"
-          >
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="flex items-center gap-3">
-                <span
-                  class="text-[10px] font-black uppercase tracking-widest text-gray-400 shrink-0"
-                >
-                  Recovery
-                </span>
-                <USelect
-                  v-model="filterRecovery"
-                  :items="recoveryStatusOptions"
-                  placeholder="All Status"
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  class="w-full"
-                />
-              </div>
+          <!-- Daily log (collapsed by default) -->
+          <details class="group">
+            <summary
+              class="flex cursor-pointer select-none items-center gap-2 px-4 sm:px-0 text-sm font-semibold text-gray-700 dark:text-gray-300"
+            >
+              <UIcon
+                name="i-heroicons-chevron-right"
+                class="size-4 transition-transform group-open:rotate-90"
+              />
+              {{ t('daily_log', 'Daily log') }}
+            </summary>
+            <div class="mt-3 space-y-4">
+              <!-- Filter Area -->
+              <UCard
+                :ui="{ root: 'rounded-none sm:rounded-lg shadow-none sm:shadow', body: 'p-3' }"
+                class="bg-gray-50/50 dark:bg-gray-900/40 border-dashed border-gray-200 dark:border-gray-800"
+              >
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div class="flex items-center gap-3">
+                    <span
+                      class="text-[10px] font-black uppercase tracking-widest text-gray-400 shrink-0"
+                    >
+                      Recovery
+                    </span>
+                    <USelect
+                      v-model="filterRecovery"
+                      :items="recoveryStatusOptions"
+                      placeholder="All Status"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      class="w-full"
+                    />
+                  </div>
 
-              <div class="flex items-center gap-3">
-                <span
-                  class="text-[10px] font-black uppercase tracking-widest text-gray-400 shrink-0"
-                >
-                  Sleep
-                </span>
-                <USelect
-                  v-model="filterSleep"
-                  :items="sleepQualityOptions"
-                  placeholder="All Quality"
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  class="w-full"
-                />
-              </div>
+                  <div class="flex items-center gap-3">
+                    <span
+                      class="text-[10px] font-black uppercase tracking-widest text-gray-400 shrink-0"
+                    >
+                      Sleep
+                    </span>
+                    <USelect
+                      v-model="filterSleep"
+                      :items="sleepQualityOptions"
+                      placeholder="All Quality"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      class="w-full"
+                    />
+                  </div>
+                </div>
+              </UCard>
+
+              <!-- Wellness Table -->
+              <FitnessWellnessTable
+                :wellness="paginatedWellness"
+                :loading="loading"
+                :current-page="currentPage"
+                :total-items="filteredWellness.length"
+                :items-per-page="itemsPerPage"
+                @update:page="changePage"
+              />
             </div>
-          </UCard>
-
-          <!-- Wellness Table -->
-          <FitnessWellnessTable
-            :wellness="paginatedWellness"
-            :loading="loading"
-            :current-page="currentPage"
-            :total-items="filteredWellness.length"
-            :items-per-page="itemsPerPage"
-            @update:page="changePage"
-          />
+          </details>
         </div>
       </ClientOnly>
     </template>
@@ -339,18 +343,19 @@
 </template>
 
 <script setup lang="ts">
-  import { Line, Bar } from 'vue-chartjs'
   import ChartDataLabels from 'chartjs-plugin-datalabels'
   import FitnessSettingsModal from '~/components/fitness/FitnessSettingsModal.vue'
   import FitnessHrvRhrSettingsModal from '~/components/fitness/FitnessHrvRhrSettingsModal.vue'
   import FitnessChartSettingsModal from '~/components/fitness/FitnessChartSettingsModal.vue'
   import FitnessSummaryCards from '~/components/fitness/FitnessSummaryCards.vue'
   import FitnessTrendChart from '~/components/fitness/FitnessTrendChart.vue'
+  import FitnessDailyHrChart from '~/components/fitness/FitnessDailyHrChart.vue'
   import FitnessWellnessTable from '~/components/fitness/FitnessWellnessTable.vue'
   import FitnessHrvRhrDualChart from '~/components/fitness/HrvRhrDualChart.vue'
   import RecoveryContextStrip from '~/components/recovery/RecoveryContextStrip.vue'
   import RecoveryContextTimeline from '~/components/recovery/RecoveryContextTimeline.vue'
   import RecoveryContextSlideover from '~/components/recovery/RecoveryContextSlideover.vue'
+  import { useTranslate } from '@tolgee/vue'
   import { LBS_TO_KG } from '~/utils/metrics'
   import {
     getWellnessEventsForDate,
@@ -401,6 +406,7 @@
   })
 
   const toast = useToast()
+  const { t } = useTranslate('fitness')
   const theme = useTheme()
   const userStore = useUserStore()
   const integrationStore = useIntegrationStore()
@@ -422,7 +428,7 @@
   const defaultChartSettings: any = {
     recovery: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       showWellnessEvents: true,
@@ -433,7 +439,7 @@
     },
     readinessEstimate: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       showWellnessEvents: true,
@@ -455,7 +461,7 @@
     },
     hrv: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       showWellnessEvents: true,
@@ -466,7 +472,7 @@
     },
     restingHr: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       showWellnessEvents: true,
@@ -477,7 +483,7 @@
     },
     weight: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       opacity: 0.5,
@@ -486,7 +492,7 @@
     },
     bp: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       opacity: 0.5,
@@ -506,7 +512,7 @@
     },
     stress: {
       type: 'line',
-      visible: true,
+      visible: false,
       smooth: true,
       showPoints: false,
       showWellnessEvents: true,
@@ -514,7 +520,8 @@
       opacity: 0.5,
       yScale: 'dynamic',
       yMin: 0
-    }
+    },
+    dailyHr: { type: 'line', visible: false }
   }
 
   const chartSettings = computed(() => {
@@ -558,93 +565,12 @@
     { label: 'All Time', value: 3650 }
   ]
 
-  // Period-aware fetching for additional metrics
-  const { data: ftpData, pending: loadingFTP } = (await (useFetch as any)(
-    '/api/performance/ftp-evolution',
-    {
-      query: computed(() => ({
-        months:
-          selectedPeriod.value === 'YTD'
-            ? 'YTD'
-            : Math.ceil(
-                (typeof selectedPeriod.value === 'string'
-                  ? parseInt(selectedPeriod.value)
-                  : selectedPeriod.value) / 30
-              )
-      }))
-    }
-  )) as any
-
   const { data: goalsData } = (await (useFetch as any)('/api/goals')) as any
   const {
     items: recoveryContextItems,
     activeToday: activeRecoveryItems,
     refresh: refreshRecoveryContext
   } = useRecoveryContext(selectedPeriod)
-  const trainingLoadDisplayMode = computed(
-    () => userStore.user?.dashboardSettings?.trainingLoad?.displayMode || 'adjusted'
-  )
-
-  const { data: pmcData, pending: loadingPMC } = (await (useFetch as any)('/api/performance/pmc', {
-    query: computed(() => ({
-      days: selectedPeriod.value,
-      displayMode: trainingLoadDisplayMode.value
-    }))
-  })) as any
-
-  const { data: zonesData, pending: loadingZones } = (await (useFetch as any)(
-    '/api/analytics/weekly-zones',
-    {
-      query: computed(() => ({
-        weeks:
-          selectedPeriod.value === 'YTD'
-            ? 'YTD'
-            : Math.ceil(
-                (typeof selectedPeriod.value === 'string'
-                  ? parseInt(selectedPeriod.value)
-                  : selectedPeriod.value) / 30
-              )
-      }))
-    }
-  )) as any
-
-  // Trend Calculations
-  const ctlChange = computed(() => {
-    if (!pmcData.value?.data?.length) return 0
-    const data = pmcData.value.data
-    const current = data[data.length - 1]?.ctl || 0
-    const start = data[0]?.ctl || 0
-    return current - start
-  })
-
-  const currentWeekTss = computed(() => {
-    if (!pmcData.value?.data?.length) return 0
-    // Sum TSS from last 7 days
-    const data = pmcData.value.data
-    return data.slice(-7).reduce((sum: number, d: any) => sum + (d.tss || 0), 0)
-  })
-
-  const avgWeeklyTss = computed(() => {
-    if (!pmcData.value?.data?.length) return 0
-    const data = pmcData.value.data
-    const totalTss = data.reduce((sum: number, d: any) => sum + (d.tss || 0), 0)
-    const numWeeks = data.length / 7
-    return totalTss / (numWeeks || 1)
-  })
-
-  const hrvTrend = computed(() => {
-    if (!allWellness.value.length) return 0
-    const recent = filteredWellness.value.filter((w) => w.hrv)
-    if (recent.length < 2) return 0
-
-    const avgRecent = recent.reduce((sum, w) => sum + w.hrv, 0) / recent.length
-    // Use first 7 days as baseline if available, else first point
-    const baselineDays = recent.slice(0, 7)
-    const avgBaseline = baselineDays.reduce((sum, w) => sum + w.hrv, 0) / baselineDays.length
-
-    if (avgBaseline === 0) return 0
-    return ((avgRecent - avgBaseline) / avgBaseline) * 100
-  })
 
   // Filters
   const filterRecovery = ref<string | undefined>(undefined)
@@ -748,23 +674,6 @@
     }
 
     return wellness
-  })
-
-  const totalDays = computed(() => filteredWellness.value.length)
-  const avgRecovery = computed(() => {
-    const withRecovery = filteredWellness.value.filter((w) => w.recoveryScore)
-    if (withRecovery.length === 0) return null
-    return withRecovery.reduce((sum, w) => sum + w.recoveryScore, 0) / withRecovery.length
-  })
-  const avgSleep = computed(() => {
-    const withSleep = filteredWellness.value.filter((w) => w.sleepHours)
-    if (withSleep.length === 0) return null
-    return withSleep.reduce((sum, w) => sum + w.sleepHours, 0) / withSleep.length
-  })
-  const avgHRV = computed(() => {
-    const withHRV = filteredWellness.value.filter((w) => w.hrv)
-    if (withHRV.length === 0) return null
-    return withHRV.reduce((sum, w) => sum + w.hrv, 0) / withHRV.length
   })
 
   const weightGoal = computed(() => {
@@ -1366,8 +1275,19 @@
       chartSettings.value.stress?.visible !== false && (loading.value || hasStressChartData.value)
   )
 
+  // Days with a Garmin personal all-day HR stream, newest first.
+  const dailyHrDays = computed(() =>
+    filteredWellness.value
+      .filter((w) => w.rawJson?.garminPersonal?.heartRate?.values?.length)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  )
+  const showDailyHrChart = computed(
+    () => chartSettings.value.dailyHr?.visible !== false && dailyHrDays.value.length > 0
+  )
+
   const showSecondaryChartsGrid = computed(
     () =>
+      showDailyHrChart.value ||
       showRecoveryChart.value ||
       showReadinessEstimateChart.value ||
       showSleepChart.value ||

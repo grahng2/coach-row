@@ -1,7 +1,7 @@
 <template>
   <UDashboardPanel id="workouts">
     <template #header>
-      <UDashboardNavbar title="Performance Integrity">
+      <UDashboardNavbar title="Workouts">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -35,38 +35,6 @@
             >
               <span class="hidden md:inline">Analyze Last 10</span>
             </UButton>
-
-            <UButton
-              :loading="generatingExplanations"
-              color="primary"
-              variant="solid"
-              icon="i-heroicons-sparkles"
-              size="sm"
-              class="font-bold"
-              @click="
-                () => {
-                  void generateExplanations()
-                }
-              "
-            >
-              <span class="hidden md:inline">Generate Insights</span>
-              <span class="md:hidden">AI</span>
-            </UButton>
-
-            <template #mobile>
-              <LayoutNavbarIconButton
-                icon="i-heroicons-sparkles"
-                label="Generate Insights"
-                color="primary"
-                variant="solid"
-                :loading="generatingExplanations"
-                @click="
-                  () => {
-                    void generateExplanations()
-                  }
-                "
-              />
-            </template>
           </LayoutPageNavbarActions>
         </template>
       </UDashboardNavbar>
@@ -105,7 +73,7 @@
           <p
             class="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-[0.2em] mt-1 italic"
           >
-            Performance Integrity & Root Cause Analysis
+            Your sessions
           </p>
         </div>
 
@@ -117,24 +85,9 @@
             <WorkoutSummary
               :total-workouts="totalWorkouts"
               :analyzed-workouts="analyzedWorkouts"
-              :avg-score="avgScore"
               :total-hours="totalHours"
               :trends="summaryTrends"
               @open-metric="openSummaryMetricModal"
-            />
-
-            <!-- Score Trend Chart (Primary Visualization) -->
-            <WorkoutTrajectoryCard
-              :loading="workoutTrendsLoading"
-              :data="workoutTrendsData?.workouts || []"
-              :settings="chartSettings.performance"
-              @settings="
-                openChartSettings('performance', 'Performance Trajectory', {
-                  max: 10,
-                  step: 1,
-                  showOverlays: false
-                })
-              "
             />
 
             <!-- Training Load & Volume Mix -->
@@ -201,121 +154,6 @@
 
           <!-- SIDEBAR (Right 1/3) -->
           <div class="space-y-4 sm:space-y-6">
-            <!-- Biometric Integrity Radar -->
-            <UCard
-              :ui="{
-                root: 'rounded-none sm:rounded-lg shadow-none sm:shadow',
-                body: 'p-4 sm:p-6'
-              }"
-            >
-              <template #header>
-                <div class="flex items-center gap-2">
-                  <UIcon name="i-heroicons-swatch" class="size-4 text-blue-500" />
-                  <h3
-                    class="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider"
-                  >
-                    Execution Balance
-                  </h3>
-                </div>
-              </template>
-              <div v-if="workoutTrendsLoading" class="h-[320px] flex items-center justify-center">
-                <UIcon name="i-heroicons-arrow-path" class="size-6 animate-spin text-gray-400" />
-              </div>
-              <div v-else class="flex justify-center h-[320px]">
-                <ClientOnly>
-                  <RadarChart
-                    :scores="{
-                      overall: workoutTrendsData?.summary?.avgOverall ?? null,
-                      technical: workoutTrendsData?.summary?.avgTechnical ?? null,
-                      effort: workoutTrendsData?.summary?.avgEffort ?? null,
-                      pacing: workoutTrendsData?.summary?.avgPacing ?? null,
-                      execution: workoutTrendsData?.summary?.avgExecution ?? null
-                    }"
-                    type="workout"
-                    :height="320"
-                  />
-                </ClientOnly>
-              </div>
-            </UCard>
-
-            <!-- Scoreboard (Stacked) -->
-            <div class="grid grid-cols-1 gap-3">
-              <div class="flex items-center gap-2 px-1">
-                <UIcon name="i-heroicons-presentation-chart-line" class="size-4 text-amber-500" />
-                <h3 class="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">
-                  Performance Scoreboard
-                </h3>
-              </div>
-              <ScoreCard
-                title="Overall Quality"
-                :score="workoutTrendsData?.summary?.avgOverall ?? null"
-                icon="i-heroicons-star"
-                color="yellow"
-                compact
-                explanation="Cross-metric average"
-                @click="
-                  () => {
-                    void openWorkoutModal(
-                      'Overall Workout Performance',
-                      workoutTrendsData?.summary?.avgOverall ?? null,
-                      'yellow'
-                    )
-                  }
-                "
-              />
-              <ScoreCard
-                title="Technical Precision"
-                :score="workoutTrendsData?.summary?.avgTechnical ?? null"
-                icon="i-heroicons-cog"
-                color="blue"
-                compact
-                explanation="Efficiency & Form"
-                @click="
-                  () => {
-                    void openWorkoutModal(
-                      'Technical Execution',
-                      workoutTrendsData?.summary?.avgTechnical ?? null,
-                      'blue'
-                    )
-                  }
-                "
-              />
-              <ScoreCard
-                title="Effort Discipline"
-                :score="workoutTrendsData?.summary?.avgEffort ?? null"
-                icon="i-heroicons-fire"
-                color="red"
-                compact
-                explanation="Intensity vs Plan"
-                @click="
-                  () => {
-                    void openWorkoutModal(
-                      'Effort Management',
-                      workoutTrendsData?.summary?.avgEffort ?? null,
-                      'red'
-                    )
-                  }
-                "
-              />
-              <ScoreCard
-                title="Execution Accuracy"
-                :score="workoutTrendsData?.summary?.avgExecution ?? null"
-                icon="i-heroicons-check-circle"
-                color="purple"
-                compact
-                explanation="Target adherence"
-                @click="
-                  () => {
-                    void openWorkoutModal(
-                      'Workout Execution',
-                      workoutTrendsData?.summary?.avgExecution ?? null,
-                      'purple'
-                    )
-                  }
-                "
-              />
-            </div>
-
             <!-- Activity Distribution -->
             <WorkoutDistributionCard
               :loading="loading"
@@ -403,16 +241,6 @@
           :default-type="activeMetricSettings.defaultType"
           :open="!!activeMetricSettings"
           @update:open="activeMetricSettings = null"
-        />
-
-        <!-- Score Detail Modal -->
-        <ScoreDetailModal
-          v-model="showModal"
-          :title="modalData.title"
-          :score="modalData.score"
-          :explanation="modalData.explanation"
-          :analysis-data="modalData.analysisData"
-          :color="modalData.color"
         />
 
         <UModal
@@ -561,11 +389,7 @@
   } from 'chart.js'
   import WorkoutSummary from '~/components/workouts/WorkoutSummary.vue'
   import WorkoutTable from '~/components/workouts/WorkoutTable.vue'
-  import TrendChart from '~/components/TrendChart.vue'
-  import RadarChart from '~/components/RadarChart.vue'
-  import ScoreCard from '~/components/ScoreCard.vue'
   import ChartSettingsModal from '~/components/charts/ChartSettingsModal.vue'
-  import WorkoutTrajectoryCard from '~/components/workouts/WorkoutTrajectoryCard.vue'
   import WorkoutTrainingLoadCard from '~/components/workouts/WorkoutTrainingLoadCard.vue'
   import WorkoutWeeklyVolumeCard from '~/components/workouts/WorkoutWeeklyVolumeCard.vue'
   import WorkoutRelativeEffortCard from '~/components/workouts/WorkoutRelativeEffortCard.vue'
@@ -656,7 +480,6 @@
   } | null>(null)
 
   const defaultChartSettings: any = {
-    performance: { smooth: true, showPoints: false, showLabels: false, yScale: 'dynamic', yMin: 0 },
     trainingLoad: { type: 'bar', showLabels: false, yScale: 'dynamic', yMin: 0 },
     weeklyVolume: { type: 'bar', showLabels: false, yScale: 'dynamic', yMin: 0 },
     relativeEffort: {
@@ -701,32 +524,11 @@
     })
   })
 
-  onTaskCompleted('generate-score-explanations', async () => {
-    await refreshNuxtData('workout-trends')
-    generatingExplanations.value = false
-    toast.add({
-      title: 'Insights Ready',
-      description: 'Workout insights have been generated.',
-      color: 'success',
-      icon: 'i-heroicons-sparkles'
-    })
-  })
-
   onTaskFailed('analyze-workout', async (run) => {
     analyzingWorkouts.value = false
     toast.add({
       title: 'Analysis Failed',
       description: run.error?.message || 'Workout analysis failed',
-      color: 'error',
-      icon: 'i-heroicons-exclamation-circle'
-    })
-  })
-
-  onTaskFailed('generate-score-explanations', async (run) => {
-    generatingExplanations.value = false
-    toast.add({
-      title: 'Insights Failed',
-      description: run.error?.message || 'Failed to generate workout insights',
       color: 'error',
       icon: 'i-heroicons-exclamation-circle'
     })
@@ -741,6 +543,7 @@
   // Filter options
   const activityTypeOptions = [
     { label: 'All Sports', value: undefined },
+    { label: 'Rowing', value: 'Rowing' },
     { label: 'Run', value: 'Run' },
     { label: 'Ride', value: 'Ride' },
     { label: 'Swim', value: 'Swim' },
@@ -863,14 +666,6 @@
     )
   })
 
-  function calcAvgScore(workouts: any[]): number | null {
-    const withScores = workouts.filter(
-      (w) => typeof w.overallScore === 'number' && w.overallScore > 0
-    )
-    if (withScores.length === 0) return null
-    return withScores.reduce((sum, w) => sum + w.overallScore, 0) / withScores.length
-  }
-
   function calcTotalHours(workouts: any[]): number {
     const totalSec = workouts.reduce((sum, w) => sum + (w.durationSec || 0), 0)
     return Math.round(totalSec / 3600)
@@ -880,7 +675,6 @@
   const analyzedWorkouts = computed(
     () => workoutsInCurrentPeriod.value.filter((w) => w.aiAnalysisStatus === 'COMPLETED').length
   )
-  const avgScore = computed(() => calcAvgScore(workoutsInCurrentPeriod.value))
   const totalHours = computed(() => calcTotalHours(workoutsInCurrentPeriod.value))
 
   const summaryMetricConfigs = {
@@ -896,12 +690,6 @@
       trendType: 'higher-is-better' as const,
       unit: ''
     },
-    avgScore: {
-      title: 'Average Score',
-      description: 'Average workout quality score for sessions with a score in this period.',
-      trendType: 'higher-is-better' as const,
-      unit: 'pts'
-    },
     totalHours: {
       title: 'Total Volume',
       description: 'Total completed training time in hours during this period.',
@@ -914,7 +702,6 @@
   const previousAnalyzedWorkouts = computed(
     () => workoutsInPreviousPeriod.value.filter((w) => w.aiAnalysisStatus === 'COMPLETED').length
   )
-  const previousAvgScore = computed(() => calcAvgScore(workoutsInPreviousPeriod.value))
   const previousTotalHours = computed(() => calcTotalHours(workoutsInPreviousPeriod.value))
 
   function percentDelta(current: number, previous: number): number | null {
@@ -938,18 +725,15 @@
   }
 
   function formatSummaryValue(
-    metric: 'totalWorkouts' | 'analyzedWorkouts' | 'avgScore' | 'totalHours',
+    metric: 'totalWorkouts' | 'analyzedWorkouts' | 'totalHours',
     value: number | null
   ): string {
     if (value === null || Number.isNaN(value)) return 'N/A'
-    if (metric === 'avgScore') return `${value.toFixed(1)}`
     if (metric === 'totalHours') return `${Math.round(value)}h`
     return `${Math.round(value)}`
   }
 
-  function openSummaryMetricModal(
-    metric: 'totalWorkouts' | 'analyzedWorkouts' | 'avgScore' | 'totalHours'
-  ) {
+  function openSummaryMetricModal(metric: 'totalWorkouts' | 'analyzedWorkouts' | 'totalHours') {
     selectedSummaryMetric.value = metric
     showSummaryMetricModal.value = true
   }
@@ -962,9 +746,6 @@
   })
 
   const summaryComparisons = computed(() => {
-    const avgCurrent = avgScore.value
-    const avgPrevious = previousAvgScore.value
-
     return {
       totalWorkouts: {
         current: totalWorkouts.value,
@@ -988,20 +769,6 @@
         ),
         absoluteDeltaLabel: `${formatNumericDelta(analyzedWorkouts.value, previousAnalyzedWorkouts.value)} analyzed workouts`
       },
-      avgScore: {
-        current: avgCurrent,
-        previous: avgPrevious,
-        currentLabel: formatSummaryValue('avgScore', avgCurrent),
-        previousLabel: formatSummaryValue('avgScore', avgPrevious),
-        percentDeltaLabel:
-          avgCurrent !== null && avgPrevious !== null
-            ? formatPercentDeltaLabel(avgCurrent, avgPrevious)
-            : 'No prior baseline',
-        absoluteDeltaLabel:
-          avgCurrent !== null && avgPrevious !== null
-            ? `${formatNumericDelta(avgCurrent, avgPrevious, 'pts')}`
-            : 'No prior baseline'
-      },
       totalHours: {
         current: totalHours.value,
         previous: previousTotalHours.value,
@@ -1021,10 +788,6 @@
     analyzedWorkouts: {
       previous: previousAnalyzedWorkouts.value,
       type: summaryMetricConfigs.analyzedWorkouts.trendType
-    },
-    avgScore: {
-      previous: previousAvgScore.value ?? 0,
-      type: summaryMetricConfigs.avgScore.trendType
     },
     totalHours: {
       previous: previousTotalHours.value,
@@ -1097,138 +860,16 @@
     }
   }
 
-  // Score trends and insights functionality
-  const generatingExplanations = ref(false)
   const selectedPeriod = ref<string | number>(30)
 
-  // Fetch workout trends data
-  const { data: workoutTrendsData, pending: workoutTrendsLoading } = await useFetch(
-    '/api/scores/workout-trends',
-    {
-      query: computed(() => ({
-        days: selectedPeriod.value,
-        tags: selectedWorkoutTags.value.join(',') || undefined
-      }))
-    }
-  )
-
   // Modal state
-  const showModal = ref(false)
   const showSummaryMetricModal = ref(false)
-  const selectedSummaryMetric = ref<
-    'totalWorkouts' | 'analyzedWorkouts' | 'avgScore' | 'totalHours'
-  >('totalWorkouts')
-  const modalData = ref<{
-    title: string
-    score: number | null
-    explanation: string | null
-    analysisData?: any
-    color?: 'gray' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'cyan'
-  }>({
-    title: '',
-    score: null,
-    explanation: null,
-    analysisData: undefined,
-    color: undefined
-  })
+  const selectedSummaryMetric = ref<'totalWorkouts' | 'analyzedWorkouts' | 'totalHours'>(
+    'totalWorkouts'
+  )
   const showRelativeEffortExplain = ref(false)
   const relativeEffortExplainTarget = ref<'week' | 'range'>('week')
   const relativeEffortBandPreset = ref<'P20_P80' | 'P25_P75' | 'P30_P70' | 'AVG_20'>('P25_P75')
-
-  // Generate all score explanations (batch job)
-  async function generateExplanations() {
-    generatingExplanations.value = true
-    try {
-      const response: any = await $fetch<any, string & {}>('/api/scores/generate-explanations', {
-        method: 'POST'
-      })
-      refreshRuns()
-
-      toast.add({
-        title: 'Generating Insights',
-        description:
-          response.message || 'AI is analyzing your workout data. This may take a few minutes.',
-        color: 'success',
-        icon: 'i-heroicons-sparkles'
-      })
-    } catch (error: any) {
-      generatingExplanations.value = false
-      toast.add({
-        title: 'Generation Failed',
-        description: error.data?.message || error.message || 'Failed to generate insights',
-        color: 'error',
-        icon: 'i-heroicons-exclamation-circle'
-      })
-    }
-  }
-
-  // Open workout modal with AI insights
-  async function openWorkoutModal(title: string, score: number | null, color?: string) {
-    if (!score) return
-
-    const metricName = getWorkoutMetricName(title)
-
-    modalData.value = {
-      title,
-      score,
-      explanation: 'Loading insights...',
-      analysisData: undefined,
-      color: color as any
-    }
-    showModal.value = true
-
-    if (selectedWorkoutTags.value.length > 0) {
-      modalData.value.explanation =
-        'Detailed AI insights are currently unavailable for tag-filtered subsets.'
-      return
-    }
-
-    try {
-      const response: any = await $fetch<any, string & {}>('/api/scores/explanation', {
-        query: {
-          type: 'workout',
-          period: selectedPeriod.value.toString(),
-          metric: metricName
-        }
-      })
-
-      if (response.cached === false && response.generating) {
-        // Wait 3 seconds and retry
-        await new Promise((resolve) => setTimeout(resolve, 3000))
-        const retryResponse: any = await $fetch<any, string & {}>('/api/scores/explanation', {
-          query: {
-            type: 'workout',
-            period: selectedPeriod.value.toString(),
-            metric: metricName
-          }
-        })
-        modalData.value.analysisData = retryResponse.analysis
-        modalData.value.explanation = null
-      } else if (response.cached === false && !response.generating) {
-        // Not cached and not generating (manual trigger required)
-        modalData.value.explanation =
-          response.message || 'No insights available. Click "Insights" to create them.'
-      } else {
-        modalData.value.analysisData = response.analysis
-        modalData.value.explanation = null
-      }
-    } catch (error) {
-      console.error('Error fetching workout explanation:', error)
-      modalData.value.explanation = 'Failed to load explanation. Please try again.'
-    }
-  }
-
-  // Map display names to metric names
-  function getWorkoutMetricName(title: string): string {
-    const mapping: Record<string, string> = {
-      Overall: 'overall',
-      'Technical Execution': 'technical',
-      'Effort Management': 'effort',
-      'Pacing Strategy': 'pacing',
-      'Workout Execution': 'execution'
-    }
-    return mapping[title] || title.toLowerCase()
-  }
 
   // Chart data computations
   const activityDistributionData = computed(() => {
@@ -1538,27 +1179,27 @@
   })
 
   const relativeEffortExplainTitle = computed(() =>
-    relativeEffortExplainTarget.value === 'week' ? 'This Week Score' : 'Expected Range'
+    relativeEffortExplainTarget.value === 'week' ? 'This week' : 'Expected Range'
   )
 
   const relativeEffortExplainSummary = computed(() => {
     if (relativeEffortExplainTarget.value === 'week') {
-      return `This week score is ${relativeEffortCurrentScore.value}. It represents your total workload for the current Monday-Sunday week.`
+      return `This week's effort is ${relativeEffortCurrentScore.value}. It represents your total workload for the current Monday-Sunday week.`
     }
     return `Expected range is ${relativeEffortRangeLabel.value} using ${relativeEffortBandLabel.value}. It reflects your recent workload distribution, not a fixed target.`
   })
 
   const relativeEffortExplainComputation = computed(() => {
     if (relativeEffortExplainTarget.value === 'week') {
-      return 'Score = sum(trainingLoad) for workouts in the current week, with TSS used when trainingLoad is missing.'
+      return 'Weekly effort = the summed training load of every workout in the current week.'
     }
     if (
       relativeEffortBandPreset.value === 'AVG_20' ||
       relativeEffortBaselineScores.value.length < 4
     ) {
-      return 'Range = average of baseline weekly scores ± 20%. This fallback is used when data is limited or Avg ±20% is selected.'
+      return 'Range = average of baseline weekly effort ± 20%. This fallback is used when data is limited or Avg ±20% is selected.'
     }
-    return `Range = ${relativeEffortBandLabel.value} percentiles of baseline weekly scores. Lower and upper bounds are computed from your historical weekly distribution.`
+    return `Range = ${relativeEffortBandLabel.value} percentiles of baseline weekly effort. Lower and upper bounds are computed from your historical weekly distribution.`
   })
 
   const relativeEffortExplainWindow = computed(() => {
@@ -1597,7 +1238,7 @@
         },
         {
           type: 'line',
-          label: 'Weekly Score',
+          label: 'Weekly effort',
           data: scores,
           borderColor: 'rgba(75, 85, 99, 0.45)',
           borderWidth: 1.5,
@@ -1812,11 +1453,11 @@
         borderWidth: 1,
         callbacks: {
           label: (context: any) => {
-            if (context.dataset.label !== 'Weekly Score') return null
-            return `Score: ${Math.round(context.parsed.y)}`
+            if (context.dataset.label !== 'Weekly effort') return null
+            return `Effort: ${Math.round(context.parsed.y)}`
           },
           afterLabel: (context: any) => {
-            if (context.dataset.label !== 'Weekly Score') return null
+            if (context.dataset.label !== 'Weekly effort') return null
             return `Range: ${relativeEffortRangeLabel.value}`
           }
         }
@@ -1906,7 +1547,7 @@
   })
 
   watch(selectedWorkoutTags, async () => {
-    await Promise.all([fetchWorkouts(), refreshNuxtData('workout-trends')])
+    await fetchWorkouts()
   })
 
   // Load data on mount

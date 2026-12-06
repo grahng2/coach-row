@@ -1,5 +1,5 @@
 <template>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+  <div class="grid grid-cols-3 gap-3 sm:gap-4">
     <button
       v-for="key in metricOrder"
       :key="key"
@@ -59,18 +59,16 @@
 
   const { t } = useTranslate('workout')
 
-  type MetricKey = 'totalWorkouts' | 'analyzedWorkouts' | 'avgScore' | 'totalHours'
+  type MetricKey = 'totalWorkouts' | 'analyzedWorkouts' | 'totalHours'
   type TrendItem = { previous: number; type?: TrendType }
 
   const props = defineProps<{
     totalWorkouts: number
     analyzedWorkouts: number
-    avgScore: number | null
     totalHours: number
     trends?: {
       totalWorkouts?: TrendItem
       analyzedWorkouts?: TrendItem
-      avgScore?: TrendItem
       totalHours?: TrendItem
     }
   }>()
@@ -81,7 +79,7 @@
 
   const { calculateTrend } = useTrend()
 
-  const metricOrder: MetricKey[] = ['totalWorkouts', 'analyzedWorkouts', 'avgScore', 'totalHours']
+  const metricOrder: MetricKey[] = ['totalWorkouts', 'analyzedWorkouts', 'totalHours']
 
   const metricCards = computed(() => ({
     totalWorkouts: {
@@ -103,15 +101,6 @@
       iconClass: 'text-emerald-500',
       unit: ''
     },
-    avgScore: {
-      label: t.value('metrics_avg_score'),
-      icon: 'i-heroicons-star',
-      cardClass: 'bg-amber-50 dark:bg-amber-900/20 border-amber-100 dark:border-amber-800/50',
-      valueClass: 'text-amber-600 dark:text-amber-400',
-      labelClass: 'text-amber-600 dark:text-amber-400',
-      iconClass: 'text-amber-500',
-      unit: ''
-    },
     totalHours: {
       label: t.value('metrics_total_volume'),
       icon: 'i-heroicons-clock',
@@ -126,14 +115,12 @@
   function metricValue(key: MetricKey): number | null {
     if (key === 'totalWorkouts') return props.totalWorkouts
     if (key === 'analyzedWorkouts') return props.analyzedWorkouts
-    if (key === 'avgScore') return props.avgScore
     return props.totalHours
   }
 
   function metricValueLabel(key: MetricKey): string {
     const value = metricValue(key)
     if (value === null) return '-'
-    if (key === 'avgScore') return Number.isInteger(value) ? String(value) : value.toFixed(1)
     return String(Math.round(value))
   }
 

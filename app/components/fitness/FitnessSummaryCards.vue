@@ -1,164 +1,98 @@
 <template>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-    <!-- eFTP Card -->
-    <div
-      class="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-3 sm:p-4 border border-blue-100 dark:border-blue-800/50"
-    >
-      <div class="flex items-center justify-between mb-1">
-        <span
-          class="text-[10px] font-black uppercase tracking-widest text-blue-600 dark:text-blue-400"
-          >eFTP</span
-        >
-        <UIcon name="i-heroicons-bolt" class="size-3.5 text-blue-500" />
-      </div>
-      <div class="flex items-baseline gap-1">
-        <div class="text-2xl font-black text-blue-900 dark:text-blue-100 tracking-tight">
-          <USkeleton v-if="loadingFTP" class="h-8 w-12" />
-          <template v-else>{{ ftpData?.summary?.currentFTP || '-' }}</template>
-        </div>
-        <span v-if="!loadingFTP" class="text-xs font-black text-blue-500 uppercase">W</span>
-      </div>
-      <div
-        v-if="!loadingFTP && ftpData?.summary?.improvement !== undefined"
-        class="mt-1 flex items-center gap-1"
-      >
-        <UIcon
-          :name="
-            ftpData.summary.improvement >= 0
-              ? 'i-heroicons-arrow-trending-up'
-              : 'i-heroicons-arrow-trending-down'
-          "
-          class="size-3"
-          :class="ftpData.summary.improvement >= 0 ? 'text-green-500' : 'text-red-500'"
-        />
-        <span
-          class="text-[10px] font-bold uppercase tracking-tighter"
-          :class="ftpData.summary.improvement >= 0 ? 'text-green-600' : 'text-red-600'"
-        >
-          {{ ftpData.summary.improvement > 0 ? '+' : '' }}{{ ftpData.summary.improvement }}%
-          vs start
-        </span>
-      </div>
-    </div>
-
-    <!-- Fitness (CTL) Card -->
-    <div
-      class="bg-purple-50 dark:bg-purple-900/20 rounded-xl p-3 sm:p-4 border border-purple-100 dark:border-purple-800/50"
-    >
-      <div class="flex items-center justify-between mb-1">
-        <span
-          class="text-[10px] font-black uppercase tracking-widest text-purple-600 dark:text-purple-400"
-          >Fitness (CTL)</span
-        >
-        <UIcon name="i-heroicons-sparkles" class="size-3.5 text-purple-500" />
-      </div>
-      <div class="flex items-baseline gap-1">
-        <div class="text-2xl font-black text-purple-900 dark:text-purple-100 tracking-tight">
-          <USkeleton v-if="loadingPMC" class="h-8 w-12" />
-          <template v-else>{{ pmcData?.summary?.currentCTL?.toFixed(0) || '-' }}</template>
-        </div>
-        <span v-if="!loadingPMC" class="text-xs font-black text-purple-500 uppercase"
-          >CTL</span
-        >
-      </div>
-      <div v-if="!loadingPMC && ctlChange !== 0" class="mt-1 flex items-center gap-1">
-        <UIcon
-          :name="
-            ctlChange > 0
-              ? 'i-heroicons-arrow-trending-up'
-              : 'i-heroicons-arrow-trending-down'
-          "
-          class="size-3"
-          :class="ctlChange > 0 ? 'text-green-500' : 'text-red-500'"
-        />
-        <span
-          class="text-[10px] font-bold uppercase tracking-tighter"
-          :class="ctlChange > 0 ? 'text-green-600' : 'text-red-600'"
-        >
-          {{ ctlChange > 0 ? '+' : '' }}{{ ctlChange.toFixed(1) }} CTL change
-        </span>
-      </div>
-    </div>
-
-    <!-- Weekly TSS Card -->
-    <div
-      class="bg-emerald-50 dark:bg-emerald-900/20 rounded-xl p-3 sm:p-4 border border-emerald-100 dark:border-emerald-800/50"
-    >
-      <div class="flex items-center justify-between mb-1">
-        <span
-          class="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400"
-          >Weekly TSS</span
-        >
-        <UIcon name="i-heroicons-chart-bar" class="size-3.5 text-emerald-500" />
-      </div>
-      <div class="flex items-baseline gap-1">
-        <div
-          class="text-2xl font-black text-emerald-900 dark:text-emerald-100 tracking-tight"
-        >
-          <USkeleton v-if="loadingZones" class="h-8 w-12" />
-          <template v-else>{{ Math.round(currentWeekTss) }}</template>
-        </div>
-        <span v-if="!loadingZones" class="text-xs font-black text-emerald-500 uppercase"
-          >/ {{ Math.round(avgWeeklyTss) }}</span
-        >
-      </div>
-      <div
-        v-if="!loadingZones"
-        class="mt-1 text-[10px] font-bold uppercase tracking-tighter text-emerald-600"
-      >
-        Avg: {{ Math.round(avgWeeklyTss) }} TSS/wk
-      </div>
-    </div>
-
-    <!-- HRV Avg Card -->
-    <div
-      class="bg-amber-50 dark:bg-amber-900/20 rounded-xl p-3 sm:p-4 border border-amber-100 dark:border-amber-800/50"
-    >
-      <div class="flex items-center justify-between mb-1">
-        <span
-          class="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400"
-          >HRV Avg</span
-        >
-        <UIcon name="i-heroicons-heart" class="size-3.5 text-amber-500" />
-      </div>
-      <div class="flex items-baseline gap-1">
-        <div class="text-2xl font-black text-amber-900 dark:text-amber-100 tracking-tight">
-          <USkeleton v-if="loading" class="h-8 w-12" />
-          <template v-else>{{ avgHRV !== null ? avgHRV.toFixed(0) : '-' }}</template>
-        </div>
-        <span v-if="!loading" class="text-xs font-black text-amber-500 uppercase">ms</span>
-      </div>
-      <div v-if="!loading && hrvTrend !== 0" class="mt-1 flex items-center gap-1">
-        <UIcon
-          :name="
-            hrvTrend > 0 ? 'i-heroicons-arrow-trending-up' : 'i-heroicons-arrow-trending-down'
-          "
-          class="size-3"
-          :class="hrvTrend > 0 ? 'text-green-500' : 'text-red-500'"
-        />
-        <span
-          class="text-[10px] font-bold uppercase tracking-tighter"
-          :class="hrvTrend > 0 ? 'text-green-600' : 'text-red-600'"
-        >
-          {{ hrvTrend > 0 ? '+' : '' }}{{ hrvTrend.toFixed(1) }}% vs baseline
-        </span>
-      </div>
-    </div>
+  <div class="px-4 sm:px-0">
+    <USkeleton v-if="loading" class="h-16 w-full max-w-md" />
+    <ul v-else-if="lines.length" class="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+      <li v-for="line in lines" :key="line.key">
+        <span class="font-semibold text-gray-900 dark:text-white">{{ line.value }}</span>
+        <span class="text-gray-500 dark:text-gray-400"> — {{ line.trend }}</span>
+      </li>
+    </ul>
+    <p v-else class="text-sm text-gray-500 dark:text-gray-400">
+      {{ t('summary_no_data', 'No HRV, resting HR or sleep data in this period yet.') }}
+    </p>
   </div>
 </template>
 
 <script setup lang="ts">
-  defineProps<{
-    loadingFTP: boolean
-    ftpData: any
-    loadingPMC: boolean
-    pmcData: any
-    ctlChange: number
-    loadingZones: boolean
-    currentWeekTss: number
-    avgWeeklyTss: number
+  import { useTranslate } from '@tolgee/vue'
+
+  const props = defineProps<{
+    wellness: any[]
     loading: boolean
-    avgHRV: number | null
-    hrvTrend: number
   }>()
+
+  const { t } = useTranslate('fitness')
+
+  // Latest value vs the average of the earlier days in the period ("usual").
+  function compare(field: string) {
+    const rows = props.wellness
+      .filter((w) => typeof w[field] === 'number' && w[field] > 0)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    if (!rows.length) return null
+    const latest = rows[rows.length - 1][field] as number
+    const earlier = rows.slice(0, -1)
+    if (earlier.length < 3) return { latest, diff: null }
+    const usual = earlier.reduce((sum, w) => sum + w[field], 0) / earlier.length
+    return { latest, diff: latest - usual }
+  }
+
+  const lines = computed(() => {
+    const out: { key: string; value: string; trend: string }[] = []
+
+    const rhr = compare('restingHr')
+    if (rhr) {
+      const d = rhr.diff === null ? null : Math.round(rhr.diff)
+      out.push({
+        key: 'rhr',
+        value: `${t.value('summary_rhr', 'Resting HR')} ${Math.round(rhr.latest)} bpm`,
+        trend:
+          d === null
+            ? t.value('summary_not_enough', 'not enough days to compare yet')
+            : d === 0
+              ? t.value('summary_rhr_steady', 'about usual')
+              : d < 0
+                ? t.value('summary_rhr_lower', '{n} bpm lower than usual', { n: -d })
+                : t.value('summary_rhr_higher', '{n} bpm higher than usual', { n: d })
+      })
+    }
+
+    const hrv = compare('hrv')
+    if (hrv) {
+      const pct = hrv.diff === null ? null : Math.round((hrv.diff / (hrv.latest - hrv.diff)) * 100)
+      out.push({
+        key: 'hrv',
+        value: `HRV ${Math.round(hrv.latest)} ms`,
+        trend:
+          pct === null
+            ? t.value('summary_not_enough', 'not enough days to compare yet')
+            : Math.abs(pct) < 5
+              ? t.value('summary_hrv_steady', 'steady')
+              : pct > 0
+                ? t.value('summary_hrv_higher', '{n}% higher than usual', { n: pct })
+                : t.value('summary_hrv_lower', '{n}% lower than usual', { n: -pct })
+      })
+    }
+
+    const sleep = compare('sleepHours')
+    if (sleep) {
+      const mins = sleep.diff === null ? null : Math.round(sleep.diff * 60)
+      const total = Math.round(sleep.latest * 60)
+      const h = Math.floor(total / 60)
+      const m = total % 60
+      out.push({
+        key: 'sleep',
+        value: `${t.value('summary_sleep', 'Sleep')} ${h}h ${String(m).padStart(2, '0')}m`,
+        trend:
+          mins === null
+            ? t.value('summary_not_enough', 'not enough days to compare yet')
+            : Math.abs(mins) < 20
+              ? t.value('summary_sleep_steady', 'about usual')
+              : mins > 0
+                ? t.value('summary_sleep_more', '{n} min more than usual', { n: mins })
+                : t.value('summary_sleep_less', '{n} min less than usual', { n: -mins })
+      })
+    }
+
+    return out
+  })
 </script>

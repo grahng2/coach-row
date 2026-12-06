@@ -121,7 +121,9 @@
   const roomStateSignaturesByRoom = ref<Record<string, string>>({})
 
   // Fetch session
-  const { data: session } = await useFetch('/api/auth/session')
+  const { data: session } = await useFetch<{ user?: { id?: string } } | null, Error, string & {}>(
+    '/api/auth/session'
+  )
 
   const { refresh: refreshRuns } = useUserRuns()
   const { showQuotaPaywall, getOperationQuota } = useQuotaPaywall()
@@ -1204,7 +1206,7 @@
   }
 
   function connectChatWebSocket() {
-    if (!import.meta.client || chatWs || !(session.value?.user as any)?.id) {
+    if (!import.meta.client || chatWs || !session.value?.user?.id) {
       return
     }
 

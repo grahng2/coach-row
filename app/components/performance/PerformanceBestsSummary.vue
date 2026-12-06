@@ -56,8 +56,14 @@
           <span
             v-else
             class="text-[10px] font-black text-gray-500 dark:text-gray-600 uppercase tracking-widest italic"
-            >pace</span
+            >{{ cat.id === 'ROW' ? 'time' : 'pace' }}</span
           >
+        </div>
+        <div
+          v-if="rowingDetail(cat.pb)"
+          class="text-xs font-bold text-gray-500 dark:text-gray-400 tabular-nums"
+        >
+          {{ rowingDetail(cat.pb) }}
         </div>
       </div>
     </UCard>
@@ -100,11 +106,17 @@
 </template>
 
 <script setup lang="ts">
+  import { formatRowingPbDetail, formatSplit, ROWING_PB_DISTANCES } from '#shared/rowing'
+
   const props = defineProps<{
     personalBests: any[]
   }>()
 
   const categories = [
+    {
+      id: 'ROW',
+      label: 'Rowing'
+    },
     {
       id: 'RUN',
       label: 'Running'
@@ -128,7 +140,13 @@
         if (!pbs.length) return null
 
         let bestPb = null
-        if (cat.id === 'RUN') {
+        if (cat.id === 'ROW') {
+          bestPb =
+            pbs.find((p) => p.type === 'ROW_2K') ||
+            pbs.find((p) => p.type === 'ROW_5K') ||
+            pbs.find((p) => p.type in ROWING_PB_DISTANCES) ||
+            pbs[0]
+        } else if (cat.id === 'RUN') {
           bestPb =
             pbs.find((p) => p.type === 'RUN_5K') || pbs.find((p) => p.type === 'RUN_1K') || pbs[0]
         } else if (cat.id === 'CYCLE') {
@@ -155,8 +173,14 @@
     return d > thirtyDaysAgo
   }
 
+  function rowingDetail(pb: any): string | null {
+    return pb.category === 'ROW' ? formatRowingPbDetail(pb.type, pb.value, pb.unit) : null
+  }
+
   function formatValue(pb: any) {
     if (pb.unit === 's') {
+      // Rowing times keep tenths (PM5 style).
+      if (pb.category === 'ROW') return formatSplit(pb.value, false)
       const mins = Math.floor(pb.value / 60)
       const secs = Math.floor(pb.value % 60)
       return `${mins}:${secs.toString().padStart(2, '0')}`
@@ -168,6 +192,8 @@
     return type
       .replace(/_/g, ' ')
       .replace('RUN ', '')
+      .replace('ROW POWER ', 'Peak ')
+      .replace('ROW ', '')
       .replace('POWER ', 'Peak ')
       .replace('ELEVATION GAIN', 'Max Climb')
   }

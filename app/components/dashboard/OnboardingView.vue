@@ -64,48 +64,58 @@
         </UCard>
 
         <template v-else>
-          <UCard
-            v-if="showPrimaryProviderCard"
-            class="border-2 border-primary-500/20 shadow-lg relative overflow-hidden"
-          >
+          <UCard class="border-2 border-primary-500/20 shadow-lg relative overflow-hidden">
             <div class="relative z-10 space-y-6">
               <div class="flex items-start gap-4">
                 <div
-                  class="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden"
+                  class="w-12 h-12 flex items-center justify-center shrink-0 rounded-lg bg-[#003a70] text-white font-bold"
+                  aria-hidden="true"
                 >
-                  <img
-                    :src="primaryProviderLogo"
-                    :alt="primaryProviderLabel"
-                    class="w-8 h-8 object-contain"
-                  />
+                  C2
                 </div>
                 <div>
                   <h3 class="text-lg font-bold text-gray-900 dark:text-white">
-                    {{ primaryProviderTitle }}
+                    {{ t('concept2_title', 'Connect your Concept2 Logbook') }}
                   </h3>
                   <p class="text-gray-600 dark:text-gray-400 mt-1">
-                    {{ primaryProviderDescription }}
+                    {{
+                      t(
+                        'concept2_description',
+                        'Import your erg sessions from the Concept2 Logbook: RowErg, SkiErg and BikeErg, with splits, stroke rate and intervals. Your rowing coach starts here.'
+                      )
+                    }}
                   </p>
                 </div>
               </div>
 
               <div class="flex flex-wrap items-center gap-4">
                 <UButton
+                  v-if="isConcept2Connected"
+                  size="lg"
+                  color="success"
+                  variant="soft"
+                  icon="i-heroicons-check-circle"
+                  to="/settings/apps"
+                >
+                  {{ t('concept2_connected', 'Concept2 Logbook connected') }}
+                </UButton>
+                <UButton
+                  v-else
                   size="lg"
                   color="primary"
                   class="font-bold px-8"
                   icon="i-heroicons-link"
-                  @click="connectPrimaryProvider"
+                  @click="connectFromSetupHub('concept2', () => navigateTo('/connect-concept2'))"
                 >
                   {{ t('connect_now') }}
                 </UButton>
                 <a
-                  v-if="status.primaryProvider === 'intervals'"
-                  href="https://intervals.icu"
+                  href="https://log.concept2.com"
                   target="_blank"
+                  rel="noopener"
                   class="text-sm font-medium text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 underline decoration-dotted"
                 >
-                  {{ t('what_is_intervals') }}
+                  {{ t('what_is_concept2', 'What is the Concept2 Logbook?') }}
                 </a>
               </div>
             </div>
@@ -134,7 +144,7 @@
                   <h4 class="font-bold text-gray-900 dark:text-white">{{ provider.label }}</h4>
                 </div>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mb-2 min-h-10">
-                  {{ t(provider.descriptionKey) }}
+                  {{ t(provider.descriptionKey, provider.descriptionFallback) }}
                 </p>
                 <p
                   v-if="provider.disabledReason"
@@ -148,10 +158,16 @@
                   size="xs"
                   block
                   icon="i-heroicons-plus"
-                  :disabled="provider.disabled"
+                  :disabled="provider.disabled || provider.connected"
                   @click="connectSecondaryProvider(provider)"
                 >
-                  {{ provider.disabled ? provider.disabledLabel : t('connect_button') }}
+                  {{
+                    provider.connected
+                      ? t('provider_connected', 'Connected')
+                      : provider.disabled
+                        ? provider.disabledLabel
+                        : t('connect_button')
+                  }}
                 </UButton>
               </UCard>
             </div>
@@ -229,8 +245,6 @@
         (props.status.signupMethod !== 'google' && !props.status.hasUsableData))
   )
 
-  const showPrimaryProviderCard = computed(() => !showImportPanel.value)
-
   const heroTitle = computed(() => {
     if (showImportPanel.value) return t.value('import_hero_title')
     if (props.status.signupMethod === 'google') return t.value('google_signup_title')
@@ -256,30 +270,13 @@
     return t.value('setup_progress_importing_desc')
   })
 
-  const primaryProviderTitle = computed(() => {
-    if (props.status.primaryProvider === 'strava') return 'Strava'
-    return t.value('intervals_title')
-  })
-
-  const primaryProviderDescription = computed(() => {
-    if (props.status.primaryProvider === 'strava') return t.value('strava_description')
-    return t.value('intervals_description')
-  })
-
-  const primaryProviderLabel = computed(() =>
-    props.status.primaryProvider === 'strava' ? 'Strava' : 'Intervals.icu'
-  )
-
-  const primaryProviderLogo = computed(() =>
-    props.status.primaryProvider === 'strava'
-      ? '/images/logos/strava.svg'
-      : '/images/logos/intervals.png'
-  )
+  const isConcept2Connected = computed(() => props.status.connectedProviders.includes('concept2'))
 
   type SecondaryProvider = {
     id: string
     label: string
     descriptionKey: string
+    descriptionFallback?: string
     logo?: string
     color: 'warning' | 'error' | 'success' | 'neutral' | 'primary'
     path?: string
@@ -287,6 +284,7 @@
     disabled?: boolean
     disabledReason?: string
     disabledLabel?: string
+    connected?: boolean
   }
 
   const isStravaDisabled = computed(() => {
@@ -300,7 +298,6 @@
   })
 
   const secondaryProviders = computed<SecondaryProvider[]>(() => {
-    const primary = props.status.primaryProvider
     const providers: SecondaryProvider[] = [
       {
         id: 'strava',
@@ -312,6 +309,25 @@
         disabled: isStravaDisabled.value,
         disabledReason: isStravaDisabled.value ? t.value('strava_disabled') : undefined,
         disabledLabel: t.value('strava_disabled')
+      },
+      {
+        id: 'garmin_personal',
+        label: 'Garmin',
+        descriptionKey: 'garmin_personal_description',
+        descriptionFallback:
+          'Import activities, sleep, HRV, stress and steps with a Garmin personal API key.',
+        logo: '/images/logos/Garmin_Connect_app_1024x1024.png',
+        color: 'neutral',
+        path: '/connect-garmin-personal'
+      },
+      {
+        id: 'intervals',
+        label: 'Intervals.icu',
+        descriptionKey: 'intervals_optional_description',
+        descriptionFallback: 'Sync your training calendar, planned workouts and activities.',
+        logo: '/images/logos/intervals.png',
+        color: 'primary',
+        oauth: 'intervals'
       },
       {
         id: 'whoop',
@@ -349,18 +365,11 @@
       }
     ]
 
-    if (primary !== 'intervals') {
-      providers.unshift({
-        id: 'intervals',
-        label: 'Intervals.icu',
-        descriptionKey: 'intervals_description',
-        logo: '/images/logos/intervals.png',
-        color: 'primary',
-        oauth: 'intervals'
-      })
-    }
-
-    return providers.filter((provider) => provider.id !== primary)
+    const connected = props.status.connectedProviders
+    return providers.map((provider) => ({
+      ...provider,
+      connected: connected.includes(provider.id)
+    }))
   })
 
   function connectFromSetupHub(provider: string, connect: () => unknown) {
@@ -368,17 +377,8 @@
     void connect()
   }
 
-  function connectPrimaryProvider() {
-    const provider = props.status.primaryProvider ?? 'intervals'
-    if (provider === 'strava') {
-      connectFromSetupHub('strava', () => navigateTo('/connect-strava'))
-      return
-    }
-    connectFromSetupHub('intervals', () => signIn('intervals'))
-  }
-
   function connectSecondaryProvider(provider: SecondaryProvider) {
-    if (provider.disabled) return
+    if (provider.disabled || provider.connected) return
     if (provider.oauth === 'intervals') {
       connectFromSetupHub('intervals', () => signIn('intervals'))
       return

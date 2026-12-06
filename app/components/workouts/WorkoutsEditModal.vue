@@ -454,6 +454,7 @@
   const customFieldDefinitions = ref<any[]>([])
 
   const activityOptions = [
+    { label: 'Rowing', value: 'Rowing' },
     { label: 'Cycling', value: 'Ride' },
     { label: 'Virtual Ride', value: 'VirtualRide' },
     { label: 'Mountain Bike', value: 'MountainBikeRide' },
@@ -503,7 +504,7 @@
     (newWorkout) => {
       if (newWorkout) {
         state.title = newWorkout.title || ''
-        state.type = newWorkout.type || 'Ride'
+        state.type = newWorkout.type || 'Rowing'
         state.description = newWorkout.description || ''
         state.distanceKm = newWorkout.distanceMeters
           ? Number((newWorkout.distanceMeters / 1000).toFixed(2))

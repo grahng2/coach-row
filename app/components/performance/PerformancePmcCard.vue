@@ -8,7 +8,7 @@
     <template #header>
       <div class="flex items-center justify-between">
         <h2 class="text-base font-black uppercase tracking-widest text-gray-400">
-          Fitness & Readiness (PMC)
+          {{ t('pmc_fitness_fatigue_title', 'Fitness & fatigue') }}
         </h2>
         <div class="flex items-center gap-2">
           <USelect
@@ -39,7 +39,10 @@
 </template>
 
 <script setup lang="ts">
+  import { useTranslate } from '@tolgee/vue'
   import PMCChart from '~/components/PMCChart.vue'
+
+  const { t } = useTranslate('performance')
 
   defineProps<{
     settings: any

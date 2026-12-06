@@ -108,6 +108,7 @@
   }
 
   function activityColor(label: string) {
+    if (label === 'Rowing') return 'rgba(249, 115, 22, 0.22)'
     if (label === 'Run') return 'rgba(16, 185, 129, 0.22)'
     if (label === 'Ride') return 'rgba(14, 165, 233, 0.22)'
     if (label === 'Gym') return 'rgba(217, 70, 239, 0.22)'
@@ -116,6 +117,7 @@
   }
 
   function activityBorder(label: string) {
+    if (label === 'Rowing') return 'rgba(249, 115, 22, 0.5)'
     if (label === 'Run') return 'rgba(16, 185, 129, 0.5)'
     if (label === 'Ride') return 'rgba(14, 165, 233, 0.5)'
     if (label === 'Gym') return 'rgba(217, 70, 239, 0.5)'
@@ -128,7 +130,7 @@
     const targetData = props.weeks.map((week) =>
       props.metric === 'tss' ? week.targetTss : week.targetMinutes
     )
-    const activityLabels = ['Run', 'Ride', 'Gym', 'Rest/Recovery', 'Other']
+    const activityLabels = ['Rowing', 'Run', 'Ride', 'Gym', 'Rest/Recovery', 'Other']
     const stackedDatasets = activityLabels.map((label) => ({
       type: 'bar' as const,
       label,

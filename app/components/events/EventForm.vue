@@ -145,6 +145,7 @@
 
 <script setup lang="ts">
   import { z } from 'zod'
+  import { ROWING_EVENT_TYPES } from '#shared/rowing'
 
   const props = defineProps<{
     initialData?: any
@@ -161,7 +162,7 @@
     description: '',
     date: getUserLocalDate().toISOString().split('T')[0],
     startTime: '',
-    type: 'Run',
+    type: 'Rowing',
     subType: '',
     priority: 'B',
     city: '',
@@ -190,7 +191,7 @@
           ? formatUserDate(newData.date, timezone.value, 'yyyy-MM-dd')
           : getUserLocalDate().toISOString().split('T')[0]
         state.startTime = newData.startTime || ''
-        state.type = newData.type || 'Run'
+        state.type = newData.type || 'Rowing'
         state.subType = newData.subType || ''
         state.priority = newData.priority || ''
         state.city = newData.city || ''
@@ -211,7 +212,7 @@
         state.description = ''
         state.date = getUserLocalDate().toISOString().split('T')[0]
         state.startTime = ''
-        state.type = 'Run'
+        state.type = 'Rowing'
         state.subType = ''
         state.priority = 'B'
         state.city = ''
@@ -237,6 +238,7 @@
   })
 
   const typeOptions = [
+    { label: 'Rowing', value: 'Rowing' },
     { label: 'Run', value: 'Run' },
     { label: 'Ride', value: 'Ride' },
     { label: 'Swim', value: 'Swim' },
@@ -245,6 +247,7 @@
   ]
 
   const subTypesByMainType: Record<string, { label: string; value: string }[]> = {
+    Rowing: [...ROWING_EVENT_TYPES],
     Run: [
       { label: 'Running (5k)', value: 'Running (5k)' },
       { label: 'Running (10k)', value: 'Running (10k)' },

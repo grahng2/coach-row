@@ -78,17 +78,14 @@
   const isOpen = defineModel<boolean>('open', { default: false })
   const userStore = useUserStore()
 
+  // Keep in sync with app/pages/performance/index.vue
   const defaultSettings = {
-    highlights: { visible: true },
-    athleteProfile: { visible: true },
     records: { visible: true },
-    pmc: { visible: true },
-    powerCurve: { visible: true },
-    efficiency: { visible: true },
     ftp: { visible: true },
-    distribution: { visible: true },
-    workoutScores: { visible: true },
-    nutritionScores: { visible: true }
+    highlights: { visible: true },
+    pmc: { visible: false },
+    powerCurve: { visible: false },
+    distribution: { visible: false }
   }
 
   const settings = ref(
@@ -133,16 +130,12 @@
   )
 
   const sectionOptions = [
-    { key: 'highlights', label: 'Activity Highlights' },
-    { key: 'athleteProfile', label: 'Athlete Profile' },
     { key: 'records', label: 'Personal Bests' },
-    { key: 'pmc', label: 'Fitness & Readiness (PMC)' },
-    { key: 'powerCurve', label: 'Power Duration Curve' },
-    { key: 'efficiency', label: 'Aerobic Efficiency' },
     { key: 'ftp', label: 'FTP Evolution' },
-    { key: 'distribution', label: 'Intensity Distribution' },
-    { key: 'workoutScores', label: 'Workout Performance' },
-    { key: 'nutritionScores', label: 'Nutrition Quality' }
+    { key: 'highlights', label: 'Activity Highlights' },
+    { key: 'pmc', label: 'Fitness & fatigue' },
+    { key: 'powerCurve', label: 'Power Duration Curve' },
+    { key: 'distribution', label: 'Intensity Distribution' }
   ] as const
 
   function resetDefaults() {

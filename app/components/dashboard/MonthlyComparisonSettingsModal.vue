@@ -91,13 +91,6 @@
             <div
               class="space-y-4 border rounded-lg p-4 bg-gray-50 dark:bg-gray-800/20 border-gray-200 dark:border-gray-800"
             >
-              <UFormField label="TSS Target (pts)">
-                <UInput
-                  v-model.number="settings.targets.tss"
-                  type="number"
-                  placeholder="e.g. 1500"
-                />
-              </UFormField>
               <UFormField label="Distance Target (km)">
                 <UInput
                   v-model.number="settings.targets.distance"
@@ -159,7 +152,6 @@
     showProjection: false,
     showPlanned: false,
     targets: {
-      tss: null,
       distance: null,
       duration: null
     }

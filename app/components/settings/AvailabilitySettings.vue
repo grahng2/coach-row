@@ -98,7 +98,7 @@
   }
 
   const activityTypes = Object.keys(WORKOUT_ICONS)
-    .sort()
+    .sort((a, b) => Number(b === 'Rowing') - Number(a === 'Rowing') || a.localeCompare(b))
     .map((type) => ({
       label: type,
       value: type,
@@ -110,6 +110,13 @@
       label: 'Endurance',
       items: [
         {
+          name: 'Erg Session',
+          startTime: '07:00',
+          duration: 60,
+          activityTypes: ['Rowing'],
+          indoorOnly: true
+        },
+        {
           name: 'Morning Run',
           startTime: '07:00',
           duration: 45,
@@ -117,10 +124,10 @@
           indoorOnly: false
         },
         {
-          name: 'Evening Ride',
+          name: 'Evening Row',
           startTime: '18:00',
-          duration: 90,
-          activityTypes: ['Ride', 'VirtualRide'],
+          duration: 60,
+          activityTypes: ['Rowing'],
           indoorOnly: false
         },
         {
@@ -134,7 +141,7 @@
           name: 'Long Weekend Session',
           startTime: '09:00',
           duration: 180,
-          activityTypes: ['Ride', 'Run', 'GravelRide'],
+          activityTypes: ['Rowing', 'Ride', 'Run'],
           indoorOnly: false
         }
       ]

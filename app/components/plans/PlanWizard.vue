@@ -1268,8 +1268,9 @@
     { label: '52 Weeks (Year)', value: 52 }
   ]
 
-  const selectedActivityTypes = ref<string[]>(['Ride'])
+  const selectedActivityTypes = ref<string[]>(['Rowing'])
   const availableActivityTypes = [
+    { value: 'Rowing', label: 'Rowing', icon: 'i-lucide-waves' },
     { value: 'Ride', label: 'Cycling', icon: 'i-heroicons-bolt' },
     { value: 'Run', label: 'Running', icon: 'i-heroicons-fire' },
     { value: 'Swim', label: 'Swimming', icon: 'i-material-symbols-water-drop' },

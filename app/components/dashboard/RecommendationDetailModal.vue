@@ -15,9 +15,6 @@
           >
             {{ getRecommendationLabel(recommendation.recommendation) }}
           </UBadge>
-          <p class="text-sm text-muted mt-2">
-            Confidence: {{ (recommendation.confidence * 100).toFixed(0) }}%
-          </p>
         </div>
 
         <!-- Reasoning -->
@@ -85,9 +82,11 @@
             <p class="font-medium">
               {{ recommendation.analysisJson.planned_workout.original_title }}
             </p>
-            <p class="text-sm text-muted">
-              {{ recommendation.analysisJson.planned_workout.original_duration_min }} min •
-              {{ recommendation.analysisJson.planned_workout.original_tss }} TSS
+            <p
+              v-if="recommendation.analysisJson.planned_workout.original_duration_min"
+              class="text-sm text-muted"
+            >
+              {{ recommendation.analysisJson.planned_workout.original_duration_min }} min
             </p>
           </div>
         </div>
@@ -99,9 +98,11 @@
             <p class="font-medium">
               {{ recommendation.analysisJson.suggested_modifications.new_title }}
             </p>
-            <p class="text-sm text-muted mb-2">
-              {{ recommendation.analysisJson.suggested_modifications.new_duration_min }} min •
-              {{ recommendation.analysisJson.suggested_modifications.new_tss }} TSS
+            <p
+              v-if="recommendation.analysisJson.suggested_modifications.new_duration_min"
+              class="text-sm text-muted mb-2"
+            >
+              {{ recommendation.analysisJson.suggested_modifications.new_duration_min }} min
             </p>
             <p class="text-sm">
               {{ recommendation.analysisJson.suggested_modifications.description }}
@@ -113,12 +114,6 @@
 
     <template #footer>
       <div class="flex gap-2 justify-end items-center w-full">
-        <!-- Debug Info (Temporary) -->
-        <!-- <div class="text-xs text-gray-400 mr-auto">
-          HasMods: {{ !!recommendation?.analysisJson?.suggested_modifications }}
-          Accepted: {{ recommendation?.userAccepted }}
-        </div> -->
-
         <UButton
           color="neutral"
           variant="outline"

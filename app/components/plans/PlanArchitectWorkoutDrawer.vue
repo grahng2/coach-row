@@ -737,11 +737,19 @@
     return [...(props.templates?.coach || []), ...(props.templates?.athlete || [])]
   })
 
-  const workoutTypeOptions = ['Ride', 'Run', 'Swim', 'WeightTraining', 'Workout', 'Recovery']
+  const workoutTypeOptions = [
+    'Rowing',
+    'Ride',
+    'Run',
+    'Swim',
+    'WeightTraining',
+    'Workout',
+    'Recovery'
+  ]
   const draftTemplate = ref({
     title: '',
     description: '',
-    type: 'Ride',
+    type: 'Rowing',
     category: 'Workout',
     durationMinutes: 60,
     tss: 50
@@ -801,6 +809,7 @@
   }
 
   const workoutTypes = [
+    { label: 'Rowing', value: 'Rowing', icon: 'i-lucide-waves' },
     { label: 'Ride', value: 'Ride', icon: 'i-tabler-bike' },
     { label: 'Run', value: 'Run', icon: 'i-tabler-run' },
     { label: 'Swim', value: 'Swim', icon: 'i-tabler-swimming' },
@@ -1086,7 +1095,7 @@
     draftTemplate.value = {
       title: '',
       description: '',
-      type: mode === 'note' ? 'Note' : 'Ride',
+      type: mode === 'note' ? 'Note' : 'Rowing',
       category: mode === 'note' ? 'Note' : 'Workout',
       durationMinutes: mode === 'note' ? 0 : 60,
       tss: mode === 'note' ? 0 : 50

@@ -231,6 +231,7 @@ export const useUserStore = defineStore('user', () => {
   })
 
   const sportTypeGroups: Record<string, string[]> = {
+    row: ['Rowing', 'VirtualRowing'],
     ride: ['Ride', 'GravelRide', 'TrackRide', 'MountainBikeRide', 'VirtualRide'],
     run: ['Run', 'VirtualRun', 'TrailRun'],
     swim: ['Swim', 'OpenWaterSwim'],

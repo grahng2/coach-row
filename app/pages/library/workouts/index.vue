@@ -823,6 +823,7 @@
   })
 
   const workoutTypes = [
+    { label: 'Rowing', value: 'Rowing', icon: 'i-lucide-waves' },
     { label: 'Ride', value: 'Ride', icon: 'i-tabler-bike' },
     { label: 'Run', value: 'Run', icon: 'i-tabler-run' },
     { label: 'Swim', value: 'Swim', icon: 'i-tabler-swimming' },

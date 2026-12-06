@@ -32,7 +32,7 @@
             <th
               class="px-3 sm:px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest"
             >
-              Score
+              Split
             </th>
             <th
               class="hidden lg:table-cell px-6 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest"
@@ -127,8 +127,8 @@
               {{ workout.trainingLoad ? Math.round(workout.trainingLoad) : '-' }}
             </td>
             <td class="px-3 sm:px-6 py-4 whitespace-nowrap text-sm">
-              <span v-if="workout.overallScore" :class="getScoreBadgeClass(workout.overallScore)">
-                {{ workout.overallScore }}<span class="hidden sm:inline">/10</span>
+              <span v-if="rowingSplit(workout)" class="text-gray-600 dark:text-gray-400">
+                {{ rowingSplit(workout) }}
               </span>
               <span v-else class="text-gray-400">-</span>
             </td>
@@ -192,6 +192,7 @@
 </template>
 
 <script setup lang="ts">
+  import { averageSplit, formatSplit, isRowingWorkoutType, speedToSplit } from '#shared/rowing'
   import { getWorkoutSourceLabel } from '~/utils/workout-source'
 
   const props = defineProps<{
@@ -260,15 +261,12 @@
     return `${minutes}m`
   }
 
-  function getScoreBadgeClass(score: number) {
-    const baseClass = 'px-2 py-1 rounded text-xs font-semibold'
-    if (score >= 8)
-      return `${baseClass} bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200`
-    if (score >= 6)
-      return `${baseClass} bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200`
-    if (score >= 4)
-      return `${baseClass} bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200`
-    return `${baseClass} bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200`
+  function rowingSplit(workout: any): string | null {
+    if (!isRowingWorkoutType(workout.type)) return null
+    const split =
+      speedToSplit(workout.averageSpeed) ??
+      averageSplit(workout.durationSec, workout.distanceMeters)
+    return split ? formatSplit(split) : null
   }
 
   function getAnalysisStatusBadgeClass(status: string | null | undefined) {

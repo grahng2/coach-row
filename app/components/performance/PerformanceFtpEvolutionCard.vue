@@ -8,7 +8,11 @@
     <template #header>
       <div class="flex items-center justify-between">
         <h2 class="text-base font-black uppercase tracking-widest text-gray-400">
-          Functional Threshold Evolution
+          {{
+            isRowing
+              ? t('split_progress_title', 'Split Progress')
+              : 'Functional Threshold Evolution'
+          }}
         </h2>
         <div class="flex gap-2">
           <USelectMenu
@@ -44,14 +48,23 @@
       </div>
     </template>
 
-    <FTPEvolutionChart :months="period" :sport="sport" :tags="tags" :settings="settings" />
+    <FTPEvolutionChart
+      :months="period"
+      :sport="sport"
+      :tags="tags"
+      :settings="settings"
+      :rowing-sport="rowingSport"
+      @rowing="isRowing = $event"
+    />
   </UCard>
 </template>
 
 <script setup lang="ts">
+  import { useTranslate } from '@tolgee/vue'
   import FTPEvolutionChart from '~/components/FTPEvolutionChart.vue'
+  import { isRowingWorkoutType } from '#shared/rowing'
 
-  defineProps<{
+  const props = defineProps<{
     settings: any
     scopeOptions: any[]
     periodOptions: any[]
@@ -61,6 +74,14 @@
 
   const scope = defineModel<string>('scope')
   const period = defineModel<number | string>('period')
+  const { t } = useTranslate('performance')
+  // Set by the chart: rowing scope, or all sports for an athlete with rowing tests.
+  const isRowing = ref(false)
+  // The athlete's rowing sport value (e.g. 'Rowing') when they have rowing workouts.
+  const rowingSport = computed<string | undefined>(
+    () =>
+      props.scopeOptions.flat().find((o: any) => o?.value && isRowingWorkoutType(o.value))?.value
+  )
 
   defineEmits(['settings'])
 </script>

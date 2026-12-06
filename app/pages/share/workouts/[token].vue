@@ -20,291 +20,72 @@
     </div>
 
     <div v-else-if="workout" class="space-y-6">
-      <!-- Header Section: Workout Info (2/3) + Performance Scores (1/3) -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Workout Info Card - 2/3 -->
-        <div class="lg:col-span-2">
-          <div
-            class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 h-full border border-gray-200 dark:border-gray-700"
-          >
-            <div class="flex items-start justify-between mb-4">
-              <div class="flex-1">
-                <div class="flex items-center gap-3 mb-2">
-                  <UAvatar
-                    :src="workout.user?.image || undefined"
-                    :alt="workout.user?.name || 'User'"
-                    size="xs"
-                  />
-                  <span class="text-sm text-gray-500 dark:text-gray-400">
-                    {{ workout.user?.name || 'Coach Row User' }} shared a workout
-                  </span>
-                </div>
-                <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-                  {{ workout.title }}
-                </h1>
-                <div class="flex flex-wrap gap-3 text-sm text-gray-600 dark:text-gray-400">
-                  <div class="flex items-center gap-1">
-                    <span class="i-heroicons-calendar w-4 h-4" />
-                    {{ formatDate(workout.date) }}
-                  </div>
-                  <div v-if="workout.type" class="flex items-center gap-1">
-                    <span class="i-heroicons-tag w-4 h-4" />
-                    {{ workout.type }}
-                  </div>
-                  <div class="flex items-center gap-1">
-                    <span class="i-heroicons-clock w-4 h-4" />
-                    {{ formatDuration(workout.durationSec) }}
-                  </div>
-                </div>
-              </div>
-              <div class="flex gap-2">
-                <span
-                  v-if="workout.deviceName"
-                  class="px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
-                >
-                  {{ workout.deviceName }}
-                </span>
-                <span :class="getSourceBadgeClass(workout.source)">
-                  {{ getWorkoutSourceLabel(workout) }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Key Stats Grid -->
-            <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div
-                v-if="workout.trainingLoad"
-                class="rounded-lg p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800"
-              >
-                <UTooltip
-                  :popper="{ placement: 'top' }"
-                  :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                  arrow
-                >
-                  <div
-                    class="text-xs text-blue-600 dark:text-blue-400 mb-1 border-b border-dashed border-blue-300 dark:border-blue-700 inline-block cursor-help"
-                  >
-                    Training Load
-                  </div>
-                  <template #content>
-                    <div class="text-left text-sm">{{ metricTooltips['Training Load'] }}</div>
-                  </template>
-                </UTooltip>
-                <div class="text-xl font-bold text-blue-900 dark:text-blue-100">
-                  {{ Math.round(workout.trainingLoad) }}
-                </div>
-              </div>
-              <div
-                v-if="workout.averageHr"
-                class="rounded-lg p-3 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800"
-              >
-                <UTooltip
-                  :popper="{ placement: 'top' }"
-                  :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                  arrow
-                >
-                  <div
-                    class="text-xs text-pink-600 dark:text-pink-400 mb-1 border-b border-dashed border-pink-300 dark:border-pink-700 inline-block cursor-help"
-                  >
-                    Avg HR
-                  </div>
-                  <template #content>
-                    <div class="text-left text-sm">{{ metricTooltips['Avg HR'] }}</div>
-                  </template>
-                </UTooltip>
-                <div class="text-xl font-bold text-pink-900 dark:text-pink-100">
-                  {{ workout.averageHr }} <span class="text-sm">bpm</span>
-                </div>
-              </div>
-              <div
-                v-if="workout.averageWatts"
-                class="rounded-lg p-3 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800"
-              >
-                <UTooltip
-                  :popper="{ placement: 'top' }"
-                  :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                  arrow
-                >
-                  <div
-                    class="text-xs text-purple-600 dark:text-purple-400 mb-1 border-b border-dashed border-purple-300 dark:border-purple-700 inline-block cursor-help"
-                  >
-                    Avg Power
-                  </div>
-                  <template #content>
-                    <div class="text-left text-sm">{{ metricTooltips['Avg Power'] }}</div>
-                  </template>
-                </UTooltip>
-                <div class="text-xl font-bold text-purple-900 dark:text-purple-100">
-                  {{ workout.averageWatts }}<span class="text-sm">W</span>
-                </div>
-              </div>
-              <div
-                v-if="workout.normalizedPower"
-                class="rounded-lg p-3 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800"
-              >
-                <UTooltip
-                  :popper="{ placement: 'top' }"
-                  :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                  arrow
-                >
-                  <div
-                    class="text-xs text-indigo-600 dark:text-indigo-400 mb-1 border-b border-dashed border-indigo-300 dark:border-indigo-700 inline-block cursor-help"
-                  >
-                    Norm Power
-                  </div>
-                  <template #content>
-                    <div class="text-left text-sm">{{ metricTooltips['Norm Power'] }}</div>
-                  </template>
-                </UTooltip>
-                <div class="text-xl font-bold text-indigo-900 dark:text-indigo-100">
-                  {{ workout.normalizedPower }}<span class="text-sm">W</span>
-                </div>
-              </div>
-            </div>
-
-            <div
-              v-if="workout.description"
-              class="mt-4 p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg"
-            >
-              <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
-                {{ workout.description }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Performance Scores Card - 1/3 -->
-        <div class="lg:col-span-1">
-          <div
-            v-if="
-              workout.overallScore ||
-              workout.technicalScore ||
-              workout.effortScore ||
-              workout.pacingScore ||
-              workout.executionScore
-            "
-            class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 border border-gray-200 dark:border-gray-700 h-full"
-          >
-            <h2 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Performance Scores</h2>
-            <div style="height: 200px">
-              <PerformanceScoreChart
-                :scores="{
-                  overall: workout.overallScore,
-                  technical: workout.technicalScore,
-                  effort: workout.effortScore,
-                  pacing: workout.pacingScore,
-                  execution: workout.executionScore
-                }"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Training Impact Section (TSS, CTL, ATL, TSB) -->
       <div
-        v-if="hasTrainingMetrics(workout)"
-        class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 border border-gray-200 dark:border-gray-700"
+        class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 h-full border border-gray-200 dark:border-gray-700"
       >
-        <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-6">Training Impact & Load</h2>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <!-- TSS -->
-          <div
-            class="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800"
-          >
-            <div class="flex items-center justify-between mb-2">
-              <UTooltip
-                :popper="{ placement: 'top' }"
-                :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                arrow
-              >
-                <span
-                  class="text-sm font-medium text-blue-700 dark:text-blue-300 border-b border-dashed border-blue-300 dark:border-blue-700 cursor-help"
-                  >TSS (Load)</span
-                >
-                <template #content>
-                  <div class="text-left text-sm">{{ metricTooltips['TSS (Load)'] }}</div>
-                </template>
-              </UTooltip>
+        <div class="flex items-start justify-between mb-4">
+          <div class="flex-1">
+            <div class="flex items-center gap-3 mb-2">
+              <UAvatar
+                :src="workout.user?.image || undefined"
+                :alt="workout.user?.name || 'User'"
+                size="xs"
+              />
+              <span class="text-sm text-gray-500 dark:text-gray-400">
+                {{ workout.user?.name || 'Coach Row User' }} shared a workout
+              </span>
             </div>
-            <div class="text-2xl font-bold text-blue-900 dark:text-blue-100">
-              {{ Math.round(workout.tss || workout.trainingLoad || 0) }}
-            </div>
-          </div>
-
-          <!-- CTL (Fitness) -->
-          <div
-            class="p-4 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-100 dark:border-green-800"
-          >
-            <div class="flex items-center justify-between mb-2">
-              <UTooltip
-                :popper="{ placement: 'top' }"
-                :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                arrow
-              >
-                <span
-                  class="text-sm font-medium text-green-700 dark:text-green-300 border-b border-dashed border-green-300 dark:border-green-700 cursor-help"
-                  >Fitness (CTL)</span
-                >
-                <template #content>
-                  <div class="text-left text-sm">{{ metricTooltips['Fitness (CTL)'] }}</div>
-                </template>
-              </UTooltip>
-            </div>
-            <div class="text-2xl font-bold text-green-900 dark:text-green-100">
-              {{ workout.ctl ? Math.round(workout.ctl) : '-' }}
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">
+              {{ workout.title }}
+            </h1>
+            <div class="flex flex-wrap gap-3 text-sm text-gray-600 dark:text-gray-400">
+              <div class="flex items-center gap-1">
+                <span class="i-heroicons-calendar w-4 h-4" />
+                {{ formatDate(workout.date) }}
+              </div>
+              <div v-if="workout.type" class="flex items-center gap-1">
+                <span class="i-heroicons-tag w-4 h-4" />
+                {{ workout.type }}
+              </div>
+              <div class="flex items-center gap-1">
+                <span class="i-heroicons-clock w-4 h-4" />
+                {{ formatDuration(workout.durationSec) }}
+              </div>
             </div>
           </div>
-
-          <!-- ATL (Fatigue) -->
-          <div
-            class="p-4 rounded-lg bg-orange-50 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-800"
-          >
-            <div class="flex items-center justify-between mb-2">
-              <UTooltip
-                :popper="{ placement: 'top' }"
-                :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                arrow
-              >
-                <span
-                  class="text-sm font-medium text-orange-700 dark:text-orange-300 border-b border-dashed border-orange-300 dark:border-orange-700 cursor-help"
-                  >Fatigue (ATL)</span
-                >
-                <template #content>
-                  <div class="text-left text-sm">{{ metricTooltips['Fatigue (ATL)'] }}</div>
-                </template>
-              </UTooltip>
-            </div>
-            <div class="text-2xl font-bold text-orange-900 dark:text-orange-100">
-              {{ workout.atl ? Math.round(workout.atl) : '-' }}
-            </div>
+          <div class="flex gap-2">
+            <span
+              v-if="workout.deviceName"
+              class="px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+            >
+              {{ workout.deviceName }}
+            </span>
+            <span :class="getSourceBadgeClass(workout.source)">
+              {{ getWorkoutSourceLabel(workout) }}
+            </span>
           </div>
+        </div>
 
-          <!-- TSB (Form) -->
-          <div class="p-4 rounded-lg" :class="getFormClass(calculateForm(workout))">
-            <div class="flex items-center justify-between mb-2">
-              <UTooltip
-                :popper="{ placement: 'top' }"
-                :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
-                arrow
-              >
-                <span
-                  class="text-sm font-medium opacity-80 border-b border-dashed border-gray-400 cursor-help"
-                  >Form (TSB)</span
-                >
-                <template #content>
-                  <div class="text-left text-sm">{{ metricTooltips['Form (TSB)'] }}</div>
-                </template>
-              </UTooltip>
-            </div>
-            <div class="text-2xl font-bold">
-              {{ calculateForm(workout) !== null ? calculateForm(workout) : '-' }}
+        <!-- Key Stats Grid (rowing: split first) -->
+        <div v-if="keyStats.length" class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div
+            v-for="stat in keyStats"
+            :key="stat.key"
+            class="rounded-lg p-3 bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700"
+          >
+            <div class="text-xs text-gray-500 dark:text-gray-400 mb-1">{{ stat.label }}</div>
+            <div class="text-xl font-bold text-gray-900 dark:text-white">
+              {{ stat.value }}<span v-if="stat.unit" class="text-sm"> {{ stat.unit }}</span>
             </div>
           </div>
         </div>
-      </div>
 
+        <div v-if="workout.description" class="mt-4 p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
+          <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
+            {{ workout.description }}
+          </p>
+        </div>
+      </div>
       <!-- Plan Adherence (if linked) -->
       <div v-if="workout.plannedWorkout" class="mb-6">
         <PlanAdherence
@@ -322,107 +103,27 @@
       >
         <div class="flex items-center gap-2 mb-4">
           <span class="i-heroicons-sparkles w-5 h-5 text-primary-500" />
-          <h2 class="text-lg font-bold text-gray-900 dark:text-white">AI Analysis</h2>
+          <h2 class="text-lg font-bold text-gray-900 dark:text-white">Coach summary</h2>
         </div>
 
-        <!-- Executive Summary -->
-        <div
-          class="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-lg p-6 border border-blue-200 dark:border-blue-800 mb-6"
-        >
-          <h3
-            class="text-base font-semibold text-blue-900 dark:text-blue-100 mb-4 flex items-center gap-2"
-          >
-            <span class="i-heroicons-light-bulb w-5 h-5" />
-            Quick Take
-          </h3>
-          <p class="text-base text-gray-800 dark:text-gray-200 leading-relaxed">
-            {{ workout.aiAnalysisJson.executive_summary }}
-          </p>
-        </div>
+        <p class="text-base text-gray-800 dark:text-gray-200 leading-relaxed whitespace-pre-wrap">
+          {{ workout.aiAnalysisJson.executive_summary }}
+        </p>
 
-        <!-- Analysis Sections -->
-        <div v-if="workout.aiAnalysisJson.sections" class="grid grid-cols-1 gap-4">
+        <div v-if="workout.aiAnalysisJson.recommendations?.length" class="mt-6 space-y-4">
+          <h3 class="text-base font-semibold text-gray-900 dark:text-white">Try next time</h3>
           <div
-            v-for="(section, index) in workout.aiAnalysisJson.sections"
+            v-for="(rec, index) in workout.aiAnalysisJson.recommendations.slice(0, 2)"
             :key="index"
-            class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden"
+            class="border-l-4 pl-4 py-1"
+            :class="getPriorityBorderClass(rec.priority)"
           >
-            <div
-              class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between"
-            >
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-                {{ section.title }}
-              </h3>
-              <span :class="getStatusBadgeClass(section.status)">
-                {{ section.status_label || section.status }}
-              </span>
-            </div>
-            <div class="px-6 py-4">
-              <ul class="space-y-2">
-                <li
-                  v-for="(point, pIndex) in section.analysis_points"
-                  :key="pIndex"
-                  class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300"
-                >
-                  <span
-                    class="i-heroicons-chevron-right w-4 h-4 mt-0.5 text-primary-500 flex-shrink-0"
-                  />
-                  <span>{{ point }}</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <!-- Strengths & Weaknesses -->
-        <div
-          v-if="workout.aiAnalysisJson.strengths || workout.aiAnalysisJson.weaknesses"
-          class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6"
-        >
-          <!-- Strengths -->
-          <div
-            v-if="workout.aiAnalysisJson.strengths && workout.aiAnalysisJson.strengths.length > 0"
-            class="bg-green-50 dark:bg-green-900/20 rounded-lg p-6 border border-green-200 dark:border-green-800"
-          >
-            <h3
-              class="text-lg font-semibold text-green-900 dark:text-green-100 mb-3 flex items-center gap-2"
-            >
-              <span class="i-heroicons-check-circle w-5 h-5" />
-              Strengths
-            </h3>
-            <ul class="space-y-2">
-              <li
-                v-for="(strength, index) in workout.aiAnalysisJson.strengths"
-                :key="index"
-                class="flex items-start gap-2 text-sm text-green-800 dark:text-green-200"
-              >
-                <span class="i-heroicons-plus-circle w-4 h-4 mt-0.5 flex-shrink-0" />
-                <span>{{ strength }}</span>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Weaknesses -->
-          <div
-            v-if="workout.aiAnalysisJson.weaknesses && workout.aiAnalysisJson.weaknesses.length > 0"
-            class="bg-orange-50 dark:bg-orange-900/20 rounded-lg p-6 border border-orange-200 dark:border-orange-800"
-          >
-            <h3
-              class="text-lg font-semibold text-orange-900 dark:text-orange-100 mb-3 flex items-center gap-2"
-            >
-              <span class="i-heroicons-exclamation-triangle w-5 h-5" />
-              Areas for Improvement
-            </h3>
-            <ul class="space-y-2">
-              <li
-                v-for="(weakness, index) in workout.aiAnalysisJson.weaknesses"
-                :key="index"
-                class="flex items-start gap-2 text-sm text-orange-800 dark:text-orange-200"
-              >
-                <span class="i-heroicons-arrow-trending-up w-4 h-4 mt-0.5 flex-shrink-0" />
-                <span>{{ weakness }}</span>
-              </li>
-            </ul>
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-1">
+              {{ rec.title }}
+            </h4>
+            <p class="text-sm text-gray-600 dark:text-gray-400 whitespace-pre-wrap">
+              {{ rec.description }}
+            </p>
           </div>
         </div>
       </div>
@@ -451,22 +152,17 @@
         />
       </div>
 
-      <!-- Advanced Analytics Section -->
-      <div
-        v-if="shouldShowPacing(workout)"
-        class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 border border-gray-200 dark:border-gray-700"
-      >
-        <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4">Advanced Analytics</h2>
-        <AdvancedWorkoutMetrics :workout-id="workout.id" :public-token="token" />
-      </div>
-
       <!-- Pacing Analysis Section -->
       <div
         v-if="shouldShowPacing(workout)"
         class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 border border-gray-200 dark:border-gray-700"
       >
         <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4">Pacing Analysis</h2>
-        <PacingAnalysis :workout-id="workout.id" :public-token="token" />
+        <PacingAnalysis
+          :workout-id="workout.id"
+          :public-token="token"
+          :activity-type="workout.type"
+        />
       </div>
 
       <!-- Timeline Visualization -->
@@ -491,19 +187,6 @@
           :stream-data="workout.streams"
         />
       </div>
-
-      <!-- Efficiency Metrics Section -->
-      <EfficiencyMetricsCard
-        v-if="hasEfficiencyMetrics(workout)"
-        :metrics="{
-          variabilityIndex: workout.variabilityIndex,
-          efficiencyFactor: workout.efficiencyFactor,
-          decoupling: workout.decoupling,
-          powerHrRatio: workout.powerHrRatio,
-          polarizationIndex: workout.polarizationIndex,
-          lrBalance: workout.lrBalance
-        }"
-      />
 
       <!-- Detailed Metrics Section -->
       <div
@@ -541,9 +224,8 @@
 </template>
 
 <script setup lang="ts">
-  import { isRowingWorkoutType } from '#shared/rowing'
+  import { averageSplit, formatSplit, isRowingWorkoutType } from '#shared/rowing'
   import { getWorkoutSourceLabel } from '~/utils/workout-source'
-  import { getAnalysisStatusColor } from '~/utils/analysis-status'
 
   import PlanAdherence from '~/components/workouts/PlanAdherence.vue'
 
@@ -658,26 +340,11 @@
     return `${baseClass} bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200`
   }
 
-  /**
-   * Soft-pill styling for an AI analysis section status. The severity decision comes
-   * from `~/utils/analysis-status`, shared with the workout page, the report page and
-   * the score modal, so a shared analysis cannot be coloured differently from the same
-   * analysis on the owner's own workout page (CW-424).
-   */
-  function getStatusBadgeClass(status?: string | null) {
-    const baseClass = 'px-3 py-1 rounded-full text-xs font-semibold'
-    switch (getAnalysisStatusColor(status)) {
-      case 'success':
-        return `${baseClass} bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200`
-      case 'warning':
-        return `${baseClass} bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200`
-      case 'error':
-        return `${baseClass} bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200`
-      case 'info':
-        return `${baseClass} bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200`
-      default:
-        return `${baseClass} bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200`
-    }
+  function getPriorityBorderClass(priority?: string) {
+    if (priority === 'high') return 'border-red-500'
+    if (priority === 'medium') return 'border-yellow-500'
+    if (priority === 'low') return 'border-blue-500'
+    return 'border-gray-300'
   }
 
   function shouldShowPowerCurve(w: any) {
@@ -692,42 +359,43 @@
     return w.streams
   }
 
-  function hasEfficiencyMetrics(w: any) {
-    if (!w) return false
-    return (
-      w.variabilityIndex !== null ||
-      w.efficiencyFactor !== null ||
-      w.decoupling !== null ||
-      w.powerHrRatio !== null ||
-      w.polarizationIndex !== null ||
-      w.lrBalance !== null
-    )
-  }
+  const isRowing = computed(() => isRowingWorkoutType(workout.value?.type))
 
-  function hasTrainingMetrics(w: any) {
-    if (!w) return false
-    return (w.tss !== null || w.trainingLoad !== null) && (w.ctl !== null || w.atl !== null)
-  }
-
-  function calculateForm(w: any) {
-    if (!w || w.ctl === null || w.atl === null) return null
-    return Math.round(w.ctl - w.atl)
-  }
-
-  function getFormClass(form: number | null) {
-    if (form === null)
-      return 'bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-500'
-
-    if (form >= 25)
-      return 'bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 text-blue-900 dark:text-blue-100'
-    if (form >= 5)
-      return 'bg-green-50 dark:bg-green-900/20 border border-green-100 dark:border-green-800 text-green-900 dark:text-green-100'
-    if (form >= -10)
-      return 'bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white'
-    if (form >= -30)
-      return 'bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-100 dark:border-yellow-800 text-yellow-900 dark:text-yellow-100'
-    return 'bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800 text-red-900 dark:text-red-100'
-  }
+  // Same few numbers as the workout page hero. Rowing: split /500m first.
+  const keyStats = computed(() => {
+    const w = workout.value
+    if (!w) return []
+    const stats: Array<{ key: string; label: string; value: string; unit?: string }> = []
+    if (isRowing.value) {
+      const split = averageSplit(w.durationSec, w.distanceMeters)
+      if (split)
+        stats.push({
+          key: 'split',
+          label: 'Split',
+          value: formatSplit(split, false),
+          unit: '/500m'
+        })
+      if (w.distanceMeters)
+        stats.push({
+          key: 'distance',
+          label: 'Distance',
+          value: Math.round(w.distanceMeters).toLocaleString(),
+          unit: 'm'
+        })
+    }
+    if (w.averageWatts)
+      stats.push({ key: 'watts', label: 'Avg Power', value: String(w.averageWatts), unit: 'W' })
+    if (w.averageHr)
+      stats.push({ key: 'hr', label: 'Avg HR', value: String(w.averageHr), unit: 'bpm' })
+    if (isRowing.value && w.averageCadence)
+      stats.push({
+        key: 'spm',
+        label: 'Stroke rate',
+        value: String(Math.round(w.averageCadence)),
+        unit: 'spm'
+      })
+    return stats
+  })
 
   // Available metrics computed property - only shows non-null values
   const availableMetrics = computed(() => {
@@ -740,48 +408,28 @@
     if (w.averageWatts)
       metrics.push({ key: 'avgPower', label: 'Average Power', value: `${w.averageWatts}W` })
     if (w.maxWatts) metrics.push({ key: 'maxPower', label: 'Max Power', value: `${w.maxWatts}W` })
-    if (w.normalizedPower)
-      metrics.push({ key: 'np', label: 'Normalized Power', value: `${w.normalizedPower}W` })
-    if (w.weightedAvgWatts)
-      metrics.push({ key: 'wap', label: 'Weighted Avg Power', value: `${w.weightedAvgWatts}W` })
 
     // Heart rate metrics
     if (w.maxHr) metrics.push({ key: 'maxHr', label: 'Max HR', value: `${w.maxHr} bpm` })
 
     // Cadence metrics
     if (w.averageCadence)
-      metrics.push({ key: 'avgCad', label: 'Average Cadence', value: `${w.averageCadence} rpm` })
-    if (w.maxCadence)
-      metrics.push({ key: 'maxCad', label: 'Max Cadence', value: `${w.maxCadence} rpm` })
-
-    // Advanced metrics
-    if (w.variabilityIndex)
-      metrics.push({ key: 'vi', label: 'Variability Index', value: w.variabilityIndex.toFixed(3) })
-    if (w.powerHrRatio)
-      metrics.push({ key: 'phr', label: 'Power/HR Ratio', value: w.powerHrRatio.toFixed(2) })
-    if (w.efficiencyFactor)
-      metrics.push({ key: 'ef', label: 'Efficiency Factor', value: w.efficiencyFactor.toFixed(2) })
-    if (w.decoupling)
-      metrics.push({ key: 'dec', label: 'Decoupling', value: `${w.decoupling.toFixed(1)}%` })
-    if (w.polarizationIndex)
       metrics.push({
-        key: 'pi',
-        label: 'Polarization Index',
-        value: w.polarizationIndex.toFixed(2)
+        key: 'avgCad',
+        label: 'Average Cadence',
+        value: `${w.averageCadence} ${isRowing.value ? 'spm' : 'rpm'}`
       })
-    if (w.lrBalance)
-      metrics.push({ key: 'lr', label: 'L/R Balance', value: `${w.lrBalance.toFixed(1)}%` })
-
-    // Training status
-    if (w.ctl) metrics.push({ key: 'ctl', label: 'CTL (Fitness)', value: w.ctl.toFixed(1) })
-    if (w.atl) metrics.push({ key: 'atl', label: 'ATL (Fatigue)', value: w.atl.toFixed(1) })
-    if (w.ftp) metrics.push({ key: 'ftp', label: 'FTP at Time', value: `${w.ftp}W` })
+    if (w.maxCadence)
+      metrics.push({
+        key: 'maxCad',
+        label: 'Max Cadence',
+        value: `${w.maxCadence} ${isRowing.value ? 'spm' : 'rpm'}`
+      })
 
     // Subjective metrics
     if (w.rpe) metrics.push({ key: 'rpe', label: 'RPE', value: `${w.rpe}/10` })
     if (w.sessionRpe) metrics.push({ key: 'srpe', label: 'Session RPE', value: `${w.sessionRpe}` })
     if (w.feel) metrics.push({ key: 'feel', label: 'Feel', value: `${w.feel}/5` })
-    if (w.trimp) metrics.push({ key: 'trimp', label: 'TRIMP', value: `${w.trimp}` })
 
     // Environment
     if (w.avgTemp !== null && w.avgTemp !== undefined)

@@ -23,7 +23,7 @@
         >
           <div class="flex items-center justify-between mb-1">
             <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 italic"
-              >Fitness (CTL)</span
+              >Fitness</span
             >
             <UIcon name="i-heroicons-bolt" class="w-3.5 h-3.5 text-blue-500" />
           </div>
@@ -59,7 +59,7 @@
         >
           <div class="flex items-center justify-between mb-1">
             <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 italic"
-              >Fatigue (ATL)</span
+              >Fatigue</span
             >
             <UIcon name="i-heroicons-fire" class="w-3.5 h-3.5 text-orange-500" />
           </div>
@@ -95,7 +95,7 @@
         >
           <div class="flex items-center justify-between mb-1">
             <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 italic"
-              >Form (TSB)</span
+              >Form</span
             >
             <div
               class="w-1.5 h-1.5 rounded-full"
@@ -124,7 +124,7 @@
         >
           <div class="flex items-center justify-between mb-1">
             <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 italic"
-              >Avg TSS</span
+              >Avg Load</span
             >
             <UIcon name="i-heroicons-calculator" class="w-3.5 h-3.5 text-gray-400" />
           </div>
@@ -339,7 +339,7 @@
 
   const explanations = {
     fitness: {
-      title: 'Fitness (CTL)',
+      title: 'Fitness',
       icon: 'i-heroicons-bolt',
       color: 'text-blue-500',
       description:
@@ -348,7 +348,7 @@
       tip: 'A steady increase in CTL indicates improving aerobic capacity and durability. Avoid increasing CTL by more than 5-8 points per week to minimize injury risk.'
     },
     fatigue: {
-      title: 'Fatigue (ATL)',
+      title: 'Fatigue',
       icon: 'i-heroicons-fire',
       color: 'text-orange-500',
       description:
@@ -357,7 +357,7 @@
       tip: 'High fatigue is normal during hard training blocks, but prolonged high ATL without recovery can lead to overtraining.'
     },
     form: {
-      title: 'Form (TSB)',
+      title: 'Form',
       icon: 'i-heroicons-scale',
       color: 'text-amber-500',
       description:
@@ -366,7 +366,7 @@
       tip: 'An "Optimal" form range for racing is usually between +5 and +25. A very negative TSB (below -20) indicates high fatigue and a need for recovery.'
     },
     tss: {
-      title: 'Training Stress Score',
+      title: 'Load',
       icon: 'i-heroicons-calculator',
       color: 'text-gray-400',
       description:
@@ -438,7 +438,7 @@
       dates: data.map((d: any) => d.date),
       datasets: [
         {
-          label: 'CTL (Fitness)',
+          label: 'Fitness',
           data: data.map((d: any) => d.ctl),
           borderColor: theme.colors.value.get('blue', 500),
           backgroundColor: 'transparent',
@@ -450,7 +450,7 @@
           zIndex: 10
         },
         {
-          label: 'ATL (Fatigue)',
+          label: 'Fatigue',
           data: data.map((d: any) => d.atl),
           borderColor: theme.colors.value.get('orange', 500),
           backgroundColor: 'transparent',
@@ -462,7 +462,7 @@
           zIndex: 8
         },
         {
-          label: 'TSB (Form)',
+          label: 'Form',
           data: data.map((d: any) => d.tsb),
           borderColor: theme.colors.value.get('amber', 400),
           backgroundColor: 'transparent',

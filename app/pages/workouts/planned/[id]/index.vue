@@ -940,6 +940,7 @@
           >
           <USelect
             v-model="messageForm.tone"
+            placeholder="Your coach persona"
             :items="['Motivational', 'Drill Sergeant', 'Technical', 'Funny', 'Supportive', 'Stoic']"
             class="w-full"
           />
@@ -1536,7 +1537,8 @@
     tss: 0
   })
   const messageForm = reactive({
-    tone: 'Motivational',
+    // Unset = server falls back to the user's aiPersona
+    tone: undefined as string | undefined,
     context: ''
   })
   const workout = ref<any>(null)
@@ -3221,6 +3223,7 @@
 
   function getWorkoutComponent(type: string) {
     switch (type) {
+      case 'Rowing':
       case 'Ride':
       case 'VirtualRide':
         return RideView

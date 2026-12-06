@@ -1,11 +1,13 @@
 <script setup lang="ts">
   import { formatDistanceToNow, isToday, isYesterday } from 'date-fns'
+  import { formatRowingPbDetail, formatSplit } from '#shared/rowing'
 
   const props = defineProps<{
     personalBests: any[]
   }>()
 
   const categories = [
+    { id: 'ROW', label: 'Rowing', icon: 'i-lucide-waves', color: 'orange' },
     { id: 'RUN', label: 'Running', icon: 'i-heroicons-sparkles', color: 'blue' },
     { id: 'CYCLE', label: 'Cycling', icon: 'i-heroicons-bolt', color: 'green' },
     { id: 'SWIM', label: 'Swimming', icon: 'i-heroicons-beaker', color: 'cyan' },
@@ -13,8 +15,8 @@
   ]
 
   // Major milestones that should be "featured" heroes
-  const heroTypes = ['RUN_5K', 'POWER_20M', 'ELEVATION_GAIN']
-  const featuredTypes = ['RUN_10K', 'POWER_1M', 'POWER_5M', 'RUN_1K']
+  const heroTypes = ['ROW_2K', 'RUN_5K', 'POWER_20M', 'ELEVATION_GAIN']
+  const featuredTypes = ['ROW_500M', 'ROW_6K', 'RUN_10K', 'POWER_1M', 'POWER_5M', 'RUN_1K']
 
   const pbsByCategory = computed(() => {
     const map: Record<string, any[]> = {}
@@ -38,8 +40,14 @@
     return map
   })
 
+  function rowingDetail(pb: any): string | null {
+    return pb.category === 'ROW' ? formatRowingPbDetail(pb.type, pb.value, pb.unit) : null
+  }
+
   function formatValue(pb: any) {
     if (pb.unit === 's') {
+      // Rowing times keep tenths (PM5 style).
+      if (pb.category === 'ROW') return formatSplit(pb.value, false)
       const mins = Math.floor(pb.value / 60)
       const secs = Math.floor(pb.value % 60)
       if (mins > 60) {
@@ -56,6 +64,8 @@
     return type
       .replace(/_/g, ' ')
       .replace('RUN ', '')
+      .replace('ROW POWER ', 'Peak ')
+      .replace('ROW ', '')
       .replace('POWER ', 'Peak ')
       .replace('ELEVATION GAIN', 'Max Climb')
   }
@@ -81,6 +91,7 @@
   function getSportIcon(pb: any) {
     if (pb.type.includes('POWER')) return 'i-heroicons-bolt'
     if (pb.type.includes('ELEVATION')) return 'i-lucide-mountain'
+    if (pb.category === 'ROW') return 'i-lucide-waves'
     if (pb.category === 'RUN') return 'i-lucide-footprints'
     if (pb.category === 'CYCLE') return 'i-lucide-bike'
     return 'i-heroicons-trophy'
@@ -209,8 +220,14 @@
                   v-else
                   class="text-xs font-black text-gray-500 dark:text-gray-600 uppercase tracking-[0.3em] italic"
                 >
-                  pace
+                  {{ pb.category === 'ROW' ? 'time' : 'pace' }}
                 </span>
+              </div>
+              <div
+                v-if="rowingDetail(pb)"
+                class="text-lg font-black text-gray-500 dark:text-gray-400 tabular-nums ml-1"
+              >
+                {{ rowingDetail(pb) }}
               </div>
             </div>
 
@@ -254,7 +271,9 @@
                   </div>
                   <span class="text-base font-black text-gray-700 dark:text-gray-400 tabular-nums">
                     {{ pb.metadata?.avgCadence || pb.workout?.averageCadence }}
-                    <span class="text-[10px] text-gray-500 dark:text-gray-600">RPM</span>
+                    <span class="text-[10px] text-gray-500 dark:text-gray-600">{{
+                      pb.category === 'ROW' ? 'SPM' : 'RPM'
+                    }}</span>
                   </span>
                 </div>
               </div>

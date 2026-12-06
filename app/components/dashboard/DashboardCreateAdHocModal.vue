@@ -133,13 +133,14 @@
   })
 
   const form = reactive({
-    type: 'Ride',
+    type: 'Rowing',
     durationMinutes: 60,
     intensity: 'Endurance',
     notes: ''
   })
 
   const activityOptions = computed(() => [
+    { label: t.value('navigation_rowing'), value: 'Rowing' },
     { label: t.value('navigation_cycling'), value: 'Ride' },
     { label: t.value('navigation_running'), value: 'Run' },
     { label: t.value('navigation_swimming'), value: 'Swim' },

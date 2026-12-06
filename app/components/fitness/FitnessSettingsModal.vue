@@ -28,12 +28,6 @@
           <p class="text-xs text-gray-500 dark:text-gray-400">
             Select which charts you want to display on your fitness dashboard.
           </p>
-          <UFormField
-            label="Training load display"
-            description="Readiness adjusted hides today's in-progress load, while Intervals exact matches Intervals.icu daily values."
-          >
-            <USelect v-model="trainingLoadDisplayMode" :items="trainingLoadDisplayOptions" />
-          </UFormField>
           <div class="space-y-4">
             <div
               v-for="chart in chartOptions"
@@ -84,17 +78,19 @@
   const isOpen = defineModel<boolean>('open', { default: false })
   const userStore = useUserStore()
 
+  // Only the HRV/RHR chart, sleep and steps are on by default; the rest are opt-in.
   const defaultSettings = {
     hrvRhrDual: { type: 'line', visible: true },
-    recovery: { type: 'line', visible: true },
-    readinessEstimate: { type: 'line', visible: true },
+    recovery: { type: 'line', visible: false },
+    readinessEstimate: { type: 'line', visible: false },
     sleep: { type: 'bar', visible: true },
-    hrv: { type: 'line', visible: true },
-    restingHr: { type: 'line', visible: true },
+    hrv: { type: 'line', visible: false },
+    restingHr: { type: 'line', visible: false },
     steps: { type: 'bar', visible: true },
-    stress: { type: 'line', visible: true },
-    weight: { type: 'line', visible: true },
-    bp: { type: 'line', visible: true }
+    stress: { type: 'line', visible: false },
+    dailyHr: { type: 'line', visible: false },
+    weight: { type: 'line', visible: false },
+    bp: { type: 'line', visible: false }
   }
 
   // Local state for the form, initialized from store with defaults for each key
@@ -106,11 +102,6 @@
       }
       return acc
     }, {} as any)
-  )
-  const defaultTrainingLoadDisplayMode = 'adjusted'
-  const trainingLoadDisplayMode = ref<'adjusted' | 'intervals'>(
-    (userStore.user?.dashboardSettings?.trainingLoad?.displayMode as 'adjusted' | 'intervals') ||
-      defaultTrainingLoadDisplayMode
   )
 
   // Update local state when modal opens or user store changes
@@ -125,9 +116,6 @@
           }
           return acc
         }, {} as any)
-        trainingLoadDisplayMode.value =
-          (userStore.user?.dashboardSettings?.trainingLoad?.displayMode as
-            'adjusted' | 'intervals') || defaultTrainingLoadDisplayMode
       }
     }
   )
@@ -138,11 +126,7 @@
 
     await userStore.updateDashboardSettings({
       ...currentDashboardSettings,
-      fitnessCharts: settings.value,
-      trainingLoad: {
-        ...(currentDashboardSettings.trainingLoad || {}),
-        displayMode: trainingLoadDisplayMode.value
-      }
+      fitnessCharts: settings.value
     })
   }, 500)
 
@@ -153,9 +137,6 @@
     },
     { deep: true }
   )
-  watch(trainingLoadDisplayMode, () => {
-    saveSettings()
-  })
 
   const chartOptions = [
     { key: 'hrvRhrDual', label: 'HRV & RHR Correlation' },
@@ -166,16 +147,12 @@
     { key: 'restingHr', label: 'Resting Heart Rate' },
     { key: 'steps', label: 'Daily Steps' },
     { key: 'stress', label: 'Stress' },
+    { key: 'dailyHr', label: 'Heart Rate (day)' },
     { key: 'weight', label: 'Mass Progression' },
     { key: 'bp', label: 'Blood Pressure' }
   ] as const
-  const trainingLoadDisplayOptions = [
-    { label: 'Readiness adjusted', value: 'adjusted' },
-    { label: 'Intervals exact', value: 'intervals' }
-  ]
 
   function resetDefaults() {
     settings.value = JSON.parse(JSON.stringify(defaultSettings))
-    trainingLoadDisplayMode.value = defaultTrainingLoadDisplayMode
   }
 </script>

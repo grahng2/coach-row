@@ -123,11 +123,7 @@
                       <span v-if="workout.durationSec"
                         >{{ Math.round(workout.durationSec / 60) }}m</span
                       >
-                      <span v-if="workout.tss"
-                        ><span v-if="workout.durationSec">•</span>
-                        {{ Math.round(workout.tss) }} TSS</span
-                      >
-                      <span>• {{ workout.type }}</span>
+                      <span><span v-if="workout.durationSec">• </span>{{ workout.type }}</span>
                     </template>
                     <template v-else>
                       <span>{{ t('training_recommendation_rest_day') }}</span>
@@ -474,11 +470,7 @@
   import MiniWorkoutChart from '~/components/workouts/MiniWorkoutChart.vue'
   import { showDashboardProgressToast } from '~/utils/dashboard-progress-toast'
   import { getDefaultSportSettings, getSportSettingsForActivity } from '~/utils/sportSettings'
-  import {
-    getWorkoutIcon,
-    getWorkoutColorClass,
-    getWorkoutBorderColorClass
-  } from '~/utils/activity-types'
+  import { getWorkoutIcon, getWorkoutColorClass } from '~/utils/activity-types'
   import type { RecoveryContextItem, RecoveryContextSourceType } from '~/types/recovery-context'
 
   const { t } = useTranslate('dashboard')

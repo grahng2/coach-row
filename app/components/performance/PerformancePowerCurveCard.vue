@@ -118,8 +118,12 @@
             class="p-4 bg-primary-50/50 dark:bg-primary-900/10 rounded-xl border border-primary-100 dark:border-primary-900/30"
           >
             <p class="text-xs text-gray-600 dark:text-gray-300 leading-relaxed italic">
-              Tip: If key durations are stale, add short validation efforts (for example strides,
-              1-5min hard efforts, or sustained threshold work) to keep this curve representative.
+              Tip: If key durations are stale, add short validation efforts (for example
+              {{
+                isRowing
+                  ? 'short race-pace bursts, 500m-2k pieces'
+                  : 'strides, 1-5min hard efforts'
+              }}, or sustained threshold work) to keep this curve representative.
             </p>
           </div>
 
@@ -144,9 +148,11 @@
 </template>
 
 <script setup lang="ts">
+  import { isRowingWorkoutType } from '#shared/rowing'
+
   import PowerCurveChart from '~/components/PowerCurveChart.vue'
 
-  defineProps<{
+  const props = defineProps<{
     settings: any
     scopeOptions: any[]
     periodOptions: any[]
@@ -157,6 +163,7 @@
   const scope = defineModel<string>('scope')
   const period = defineModel<number | string>('period')
   const showExplanation = ref(false)
+  const isRowing = computed(() => isRowingWorkoutType(props.sport))
 
   defineEmits(['settings'])
 </script>

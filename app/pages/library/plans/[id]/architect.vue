@@ -600,7 +600,13 @@
             :class="isEditingNote ? 'bg-amber-500/10 text-amber-300' : 'bg-primary/10 text-primary'"
           >
             <UIcon
-              :name="isEditingNote ? 'i-heroicons-document-text' : 'i-tabler-bike'"
+              :name="
+                isEditingNote
+                  ? 'i-heroicons-document-text'
+                  : isRowingWorkoutType(editingWorkout?.type)
+                    ? 'i-lucide-waves'
+                    : 'i-tabler-bike'
+              "
               class="h-5 w-5"
             />
           </div>
@@ -795,6 +801,7 @@
   import PlanArchitectUtilityPanel from '~/components/plans/PlanArchitectUtilityPanel.vue'
   import { usePlanArchitect } from '~/composables/usePlanArchitect'
   import { useLibrarySource } from '~/composables/useLibrarySource'
+  import { isRowingWorkoutType } from '#shared/rowing'
 
   const route = useRoute()
   const planId = route.params.id as string
@@ -895,12 +902,21 @@
     () => editingWorkout.value?.category === 'Note' || editingWorkout.value?.type === 'Note'
   )
 
-  const workoutTypeItems = ['Ride', 'Run', 'Swim', 'WeightTraining', 'Workout', 'Recovery']
+  const workoutTypeItems = [
+    'Rowing',
+    'Ride',
+    'Run',
+    'Swim',
+    'WeightTraining',
+    'Workout',
+    'Recovery'
+  ]
 
   // Page Specific Analytics & Helpers
   const classifyWorkout = (w: any) => {
     const f = `${w.type || ''} ${w.category || ''}`.toUpperCase()
     if (f.includes('NOTE')) return 'Notes'
+    if (isRowingWorkoutType(w.type)) return 'Rowing'
     if (f.includes('RUN')) return 'Run'
     if (f.includes('RIDE') || f.includes('BIKE') || f.includes('CYCLE')) return 'Ride'
     if (f.includes('GYM') || f.includes('STRENGTH')) return 'Gym'
@@ -923,7 +939,7 @@
         )
 
         // Calculate type breakdown for stacked chart
-        const activityLabels = ['Run', 'Ride', 'Gym', 'Rest/Recovery', 'Notes', 'Other']
+        const activityLabels = ['Rowing', 'Run', 'Ride', 'Gym', 'Rest/Recovery', 'Notes', 'Other']
         const breakdown = activityLabels.map((label) => ({
           label,
           count: 0,
@@ -999,6 +1015,7 @@
     }, {})
 
     const colorMap: any = {
+      Rowing: 'primary',
       Run: 'success',
       Ride: 'info',
       Gym: 'secondary',
@@ -1007,7 +1024,7 @@
       Other: 'neutral'
     }
 
-    return ['Run', 'Ride', 'Gym', 'Rest/Recovery', 'Notes', 'Other']
+    return ['Rowing', 'Run', 'Ride', 'Gym', 'Rest/Recovery', 'Notes', 'Other']
       .map((label) => ({
         label,
         count: buckets[label]?.count || 0,
@@ -1029,6 +1046,7 @@
 
   const utilityPanelStats = computed(() => {
     const disciplineBreakdown: Record<string, number> = {
+      Rowing: 0,
       Run: 0,
       Ride: 0,
       Gym: 0,

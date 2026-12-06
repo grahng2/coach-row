@@ -50,6 +50,11 @@
     </div>
 
     <div v-else class="space-y-4">
+      <div>
+        <p class="text-base font-semibold text-gray-900 dark:text-white">{{ progressSentence }}</p>
+        <p v-if="rowingSubline" class="text-xs text-gray-500 mt-0.5">{{ rowingSubline }}</p>
+      </div>
+
       <!-- Selectors above chart -->
       <div class="flex flex-wrap items-center gap-2">
         <USelectMenu
@@ -143,6 +148,7 @@
   } from 'chart.js'
 
   import { useDebounceFn } from '@vueuse/core'
+  import { formatSplit } from '#shared/rowing'
 
   ChartJS.register(
     CategoryScale,
@@ -167,7 +173,7 @@
     () => userStore.user?.dashboardSettings?.monthlyComparison || {}
   )
 
-  const selectedMetric = ref('tss')
+  const selectedMetric = ref('distance')
   const selectedSport = ref('all')
   const viewMode = ref('cumulative')
   const { trackTabFilterChange } = useAnalytics()
@@ -176,7 +182,12 @@
   watch(
     dashboardSettings,
     (newSettings) => {
-      if (newSettings.metric && newSettings.metric !== selectedMetric.value)
+      // 'tss' was removed from the options; old saved settings fall back to distance.
+      if (
+        newSettings.metric &&
+        newSettings.metric !== 'tss' &&
+        newSettings.metric !== selectedMetric.value
+      )
         selectedMetric.value = newSettings.metric
       if (newSettings.sport && newSettings.sport !== selectedSport.value)
         selectedSport.value = newSettings.sport
@@ -237,7 +248,6 @@
 
   const metricOptions = computed(() => {
     const all = [
-      { label: 'TSS', value: 'tss' },
       { label: 'Duration', value: 'duration' },
       { label: 'Distance', value: 'distance' },
       { label: 'Elevation', value: 'elevation' },
@@ -338,8 +348,7 @@
     if (selectedMetric.value === 'duration') return 'h'
     if (selectedMetric.value === 'distance') return 'km'
     if (selectedMetric.value === 'elevation') return 'm'
-    if (selectedMetric.value === 'count') return ''
-    return 'pts'
+    return ''
   })
 
   const formatValue = (val: number) => {
@@ -347,6 +356,78 @@
     // Round for pts, elevation, count, duration, AND distance.
     return Math.round(val).toLocaleString()
   }
+
+  // Plain-language progress: rowing first (split, metres, sessions), month-to-date vs the
+  // same days last month; otherwise distance/time across the selected sport.
+  const signed = (diff: number, value: string, more: string, less: string) =>
+    diff >= 0 ? t.value(more, `{value} more`, { value }) : t.value(less, `{value} less`, { value })
+
+  const progressSentence = computed(() => {
+    const rowing = data.value?.rowing
+    const cur = rowing?.current
+    const last = rowing?.last
+    if (cur?.sessions && last?.sessions) {
+      const parts: string[] = []
+      if (cur.splitSec && last.splitSec) {
+        const diff = last.splitSec - cur.splitSec
+        const value = Math.abs(diff).toFixed(1)
+        if (value === '0.0') parts.push(t.value('monthly_split_same', 'Same split'))
+        else
+          parts.push(
+            diff > 0
+              ? t.value('monthly_split_faster', '{value} s/500m faster', { value })
+              : t.value('monthly_split_slower', '{value} s/500m slower', { value })
+          )
+      }
+      const km = (cur.meters - last.meters) / 1000
+      parts.push(signed(km, `${Math.abs(km).toFixed(1)} km`, 'monthly_more', 'monthly_less'))
+      const rows = cur.sessions - last.sessions
+      if (rows !== 0)
+        parts.push(
+          signed(
+            rows,
+            t.value('monthly_rows_count', '{count} rows', { count: Math.abs(rows) }),
+            'monthly_more',
+            'monthly_less'
+          )
+        )
+      return `${parts.join(' · ')} ${t.value('monthly_than_last_month', 'than last month')}`
+    }
+    if (cur?.sessions) {
+      return t.value(
+        'monthly_first_rows',
+        '{km} km in {count} rows this month, nothing to compare yet',
+        {
+          km: (cur.meters / 1000).toFixed(1),
+          count: cur.sessions
+        }
+      )
+    }
+
+    const at = (month: any) => month?.cumulative?.[todayDay.value] || {}
+    const now = at(data.value?.currentMonth)
+    const before = at(data.value?.lastMonth)
+    if (!now.count && !before.count)
+      return t.value('monthly_not_enough', 'Not enough rows yet to compare')
+    const parts: string[] = []
+    const km = (now.distance || 0) - (before.distance || 0)
+    if (now.distance || before.distance)
+      parts.push(signed(km, `${Math.abs(km).toFixed(1)} km`, 'monthly_more', 'monthly_less'))
+    const h = (now.duration || 0) - (before.duration || 0)
+    parts.push(signed(h, `${Math.abs(h).toFixed(1)} h`, 'monthly_more', 'monthly_less'))
+    return `${parts.join(' · ')} ${t.value('monthly_than_last_month', 'than last month')}`
+  })
+
+  const rowingSubline = computed(() => {
+    const cur = data.value?.rowing?.current
+    if (!cur?.sessions || !data.value?.rowing?.last?.sessions) return ''
+    const parts = [
+      `${(cur.meters / 1000).toFixed(1)} km`,
+      t.value('monthly_rows_count', '{count} rows', { count: cur.sessions })
+    ]
+    if (cur.splitSec) parts.push(formatSplit(cur.splitSec))
+    return `${currentMonthName.value}: ${parts.join(' · ')}`
+  })
 
   // Chart Logic
   const chartData = computed(() => {

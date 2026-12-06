@@ -16,7 +16,7 @@
       <UFormField label="Sport">
         <USelect
           v-model="localTemplate.sport"
-          :items="['Cycling', 'Running', 'Swimming', 'Strength']"
+          :items="['Rowing', 'Cycling', 'Running', 'Swimming', 'Strength']"
         />
       </UFormField>
 
@@ -148,7 +148,16 @@
     librarySource: activeOwnerScope
   })
 
-  const WORKOUT_TYPES = ['Ride', 'VirtualRide', 'Run', 'Swim', 'WeightTraining', 'Hike', 'Walk']
+  const WORKOUT_TYPES = [
+    'Rowing',
+    'Ride',
+    'VirtualRide',
+    'Run',
+    'Swim',
+    'WeightTraining',
+    'Hike',
+    'Walk'
+  ]
 
   const localTemplate = ref(
     props.template
@@ -156,8 +165,8 @@
       : {
           title: '',
           description: '',
-          type: 'Ride',
-          sport: 'Cycling',
+          type: 'Rowing',
+          sport: 'Rowing',
           folderId: null,
           category: '',
           structuredWorkout: {

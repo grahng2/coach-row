@@ -12,7 +12,7 @@
 
     <div v-else-if="ftpData" class="h-full flex flex-col">
       <div
-        v-if="ftpData.data.length === 0"
+        v-if="!hasData"
         class="flex items-center justify-center h-full min-h-[400px] bg-gray-50/50 dark:bg-gray-950/20 rounded-xl border border-dashed border-gray-200 dark:border-gray-800"
       >
         <div class="text-center">
@@ -24,6 +24,31 @@
             No progression data available
           </p>
         </div>
+      </div>
+
+      <div v-else-if="rowing && rowingSeries" class="space-y-6">
+        <p class="text-lg sm:text-xl font-bold text-gray-900 dark:text-white leading-snug">
+          {{ rowingHeadline }}
+        </p>
+        <div class="flex-1 min-h-[300px] relative">
+          <Line :data="splitChartData" :options="splitChartOptions" :height="300" />
+        </div>
+        <p class="text-[11px] text-gray-500 leading-relaxed font-medium">
+          {{
+            rowingSeries.fromTests
+              ? t(
+                  'split_progress_info_tests',
+                  'Split = time per 500 m, from your logged tests. Higher on the chart is faster.'
+                )
+              : t(
+                  'split_progress_info_threshold',
+                  'No tests in this period, so this shows your threshold split. Log a 2k to track real progress.'
+                )
+          }}
+          <NuxtLink to="/performance/tests" class="text-primary font-bold hover:underline">
+            {{ t('split_progress_tests_link', 'Tests') }}
+          </NuxtLink>
+        </p>
       </div>
 
       <div v-else class="space-y-8">
@@ -161,9 +186,21 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script lang="ts">
+  // Imports live in this block (shared with <script setup>) so the pure helper below is testable.
+  import { useTranslate } from '@tolgee/vue'
   import { Line } from 'vue-chartjs'
   import ChartDataLabels from 'chartjs-plugin-datalabels'
+  import {
+    ROWING_TESTS,
+    formatRowingPace,
+    formatSplit,
+    getRowingTest,
+    isRowingWorkoutType,
+    rowingTestSplit,
+    splitToWatts,
+    wattsToSplit
+  } from '#shared/rowing'
   import {
     Chart as ChartJS,
     CategoryScale,
@@ -176,6 +213,54 @@
     Filler
   } from 'chart.js'
 
+  export interface RowingTestResult {
+    type: string
+    value: number
+    date: string | Date
+  }
+
+  /**
+   * Split progress from rowing test results since `since` (null = all time): the 2k when it has
+   * at least two results in the period, else the most-tested type (2k wins ties).
+   * deltaSec > 0 means faster (lower split).
+   */
+  export function rowingSplitProgress(tests: RowingTestResult[], since: Date | null) {
+    const inPeriod = tests
+      .map((r) => ({
+        type: r.type,
+        date: new Date(r.date),
+        split: rowingTestSplit(r.type, r.value)
+      }))
+      .filter((r): r is { type: string; date: Date; split: number } => !!r.split)
+      .filter((r) => !since || r.date >= since)
+    if (!inPeriod.length) return null
+
+    const count = (type: string) => inPeriod.filter((r) => r.type === type).length
+    const order = ROWING_TESTS.map((t) => t.type as string)
+    const type =
+      count('ROWING_TEST_2K') >= 2
+        ? 'ROWING_TEST_2K'
+        : [...new Set(inPeriod.map((r) => r.type))].sort(
+            (a, b) =>
+              count(b) - count(a) ||
+              Number(b === 'ROWING_TEST_2K') - Number(a === 'ROWING_TEST_2K') ||
+              order.indexOf(a) - order.indexOf(b)
+          )[0]!
+
+    const points = inPeriod
+      .filter((r) => r.type === type)
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+      .map(({ date, split }) => ({ date, split }))
+    return {
+      type,
+      label: getRowingTest(type)?.label ?? type,
+      points,
+      deltaSec: points[0]!.split - points[points.length - 1]!.split
+    }
+  }
+</script>
+
+<script setup lang="ts">
   ChartJS.register(
     CategoryScale,
     LinearScale,
@@ -192,12 +277,183 @@
     sport?: string
     tags?: string[]
     settings?: any
+    /** Rowing sport value when the athlete has rowing workouts; enables the split view on "all". */
+    rowingSport?: string
   }>()
 
+  const emit = defineEmits<{ rowing: [value: boolean] }>()
+
+  const { t } = useTranslate('performance')
   const theme = useTheme()
   const loading = ref(true)
   const error = ref<string | null>(null)
   const ftpData = ref<any>(null)
+  const rowingTests = ref<RowingTestResult[] | null>(null)
+
+  // Rowing view: a rowing scope, or the all-sports scope for an athlete who has logged rowing tests.
+  const rowing = computed(
+    () =>
+      isRowingWorkoutType(props.sport) ||
+      ((!props.sport || props.sport === 'all') &&
+        (!!props.rowingSport || !!rowingTests.value?.length))
+  )
+  watch(rowing, (value) => emit('rowing', value), { immediate: true })
+
+  // Mirrors the period handling of /api/performance/ftp-evolution.
+  const periodStart = computed(() => {
+    const now = new Date()
+    if (props.months === 'YTD') return new Date(now.getFullYear(), 0, 1)
+    const months = Number(props.months) || 12
+    if (months >= 730) return null
+    return new Date(now.getFullYear(), now.getMonth() - months, now.getDate())
+  })
+
+  const monthYear = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+
+  // Test results when there are any in the period, else the configured threshold power as split.
+  const rowingSeries = computed(() => {
+    const progress = rowingSplitProgress(rowingTests.value || [], periodStart.value)
+    if (progress) {
+      return {
+        fromTests: true,
+        name: progress.label,
+        points: progress.points.map((p) => ({
+          label: p.date.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+          }),
+          since: monthYear(p.date),
+          split: p.split
+        }))
+      }
+    }
+    const points = (ftpData.value?.data || [])
+      .map((d: any) => ({ label: d.month, since: d.month, split: wattsToSplit(d.ftp) }))
+      .filter((p: any) => p.split)
+    return points.length
+      ? { fromTests: false, name: t.value('split_progress_threshold', 'Threshold'), points }
+      : null
+  })
+
+  const hasData = computed(() =>
+    rowing.value ? !!rowingSeries.value : ftpData.value?.data?.length > 0
+  )
+
+  const rowingHeadline = computed(() => {
+    const series = rowingSeries.value
+    if (!series) return ''
+    // Round to tenths first so the delta matches the displayed splits.
+    const tenths = (x: number) => Math.round(x * 10) / 10
+    const first = { ...series.points[0], split: tenths(series.points[0].split) }
+    const last = {
+      ...series.points[series.points.length - 1],
+      split: tenths(series.points[series.points.length - 1].split)
+    }
+    const params = {
+      name: series.name,
+      since: first.since,
+      from: formatSplit(first.split, false),
+      to: formatSplit(last.split, false),
+      fromW: Math.round(splitToWatts(first.split) || 0),
+      toW: Math.round(splitToWatts(last.split) || 0),
+      delta: Math.abs(tenths(first.split - last.split)).toFixed(1)
+    }
+    if (series.points.length === 1) {
+      return t.value(
+        'split_progress_single',
+        '{name} split {to} /500m ({toW} W) in {since}. Log another to see your progress.',
+        params
+      )
+    }
+    const delta = tenths(first.split - last.split)
+    if (delta === 0) {
+      return t.value(
+        'split_progress_same',
+        '{name} split unchanged since {since} ({to} /500m, {toW} W)',
+        params
+      )
+    }
+    return delta > 0
+      ? t.value(
+          'split_progress_faster',
+          '{name} split {delta} s/500m faster since {since} ({from} → {to}, {fromW} → {toW} W)',
+          params
+        )
+      : t.value(
+          'split_progress_slower',
+          '{name} split {delta} s/500m slower since {since} ({from} → {to}, {fromW} → {toW} W)',
+          params
+        )
+  })
+
+  const splitChartData = computed(() => {
+    const points = rowingSeries.value?.points || []
+    const color = '#f97316' // brand orange; useTheme has no orange
+    return {
+      labels: points.map((p: any) => p.label),
+      datasets: [
+        {
+          label: t.value('split_progress_dataset', '{name} split', {
+            name: rowingSeries.value?.name
+          }),
+          data: points.map((p: any) => p.split),
+          borderColor: color,
+          backgroundColor: 'transparent',
+          borderWidth: 3,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          pointBackgroundColor: color,
+          pointBorderColor: theme.isDark.value ? '#111827' : '#fff',
+          pointBorderWidth: 2,
+          tension: 0
+        }
+      ]
+    }
+  })
+
+  const splitChartOptions = computed(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      datalabels: { display: false },
+      tooltip: {
+        backgroundColor: theme.isDark.value ? '#111827' : '#ffffff',
+        titleColor: theme.isDark.value ? '#f3f4f6' : '#111827',
+        bodyColor: theme.isDark.value ? '#d1d5db' : '#374151',
+        borderColor: theme.isDark.value ? '#374151' : '#e5e7eb',
+        borderWidth: 1,
+        padding: 12,
+        callbacks: { label: (context: any) => formatRowingPace(context.parsed.y) }
+      }
+    },
+    scales: {
+      x: {
+        grid: { display: false },
+        ticks: { color: '#94a3b8', font: { size: 10, weight: 'bold' as const }, maxTicksLimit: 8 },
+        border: { display: false }
+      },
+      y: {
+        // Lower split = faster, so faster plots higher.
+        reverse: true,
+        position: 'right' as const,
+        grace: '10%',
+        grid: {
+          color: theme.isDark.value ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)',
+          drawTicks: false
+        },
+        ticks: {
+          color: '#94a3b8',
+          font: { size: 10, weight: 'bold' as const },
+          callback: (value: any) => formatSplit(Number(value), false),
+          maxTicksLimit: 6
+        },
+        border: { display: false }
+      }
+    },
+    interaction: { mode: 'index' as const, intersect: false }
+  }))
 
   const chartSettings = computed(() => ({
     smooth: false,
@@ -215,10 +471,20 @@
     error.value = null
 
     try {
+      // Tests aren't period-filtered server-side; fetch them once.
+      if (!rowingTests.value) {
+        rowingTests.value = await $fetch<any, string & {}>('/api/performance/rowing-tests')
+          .then((r: any) => r.tests || [])
+          .catch(() => [])
+      }
       const data = await $fetch<any, string & {}>('/api/performance/ftp-evolution', {
         query: {
           months: props.months || 12,
-          sport: props.sport,
+          // Rowing view on "all": the threshold fallback must come from rowing, not cycling, FTP.
+          sport:
+            rowing.value && (!props.sport || props.sport === 'all') && props.rowingSport
+              ? props.rowingSport
+              : props.sport,
           tags: props.tags?.join(',')
         }
       })
@@ -408,7 +674,7 @@
 
   // Watch for prop changes
   watch(
-    () => [props.months, props.sport, props.tags?.join(',')],
+    () => [props.months, props.sport, props.tags?.join(','), props.rowingSport],
     () => {
       fetchFTPData()
     }

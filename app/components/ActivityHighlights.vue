@@ -1,5 +1,5 @@
 <template>
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
     <!-- Total Distance -->
     <UCard
       class="bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900 border-l-4 border-l-blue-500"
@@ -34,47 +34,20 @@
       </div>
     </UCard>
 
-    <!-- TSS Accumulation -->
+    <!-- Sessions + plain-language load trend -->
     <UCard
-      class="bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900 border-l-4 border-l-purple-500"
+      class="bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900 border-l-4 border-l-orange-500"
     >
       <div class="flex flex-col">
-        <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1"
-          >Training Load (TSS)</span
-        >
+        <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">{{
+          t('highlights_sessions', 'Sessions')
+        }}</span>
         <div class="flex items-end gap-2">
           <span class="text-2xl font-bold text-gray-900 dark:text-white">
-            {{ Math.round(data?.period.totalTSS || 0) }}
+            {{ data?.period.workoutCount ?? 0 }}
           </span>
-          <span class="text-sm text-gray-500 mb-1">points</span>
-        </div>
-      </div>
-    </UCard>
-
-    <!-- Workload Ratio (ACWR) -->
-    <UCard
-      :class="[
-        'bg-gradient-to-br from-white to-gray-50 dark:from-gray-800 dark:to-gray-900 border-l-4',
-        getACWRColorClass(data?.load.workloadRatio)
-      ]"
-    >
-      <div class="flex flex-col">
-        <div class="flex justify-between items-start">
-          <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1"
-            >Load Ratio (ACWR)</span
-          >
-          <UTooltip
-            text="Acute:Chronic Workload Ratio. 0.8-1.3 is optimal. >1.5 indicates high injury risk."
-          >
-            <UIcon name="i-heroicons-information-circle" class="w-4 h-4 text-gray-400" />
-          </UTooltip>
-        </div>
-        <div class="flex items-end gap-2">
-          <span class="text-2xl font-bold text-gray-900 dark:text-white">
-            {{ data?.load.workloadRatio?.toFixed(2) || '0.00' }}
-          </span>
-          <UBadge :color="getACWRBadgeColor(data?.load.workloadRatio)" size="xs" variant="subtle">
-            {{ getACWRStatus(data?.load.workloadRatio) }}
+          <UBadge v-if="loadStatus" color="neutral" size="xs" variant="subtle" class="mb-1">
+            {{ loadStatus }}
           </UBadge>
         </div>
       </div>
@@ -83,14 +56,16 @@
 </template>
 
 <script setup lang="ts">
+  import { useTranslate } from '@tolgee/vue'
+
+  const { t } = useTranslate('performance')
+
   interface ActivityHighlightsResponse {
     period: {
       days: number
       totalDuration: number
       totalDistance: number
-      totalTSS: number
       workoutCount: number
-      avgTSS: number
     }
     load: {
       acuteLoad: number
@@ -105,17 +80,16 @@
     tags?: string[]
   }>()
 
-  const { data, refresh } = await useFetch<
-    ActivityHighlightsResponse,
-    Error,
-    string & {}
-  >('/api/activity/highlights', {
-    query: computed(() => ({
-      days: props.period,
-      sport: props.sport,
-      tags: props.tags?.join(',')
-    }))
-  })
+  const { data } = await useFetch<ActivityHighlightsResponse, Error, string & {}>(
+    '/api/activity/highlights',
+    {
+      query: computed(() => ({
+        days: props.period,
+        sport: props.sport,
+        tags: props.tags?.join(',')
+      }))
+    }
+  )
 
   const formatDistance = (meters: number | undefined) => {
     if (!meters) return '0'
@@ -129,27 +103,12 @@
     return `${hours}:${minutes.toString().padStart(2, '0')}`
   }
 
-  const getACWRColorClass = (ratio: number | undefined) => {
-    if (!ratio) return 'border-l-gray-300'
-    if (ratio >= 0.8 && ratio <= 1.3) return 'border-l-green-500' // Sweet spot
-    if (ratio > 1.5) return 'border-l-red-500' // Danger zone
-    if (ratio < 0.8) return 'border-l-yellow-500' // Detraining
-    return 'border-l-orange-500' // Caution
-  }
-
-  const getACWRBadgeColor = (ratio: number | undefined) => {
-    if (!ratio) return 'neutral'
-    if (ratio >= 0.8 && ratio <= 1.3) return 'primary'
-    if (ratio > 1.5) return 'error'
-    if (ratio < 0.8) return 'warning'
-    return 'orange' as any
-  }
-
-  const getACWRStatus = (ratio: number | undefined) => {
-    if (!ratio) return 'No Data'
-    if (ratio >= 0.8 && ratio <= 1.3) return 'Optimal'
-    if (ratio > 1.5) return 'High Risk'
-    if (ratio < 0.8) return 'Low Load'
-    return 'Caution'
-  }
+  // Acute:chronic load ratio shown as plain words; no number, no jargon.
+  const loadStatus = computed(() => {
+    const ratio = data.value?.load.workloadRatio
+    if (!ratio) return null
+    if (ratio > 1.3) return t.value('highlights_status_ramping', 'Ramping up fast')
+    if (ratio < 0.8) return t.value('highlights_status_easier', 'Easier period')
+    return t.value('highlights_status_building', 'Building steadily')
+  })
 </script>

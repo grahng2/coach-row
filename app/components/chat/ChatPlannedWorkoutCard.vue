@@ -3,6 +3,7 @@
   import MiniWorkoutChart from '~/components/workouts/MiniWorkoutChart.vue'
   import WorkoutMessagesTimeline from '~/components/workouts/WorkoutMessagesTimeline.vue'
   import { hasRenderableStructure } from '~/utils/workout-structure'
+  import { formatSplit, isRowingWorkoutType, wattsToSplit } from '#shared/rowing'
 
   const props = defineProps<{
     toolName: string
@@ -107,7 +108,7 @@
         title: liveWorkout.value.title || 'Planned Workout',
         date: liveWorkout.value.date,
         startTime: liveWorkout.value.startTime,
-        type: liveWorkout.value.type || 'Ride',
+        type: liveWorkout.value.type || 'Rowing',
         durationSec: liveWorkout.value.durationSec,
         tss: liveWorkout.value.tss,
         syncStatus: liveWorkout.value.syncStatus,
@@ -137,7 +138,7 @@
         title: response.title || 'Planned Workout',
         date: response.date,
         startTime: response.start_time || response.startTime,
-        type: response.type || 'Ride',
+        type: response.type || 'Rowing',
         durationSec:
           typeof response.durationSec === 'number'
             ? response.durationSec
@@ -156,7 +157,7 @@
         title: response.title || 'Planned Workout',
         date: response.date,
         startTime: response.start_time || response.startTime,
-        type: response.type || 'Ride',
+        type: response.type || 'Rowing',
         durationSec:
           typeof response.duration_minutes === 'number'
             ? response.duration_minutes * 60
@@ -542,11 +543,26 @@
     return `${hours}h ${minutes}m`
   }
 
+  // Rowing intensity is always shown as split /500m + watts.
+  const rowingPower = (ratio: number) => {
+    const ftp = Number(liveSportSettings.value?.ftp || 0)
+    if (!ftp) return ''
+    const watts = Math.round(ratio * ftp)
+    return `${formatSplit(wattsToSplit(watts))} · ${watts} W`
+  }
+
   const formatStepTarget = (step: any) => {
+    const rowing = isRowingWorkoutType(plannedWorkout.value?.type)
     if (step?.power?.range) {
-      return `${Math.round(step.power.range.start * 100)}-${Math.round(step.power.range.end * 100)}% FTP`
+      const pct = `${Math.round(step.power.range.start * 100)}-${Math.round(step.power.range.end * 100)}%`
+      const start = rowing ? rowingPower(step.power.range.start) : ''
+      return start ? `${pct} (${start} – ${rowingPower(step.power.range.end)})` : `${pct} FTP`
     }
-    if (step?.power?.value) return `${Math.round(step.power.value * 100)}% FTP`
+    if (step?.power?.value) {
+      const pct = `${Math.round(step.power.value * 100)}%`
+      const label = rowing ? rowingPower(step.power.value) : ''
+      return label ? `${pct} (${label})` : `${pct} FTP`
+    }
     if (step?.heartRate?.range) {
       return `${Math.round(step.heartRate.range.start * 100)}-${Math.round(step.heartRate.range.end * 100)}% LTHR`
     }

@@ -182,6 +182,8 @@
 
   function getWorkoutIcon(type: string) {
     switch (type) {
+      case 'Rowing':
+        return 'i-lucide-waves'
       case 'Ride':
       case 'VirtualRide':
         return 'i-tabler-bike'

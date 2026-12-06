@@ -563,6 +563,7 @@
 
 <script setup lang="ts">
   import { toRaw } from 'vue'
+  import { isRowingWorkoutType } from '#shared/rowing'
   import { countries } from '~/utils/countries'
   import { cmToFtIn, ftInToCm, LBS_TO_KG } from '~/utils/metrics'
   import { useTranslate } from '@tolgee/vue'
@@ -731,6 +732,7 @@
   const pendingDetectedProfile = ref<any>({})
 
   function getSportIcon(types: string[]) {
+    if (types.some(isRowingWorkoutType)) return 'i-lucide-waves'
     if (types.includes('Run') || types.includes('VirtualRun')) return 'i-lucide-footprints'
     if (types.includes('Ride') || types.includes('VirtualRide')) return 'i-lucide-bike'
     if (types.includes('Swim')) return 'i-lucide-waves'

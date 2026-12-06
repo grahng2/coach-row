@@ -218,6 +218,7 @@
   ]
 
   const workoutTypeOptions = [
+    { value: 'Rowing', label: 'Rowing' },
     { value: 'Ride', label: 'Ride (Cycling)' },
     { value: 'Run', label: 'Run' },
     { value: 'Swim', label: 'Swim' },

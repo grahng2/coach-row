@@ -232,12 +232,17 @@
                         'italic text-blue-300 dark:text-blue-400': getStepCadenceMeta(step).inferred
                       }"
                     >
-                      {{ Math.round(getStepCadenceMeta(step).value) }} rpm
+                      {{ Math.round(getStepCadenceMeta(step).value) }}
+                      {{ isRowing ? 'spm' : 'rpm' }}
                     </span>
                   </div>
 
                   <!-- Avg Watts -->
-                  <div v-if="hasRefValue" class="w-12 text-primary font-medium flex-shrink-0">
+                  <div
+                    v-if="hasRefValue"
+                    class="text-primary font-medium flex-shrink-0"
+                    :class="isRowingPower ? 'w-auto whitespace-nowrap pl-1' : 'w-12'"
+                  >
                     {{ getAvgValue(step) }} {{ absUnit }}
                   </div>
 
@@ -254,7 +259,9 @@
               class="hidden sm:grid items-center gap-4"
               :class="
                 userFtp
-                  ? 'grid-cols-[12px_1fr_54px_80px_110px_70px]'
+                  ? isRowingPower
+                    ? 'grid-cols-[12px_1fr_54px_80px_110px_150px]'
+                    : 'grid-cols-[12px_1fr_54px_80px_110px_70px]'
                   : 'grid-cols-[12px_1fr_54px_80px_110px]'
               "
             >
@@ -280,7 +287,10 @@
                   'italic text-blue-300 dark:text-blue-400': getStepCadenceMeta(step).inferred
                 }"
               >
-                <span>{{ Math.round(getStepCadenceMeta(step).value) }} RPM</span>
+                <span
+                  >{{ Math.round(getStepCadenceMeta(step).value) }}
+                  {{ isRowing ? 'SPM' : 'RPM' }}</span
+                >
               </div>
               <div class="text-right">
                 <div class="text-sm font-bold whitespace-nowrap">
@@ -407,6 +417,7 @@
     getWorkoutChartPreference
   } from '~/utils/workoutChartContext'
   import { resolveStepChartIntensity, type ChartMetric } from '#shared/workout-render-model'
+  import { formatSplit, isRowingWorkoutType, wattsToSplit } from '#shared/rowing'
   import WorkoutStepsEditor from './planned/WorkoutStepsEditor.vue'
 
   const props = defineProps<{
@@ -1093,6 +1104,12 @@
     return zone ? zone.name : '??'
   }
 
+  const isRowing = computed(() =>
+    isRowingWorkoutType(props.workout?.type || props.workout?._workoutContext?.type)
+  )
+  // Rowing intensity is always shown as split /500m + watts.
+  const isRowingPower = computed(() => isRowing.value && chartPreference.value === 'power')
+
   const absUnit = computed(() => {
     if (chartPreference.value === 'hr') return 'BPM'
     if (chartPreference.value === 'pace') return ''
@@ -1128,7 +1145,8 @@
       return `${mins}:${secs.toString().padStart(2, '0')}`
     }
 
-    return Math.round(intensity * refValue)
+    const value = Math.round(intensity * refValue)
+    return isRowingPower.value ? `${formatSplit(wattsToSplit(value))} · ${value}` : value
   }
 
   function getStepColor(step: any): string {
