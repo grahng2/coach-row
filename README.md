@@ -20,12 +20,12 @@ Copy `.env.example` to `.env` in the folder and fill in:
 
 Double-click **`start.command`** (Mac) or **`start.bat`** (Windows). Or in a terminal: `pnpm local:start`.
 
-The first start installs the app and downloads a ready-made build from GitHub (Mac with Apple silicon and Node 24 only; needs the [GitHub CLI](https://cli.github.com) logged in with `gh auth login` to an account with access to the private repo). Otherwise it builds the app itself, which takes ~3 minutes and up to ~8 GB of memory. Later starts are quick. The app opens at <http://localhost:3099> and signs you in automatically (it only accepts connections from this computer). Keep the window open while you use it; press Ctrl-C or close the window to stop.
+The first start installs the app and downloads a ready-made build from GitHub (Mac with Apple silicon and Node 24 only; needs the [GitHub CLI](https://cli.github.com) logged in with `gh auth login` to an account with access to the private repo). Otherwise it builds the app itself, which takes ~3 minutes and up to ~8 GB of memory. Later starts are quick. The app opens at <http://localhost:3099> and signs you in automatically (it only accepts connections from this computer). Keep the window open while you use it; press Ctrl-C or close the window to stop. On Mac/Linux, starting (app or dev) first stops a Coach Row already running from this folder; set `COACH_KEEP_RUNNING=1` to keep it.
 
 - Login is automatic: there is one local user, and the app only listens on this computer (127.0.0.1).
 - Coming from the old Docker setup? Run `pnpm local:import-docker` **before** the first start. The first start creates a default user (`me@coach.local`) in an empty database, and after that the import needs `--force`.
-- Developing (hot reload): double-click **`start-dev.command`** / **`start-dev.bat`**, or `pnpm local:dev`. It runs `nuxt dev` on the same `data/` database as the app, with no Docker or Redis, on port 3099 (3100 if the app already runs there).
-- Developers: `pnpm dev` also uses port 3099. To run both, start the app with another port, e.g. `COACH_PORT=3100 pnpm local:start`. Don't run `start` or `build` while `pnpm dev` runs from the same folder: the build rewrites `.nuxt`.
+- Developing (hot reload): double-click **`start-dev.command`** / **`start-dev.bat`**, or `pnpm local:dev`. It runs `nuxt dev` on the same `data/` database as the app, with no Docker or Redis, on port 3099 (3100 if 3099 is busy). It stops the app if it's running from this folder (unless `COACH_KEEP_RUNNING=1`).
+- Developers: `pnpm dev` also uses port 3099. To run both, start the app with another port and keep dev running, e.g. `COACH_KEEP_RUNNING=1 COACH_PORT=3100 pnpm local:start`. Don't run `start` or `build` while `pnpm dev` runs from the same folder: the build rewrites `.nuxt`.
 
 ## 4. Update
 

@@ -422,16 +422,110 @@ function gitHead() {
   return r.status === 0 ? r.stdout.trim() : null
 }
 
+// [{pid, ppid, cmd}] of all processes (not on Windows: no ps)
+function processes() {
+  const r = spawnSync('ps', ['-Aww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
+  return (r.stdout || '').split('\n').flatMap((l) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] }] : []
+  })
+}
+
 // `nuxt build` rewrites .nuxt, which breaks a `nuxt dev` running from this folder. Its command line contains this
 // folder's absolute node_modules path (`node <ROOT>/node_modules/.bin/../nuxt/bin/nuxt.mjs dev` and the
 // `@nuxt/cli/dist/dev` worker), so ps is enough; .nuxt files can't tell a live dev server from a stale one.
+const isOwnNuxtDev = (cmd) =>
+  cmd.includes(`${ROOT}/node_modules/`) && /nuxt\.mjs dev\b|@nuxt\/cli\/dist\/dev\//.test(cmd)
+
 function devServerRunning() {
   if (IS_WIN) return false // ponytail: no check on Windows (no ps); add one via wmic/PowerShell if needed
-  const r = spawnSync('ps', ['-Aww', '-o', 'command'], { encoding: 'utf8' })
-  const prefix = `${ROOT}/node_modules/`
-  return (r.stdout || '')
-    .split('\n')
-    .some((l) => l.includes(prefix) && /nuxt\.mjs dev\b|@nuxt\/cli\/dist\/dev\//.test(l))
+  return processes().some((p) => isOwnNuxtDev(p.cmd))
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return e.code === 'EPERM'
+  }
+}
+
+async function waitGone(pids, ms) {
+  for (const t0 = Date.now(); pids.some(alive) && Date.now() - t0 < ms;)
+    await new Promise((r) => setTimeout(r, 200))
+  return pids.filter(alive)
+}
+
+const cwdOf = (pid) =>
+  /^n(.*)$/m.exec(
+    spawnSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' }).stdout ||
+      ''
+  )?.[1]
+
+// `start`/`dev` first stop this folder's running Coach Row (launchers, app server, nuxt dev, old tsx dev worker,
+// Postgres), so a second start (or dev while the app runs) replaces it. Paths are matched with a trailing / so
+// `<ROOT>-copy` is never touched; Docker is left alone. COACH_KEEP_RUNNING=1 skips this.
+async function stopRunningInstances() {
+  if (IS_WIN || process.env.COACH_KEEP_RUNNING === '1') return // ponytail: no ps/lsof on Windows
+  const launcher = `scripts/local/coach.mjs`
+  const own = (p) => p.pid !== process.pid && p.pid !== process.ppid
+  const isLauncher = ({ pid, cmd }) =>
+    / (start|dev|db)\b/.test(cmd.slice(cmd.indexOf(launcher))) &&
+    (cmd.includes(`${ROOT}/${launcher}`) ||
+      // relative path (`node scripts/local/coach.mjs`): ours only if started in ROOT
+      (/ (\.\/)?scripts\/local\/coach\.mjs /.test(cmd) && cwdOf(pid) === ROOT))
+  const kindOf = (p) =>
+    p.cmd.includes(launcher)
+      ? isLauncher(p) && 'launcher'
+      : p.cmd.includes(SERVER_ENTRY)
+        ? 'server'
+        : isOwnNuxtDev(p.cmd)
+          ? 'nuxt dev'
+          : p.cmd.includes(`${ROOT}/node_modules/`) && p.cmd.includes('cli/worker/index.ts')
+            ? 'worker'
+            : null
+  const found = processes()
+    .filter(own)
+    .map((p) => ({ ...p, kind: kindOf(p) }))
+    .filter((p) => p.kind)
+  const stop = (list, sig) =>
+    list.forEach((p) => {
+      if (sig === 'SIGTERM') log(`Stopping running Coach Row (${p.kind}, pid ${p.pid})`)
+      try {
+        process.kill(p.pid, sig)
+      } catch (e) {
+        if (e.code !== 'ESRCH') throw e // ESRCH: already gone
+      }
+    })
+  // Launchers shut down in order (server, then Postgres)
+  const launchers = found.filter((p) => p.kind === 'launcher')
+  stop(launchers, 'SIGTERM')
+  await waitGone(
+    launchers.map((p) => p.pid),
+    15_000
+  )
+  const rest = found.filter((p) => p.kind !== 'launcher' && alive(p.pid))
+  stop(rest, 'SIGTERM')
+  const stuck = await waitGone(
+    rest.map((p) => p.pid),
+    5_000
+  )
+  stop(
+    rest.filter((p) => stuck.includes(p.pid)),
+    'SIGKILL'
+  )
+  // This folder's Postgres, if still up: SIGINT = fast shutdown (what `pg_ctl stop -m fast` sends), then
+  // SIGQUIT (immediate) if stuck. Never SIGKILL.
+  const pidFile = join(PGDATA, 'postmaster.pid')
+  const pgPid = existsSync(pidFile) && Number(readFileSync(pidFile, 'utf8').split('\n')[0])
+  if (!pgPid || !processes().some((p) => p.pid === pgPid && p.cmd.includes(`-D ${PGDATA} `))) return
+  log(`Stopping running Coach Row (Postgres, pid ${pgPid})`)
+  process.kill(pgPid, 'SIGINT')
+  if ((await waitGone([pgPid], 30_000)).length) {
+    process.kill(pgPid, 'SIGQUIT')
+    if ((await waitGone([pgPid], 10_000)).length) fail(`Postgres (pid ${pgPid}) did not stop.`)
+  }
 }
 
 function openWhenUp(url, port) {
@@ -747,6 +841,11 @@ const [cmd, ...args] = process.argv.slice(2)
 // doesn't detach it), so Postgres would shut down at the same time as the server. Run the real launcher in its own
 // session and forward signals to it, so only its ordered shutdown() signals the server and Postgres.
 // Not on Windows: detached opens a new console window there.
+if (['start', 'dev'].includes(cmd) && !process.env.COACH_INNER)
+  await stopRunningInstances().catch((e) => {
+    console.error(`[coach] Error: ${e instanceof Fail ? e.message : e?.stack || e}`)
+    process.exit(1)
+  })
 if (['start', 'dev', 'db'].includes(cmd) && !IS_WIN && !process.env.COACH_INNER) {
   const inner = spawn(process.execPath, [fileURLToPath(import.meta.url), cmd, ...args], {
     stdio: ['ignore', 'inherit', 'inherit'],
