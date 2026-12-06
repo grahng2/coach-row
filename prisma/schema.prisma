@@ -54,6 +54,7 @@ model User {
   aiAutoAnalyzeNutrition             Boolean                      @default(false)
   aiAutoAnalyzeWorkouts              Boolean                      @default(false)
   aiModelPreference                  String?                      @default("flash")
+  chatModel                          String?
   aiPersona                          String?                      @default("Supportive")
   dashboardSettings                  Json?
   altitude                           Int?

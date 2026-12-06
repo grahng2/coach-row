@@ -6,6 +6,7 @@
   import ChatSidebar from '~/components/chat/ChatSidebar.vue'
   import ChatMessageList from '~/components/chat/ChatMessageList.vue'
   import ChatInput from '~/components/chat/ChatInput.vue'
+  import ChatModelPicker from '~/components/chat/ChatModelPicker.vue'
   import { shouldHideAssistantBubble } from '~/utils/chat-message-state'
   import {
     CHAT_OUTGOING_QUEUE_STORAGE_KEY,
@@ -981,6 +982,8 @@
         ? payload.attachments || []
         : []
 
+    if (!attachments.length && (await runSlashCommand(submittedText))) return
+
     if ((!submittedText?.trim() && attachments.length === 0) || !currentRoomId.value) {
       return
     }
@@ -1034,6 +1037,44 @@
         })
       }
     }
+  }
+
+  // Claude Code-style slash commands typed in the composer.
+  const SLASH_COMMANDS = [
+    { name: '/model', hint: 'Switch the AI model for chat (/model <name> to set directly)' },
+    { name: '/new', hint: 'Start a new chat' }
+  ]
+  const isModelPickerOpen = ref(false)
+  const modelPickerRef = ref<InstanceType<typeof ChatModelPicker> | null>(null)
+  const slashSuggestions = computed(() => {
+    const value = input.value.toLowerCase()
+    if (!/^\/[a-z]*$/.test(value)) return []
+    return SLASH_COMMANDS.filter((command) => command.name.startsWith(value))
+  })
+
+  /** Returns true when the text was a slash command (and was handled). */
+  async function runSlashCommand(text: string | undefined) {
+    const match = String(text || '')
+      .trim()
+      .match(/^(\/[a-z]+)(?:\s+(.*))?$/i)
+    if (!match) return false
+    const typed = match[1]!.toLowerCase()
+    const arg = match[2]?.trim() || ''
+    const prefixed = SLASH_COMMANDS.filter((command) => command.name.startsWith(typed))
+    const command =
+      SLASH_COMMANDS.find((c) => c.name === typed) ?? (prefixed.length === 1 ? prefixed[0] : null)
+    if (!command) {
+      toast.add({ title: `Unknown command ${typed}`, description: 'Try /model or /new' })
+      return true
+    }
+    input.value = ''
+    if (command.name === '/model') {
+      if (arg) await modelPickerRef.value?.select(arg)
+      else isModelPickerOpen.value = true
+    } else if (command.name === '/new') {
+      await createNewChat()
+    }
+    return true
   }
 
   const pendingApprovalSubmissions = new Set<string>()
@@ -2380,6 +2421,25 @@
           @forget-message="onForgetMessage"
           @retry-load="retryChatLoad"
         />
+
+        <div
+          v-if="slashSuggestions.length"
+          class="border-t border-gray-200 px-2 py-1 dark:border-gray-800 sm:px-4"
+        >
+          <button
+            v-for="command in slashSuggestions"
+            :key="command.name"
+            type="button"
+            class="flex w-full items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-800"
+            @click="runSlashCommand(command.name)"
+          >
+            <span class="font-mono text-sm text-primary-600 dark:text-primary-400">
+              {{ command.name }}
+            </span>
+            <span class="truncate text-xs text-gray-500">{{ command.hint }}</span>
+          </button>
+        </div>
+        <ChatModelPicker ref="modelPickerRef" v-model:open="isModelPickerOpen" />
 
         <!-- Input -->
         <ChatInput

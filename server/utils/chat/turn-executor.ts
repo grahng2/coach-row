@@ -2,6 +2,7 @@ import { NoSuchToolError, isStepCount, modelMessageSchema, streamText } from 'ai
 import { createGoogle } from '@ai-sdk/google'
 import { calculateLlmCost } from '../ai-config'
 import { getLlmOperationSettings } from '../ai-operation-settings'
+import { findChatModel } from '../../../shared/chat-models'
 import { getToolsWithContext } from '../ai-tools'
 import { getUserAiSettings } from '../ai-user-settings'
 import { prisma } from '../db'
@@ -1113,7 +1114,8 @@ export async function executeChatTurn(turnId: string, expectedRunId?: string | n
       const google = createGoogle({
         apiKey: process.env.GEMINI_API_KEY
       })
-      const modelName = opSettings.modelId
+      // `/model` override from chat; unknown/retired ids fall back to the level default.
+      const modelName = findChatModel(aiSettings.chatModel)?.id ?? opSettings.modelId
       const allTools = getToolsWithContext(turn.userId, timezone, aiSettings, turn.roomId, {
         turnId: turn.id,
         lineageId: turn.lineageId,

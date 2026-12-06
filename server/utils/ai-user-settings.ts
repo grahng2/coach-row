@@ -4,6 +4,8 @@ import type { GeminiModel } from './ai-config'
 export interface AiSettings {
   aiPersona: string
   aiModelPreference: GeminiModel
+  /** Chat-only model override set with `/model`; null = level default. */
+  chatModel?: string | null
   aiAutoAnalyzeWorkouts: boolean
   aiAutoAnalyzeNutrition: boolean
   aiAutoAnalyzeReadiness: boolean
@@ -47,6 +49,7 @@ export async function getUserAiSettings(userId: string): Promise<AiSettings> {
     select: {
       aiPersona: true,
       aiModelPreference: true,
+      chatModel: true,
       aiAutoAnalyzeWorkouts: true,
       aiAutoAnalyzeNutrition: true,
       aiAutoAnalyzeReadiness: true,
@@ -73,6 +76,7 @@ export async function getUserAiSettings(userId: string): Promise<AiSettings> {
     aiPersona: user.aiPersona || DEFAULT_SETTINGS.aiPersona,
     aiModelPreference:
       (user.aiModelPreference as GeminiModel) || DEFAULT_SETTINGS.aiModelPreference,
+    chatModel: user.chatModel,
     aiAutoAnalyzeWorkouts: user.aiAutoAnalyzeWorkouts ?? DEFAULT_SETTINGS.aiAutoAnalyzeWorkouts,
     aiAutoAnalyzeNutrition: user.aiAutoAnalyzeNutrition ?? DEFAULT_SETTINGS.aiAutoAnalyzeNutrition,
     aiAutoAnalyzeReadiness: user.aiAutoAnalyzeReadiness ?? DEFAULT_SETTINGS.aiAutoAnalyzeReadiness,

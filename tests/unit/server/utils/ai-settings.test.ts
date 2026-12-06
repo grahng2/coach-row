@@ -40,6 +40,7 @@ describe('getUserAiSettings', () => {
       select: {
         aiPersona: true,
         aiModelPreference: true,
+        chatModel: true,
         aiAutoAnalyzeWorkouts: true,
         aiAutoAnalyzeNutrition: true,
         aiAutoAnalyzeReadiness: true,
