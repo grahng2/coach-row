@@ -162,14 +162,6 @@ export function hasMissingPlannedWorkoutStartTime(workout: any): boolean {
   return false
 }
 
-export function countPlannedWorkoutsWithMissingStartTime(workouts: any[]): number {
-  if (!Array.isArray(workouts) || workouts.length === 0) return 0
-  return workouts.reduce(
-    (count, workout) => count + (hasMissingPlannedWorkoutStartTime(workout) ? 1 : 0),
-    0
-  )
-}
-
 export function getPlannedWorkoutsWithMissingStartTime(workouts: any[]): any[] {
   if (!Array.isArray(workouts) || workouts.length === 0) return []
   return workouts.filter(hasMissingPlannedWorkoutStartTime)

@@ -1,4 +1,5 @@
 export const WORKOUT_ICONS: Record<string, string> = {
+  Rowing: 'i-lucide-waves',
   Ride: 'i-tabler-bike',
   VirtualRide: 'i-tabler-device-laptop',
   MountainBikeRide: 'i-tabler-bike',
@@ -15,7 +16,6 @@ export const WORKOUT_ICONS: Record<string, string> = {
   Walk: 'i-tabler-walk',
   Hike: 'i-tabler-mountain',
   Yoga: 'i-tabler-yoga',
-  Rowing: 'i-lucide-waves',
   AlpineSki: 'i-lucide-snowflake',
   NordicSki: 'i-lucide-snowflake',
   Snowboard: 'i-tabler-snowboarding',
@@ -54,6 +54,7 @@ export const WORKOUT_ICONS: Record<string, string> = {
 }
 
 export const WORKOUT_COLORS: Record<string, string> = {
+  Rowing: 'text-cyan-600',
   Ride: 'text-green-500',
   VirtualRide: 'text-green-500',
   MountainBikeRide: 'text-green-600',
@@ -69,7 +70,6 @@ export const WORKOUT_COLORS: Record<string, string> = {
   Walk: 'text-teal-500',
   Hike: 'text-emerald-600',
   Yoga: 'text-rose-500',
-  Rowing: 'text-cyan-600',
   AlpineSki: 'text-blue-500',
   NordicSki: 'text-blue-600',
   Snowboard: 'text-blue-500',
@@ -90,6 +90,7 @@ export const WORKOUT_COLORS: Record<string, string> = {
 }
 
 export const WORKOUT_BORDER_COLORS: Record<string, string> = {
+  Rowing: 'border-cyan-600',
   Ride: 'border-green-500',
   VirtualRide: 'border-green-500',
   MountainBikeRide: 'border-green-600',

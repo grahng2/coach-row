@@ -19,30 +19,3 @@ export const FALLBACK_ZONE_COLOR = 'rgb(156, 163, 175)' // Gray-400
 export function getZoneColor(index: number): string {
   return ZONE_COLORS[index] || FALLBACK_ZONE_COLOR
 }
-
-/**
- * Get the color for a specific zone name (e.g. "Z1", "Z2")
- * @param name Zone name (case insensitive)
- */
-export function getZoneColorByName(name: string): string {
-  if (!name) return FALLBACK_ZONE_COLOR
-
-  const upper = name.toUpperCase()
-  if (upper.includes('Z1')) return ZONE_COLORS[0] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z2')) return ZONE_COLORS[1] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z3')) return ZONE_COLORS[2] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z4')) return ZONE_COLORS[3] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z5')) return ZONE_COLORS[4] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z6')) return ZONE_COLORS[5] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z7')) return ZONE_COLORS[6] || FALLBACK_ZONE_COLOR
-  if (upper.includes('Z8')) return ZONE_COLORS[7] || FALLBACK_ZONE_COLOR
-
-  // Fallback for "Warmup", "Active", etc.
-  if (upper.includes('WARM')) return ZONE_COLORS[0] || FALLBACK_ZONE_COLOR // Green
-  if (upper.includes('REST') || upper.includes('RECOV'))
-    return ZONE_COLORS[0] || FALLBACK_ZONE_COLOR // Green
-  if (upper.includes('ACTIVE')) return ZONE_COLORS[2] || FALLBACK_ZONE_COLOR // Amber
-  if (upper.includes('COOL')) return ZONE_COLORS[1] || FALLBACK_ZONE_COLOR // Blue
-
-  return FALLBACK_ZONE_COLOR
-}

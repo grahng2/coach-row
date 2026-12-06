@@ -45,8 +45,3 @@ export function resolveMissingFieldGuides(missingFields: string[]) {
     return [{ field, guide }]
   })
 }
-
-export function getPrimaryTabForMissingFields(missingFields: string[]) {
-  const guides = resolveMissingFieldGuides(missingFields)
-  return guides[0]?.guide.tab ?? 'basic'
-}

@@ -19,12 +19,6 @@ export const athleteProfileCardUi = {
   footer: 'px-4 sm:px-6'
 } as const
 
-/** Recovery page section cards — full-width on mobile within page gutter. */
-export const recoverySectionCardUi = {
-  root: 'rounded-none sm:rounded-lg shadow-none sm:shadow',
-  body: 'p-4 sm:p-5'
-} as const
-
 /**
  * List / action cards (issues, help, events, etc.) — full-bleed on mobile,
  * rounded + ring on sm+. Pair with page text in `px-4 sm:px-0`; do not wrap
