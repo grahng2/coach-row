@@ -1,0 +1,94 @@
+name: Release build
+
+# Builds the production app (.output) for macOS Apple silicon on every push to master
+# and publishes it as a prerelease. scripts/local/coach.mjs downloads it, so keep the
+# contract: tag `build-<full sha>`, assets `coach-output-darwin-arm64-node<ABI>.tar.gz`
+# (tar of `.output`) + `build-info.json`. User-specific values are set at runtime.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: release-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    env:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=6144
+      REDIS_URL: ''
+      TRIGGER_SECRET_KEY: ''
+      SENTRY_AUTH_TOKEN: ''
+      E2E_MODE: ''
+      LOCAL_UPLOADS: 'true'
+      NUXT_PUBLIC_AUTH_BYPASS_ENABLED: 'true'
+      AUTH_BYPASS_USER: me@coach.local
+      DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
+      COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # version comes from package.json "packageManager"
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      # NODE_ENV=production would make pnpm skip devDependencies (nuxt, prisma CLI)
+      - run: pnpm install --frozen-lockfile
+        env:
+          NODE_ENV: development
+
+      - run: pnpm build
+
+      - name: Package
+        id: pkg
+        run: |
+          abi=$(node -p process.versions.modules)
+          asset="coach-output-darwin-arm64-node${abi}.tar.gz"
+          tar -czf "$asset" .output
+          node -e '
+            const fs = require("fs")
+            fs.writeFileSync("build-info.json", JSON.stringify({
+              sha: process.env.GITHUB_SHA,
+              node: process.version,
+              modules: process.versions.modules,
+              platform: process.platform,
+              arch: process.arch,
+              asset: process.argv[1],
+              builtAt: new Date().toISOString()
+            }, null, 2) + "\n")
+          ' "$asset"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # re-run / workflow_dispatch on the same sha: replace the existing release
+          gh release delete "build-${GITHUB_SHA}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "build-${GITHUB_SHA}" \
+            "${{ steps.pkg.outputs.asset }}" build-info.json \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Build ${GITHUB_SHA::7}" \
+            --notes "Automated macOS arm64 build of ${GITHUB_SHA}."
+
+      - name: Prune old builds (keep newest 5)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName,publishedAt \
+            -q '[.[] | select(.tagName | startswith("build-")) | select(.tagName != "build-'"$GITHUB_SHA"'")] | sort_by(.publishedAt) | reverse | .[4:] | .[].tagName' |
+            while read -r tag; do
+              gh release delete "$tag" --yes --cleanup-tag
+            done

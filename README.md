@@ -20,7 +20,7 @@ Copy `.env.example` to `.env` in the folder and fill in:
 
 Double-click **`start.command`** (Mac) or **`start.bat`** (Windows). Or in a terminal: `pnpm local:start`.
 
-The first start installs and builds the app. That takes several minutes and up to ~8 GB of memory; later starts are quick. The app opens at <http://localhost:3099> and signs you in automatically (it only accepts connections from this computer). Keep the window open while you use it; press Ctrl-C or close the window to stop.
+The first start installs the app and downloads a ready-made build from GitHub (Mac with Apple silicon and Node 24 only; needs the [GitHub CLI](https://cli.github.com) logged in with `gh auth login` to an account with access to the private repo). Otherwise it builds the app itself, which takes ~3 minutes and up to ~8 GB of memory. Later starts are quick. The app opens at <http://localhost:3099> and signs you in automatically (it only accepts connections from this computer). Keep the window open while you use it; press Ctrl-C or close the window to stop.
 
 - Login is automatic: there is one local user, and the app only listens on this computer (127.0.0.1).
 - Coming from the old Docker setup? Run `pnpm local:import-docker` **before** the first start. The first start creates a default user (`me@coach.local`) in an empty database, and after that the import needs `--force`.
@@ -29,9 +29,9 @@ The first start installs and builds the app. That takes several minutes and up t
 
 ## 4. Update
 
-Stop the app, then double-click **`update.command`** / **`update.bat`** (runs `git pull` and `pnpm install`). The next start rebuilds automatically.
+Stop the app, then double-click **`update.command`** / **`update.bat`** (runs `git pull` and `pnpm install`). The next start downloads the new build from GitHub, or builds it (~3 min) if none is available yet (GitHub needs a few minutes after each change to make one).
 
-The start scripts also check GitHub for updates on every start and ask before installing them (skipped if you have local changes or are offline). Set `COACH_NO_UPDATE_CHECK=1` to turn this off.
+The start scripts also check GitHub for updates on every start and ask before installing them (skipped if you have local changes or are offline). Set `COACH_NO_UPDATE_CHECK=1` to turn this off. Set `COACH_NO_PREBUILT=1` to always build locally instead of downloading.
 
 ## 5. Backup and restore
 

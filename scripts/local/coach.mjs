@@ -11,6 +11,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs'
 import net from 'node:net'
@@ -45,6 +46,7 @@ const fail = (msg) => {
 const log = (msg) => console.log(`[coach] ${msg}`)
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 
+let downloadDir // temp dir of a prebuilt download in progress
 let db // EmbeddedPostgres instance started by us, if any (set before start() so a signal mid-start still stops it)
 const children = new Set() // running child processes, stopped on a signal before Postgres
 
@@ -59,7 +61,10 @@ for (const e of ['SIGINT', 'SIGTERM', 'exit', 'beforeExit'])
 let shuttingDown = false
 for (const sig of Object.keys(SIGNALS)) process.on(sig, () => shutdown(sig))
 // Last resort (uncaught exception, process.exit elsewhere): don't leave Postgres running.
-process.on('exit', () => db?.process?.kill('SIGINT'))
+process.on('exit', () => {
+  db?.process?.kill('SIGINT')
+  if (downloadDir) rmSync(downloadDir, { recursive: true, force: true }) // interrupted prebuilt download
+})
 // After the window closes, writes to the dead tty fail with EIO; don't let that crash the shutdown.
 for (const s of [process.stdout, process.stderr]) s.on('error', () => {})
 
@@ -134,6 +139,7 @@ function appEnv(email, port = APP_PORT) {
   // '' rather than delete: nuxt build and server/utils/queue.ts load .env, which would refill undefined keys
   for (const k of ['REDIS_URL', 'TRIGGER_SECRET_KEY', 'E2E_MODE', 'SENTRY_AUTH_TOKEN']) env[k] = ''
   env.TASK_QUEUE_DRIVER = process.env.COACH_TASK_DRIVER || ''
+  // Runtime overrides: prebuilt (CI) builds are generic, so everything machine-specific must be set here.
   Object.assign(env, secrets(), {
     DATABASE_URL,
     NODE_ENV: 'production',
@@ -142,6 +148,8 @@ function appEnv(email, port = APP_PORT) {
     HOST: '127.0.0.1', // auth bypass is on: never listen beyond loopback
     NITRO_HOST: '127.0.0.1',
     NUXT_PUBLIC_SITE_URL: site,
+    NUXT_PUBLIC_SOCIAL_SHARE_BASE_URL: site,
+    NUXT_PUBLIC_VUE_EMAIL_BASE_URL: site,
     AUTH_ORIGIN: `${site}/api/auth`,
     NUXT_AUTH_ORIGIN: `${site}/api/auth`,
     LOCAL_UPLOADS: 'true',
@@ -154,6 +162,12 @@ function appEnv(email, port = APP_PORT) {
       NUXT_PUBLIC_AUTH_BYPASS_USER: email,
       NUXT_AUTH_BYPASS_ENABLED: 'true',
       NUXT_AUTH_BYPASS_USER: email
+    })
+  } else {
+    // the CI build bakes bypass on (placeholder user): turn it off when there's no login email
+    Object.assign(env, {
+      NUXT_PUBLIC_AUTH_BYPASS_ENABLED: 'false',
+      NUXT_AUTH_BYPASS_ENABLED: 'false'
     })
   }
   return env
@@ -450,6 +464,68 @@ async function build(email) {
   if (head) writeFileSync(STAMP, head)
 }
 
+// Prebuilt .output from GitHub Releases (CI publishes tag build-<sha>, asset per Node ABI; newest 5 kept).
+// Returns true if .output now matches `head`; false = build locally. Never throws for download problems.
+async function fetchPrebuilt(head) {
+  if (!head || process.env.COACH_NO_PREBUILT === '1') return false
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') return false
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout?.trim() ?? ''
+  if (git('status', '--porcelain', '--untracked-files=no'))
+    return (log('Local changes: building locally instead of downloading'), false)
+  const repo = /github\.com[:/](.+?)(?:\.git)?\/?$/.exec(git('remote', 'get-url', 'origin'))?.[1]
+  if (!repo) return false
+  const asset = `coach-output-darwin-arm64-node${process.versions.modules}.tar.gz`
+  const t0 = Date.now()
+  log(`Downloading prebuilt build ${head.slice(0, 7)} from GitHub`)
+  const dir = (downloadDir = join(ROOT, `.output.download-${stamp()}`))
+  mkdirSync(dir)
+  try {
+    const args = ['release', 'download', `build-${head}`, '-R', repo, '-p', asset, '-D', dir]
+    const err = await new Promise((res) => {
+      let out = ''
+      const p = track(spawn('gh', args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000 }))
+      p.stderr.on('data', (d) => (out += d))
+      p.on('error', (e) => res(e.code === 'ENOENT' ? 'GitHub CLI (gh) not installed' : e.message))
+      p.on('close', (code, sig) =>
+        res(code === 0 ? null : out.trim() || `gh exited (${code ?? sig})`)
+      )
+    })
+    if (err) {
+      if (/no assets? match/i.test(err))
+        log(
+          `No prebuilt build for this Node version (Node ${process.versions.node}); building locally`
+        )
+      // gh says "release not found" both when CI hasn't published it yet and when gh has no access
+      else
+        log(
+          `No prebuilt build available (${err.split('\n')[0]}; needs \`gh auth login\` with access to the repo); building locally`
+        )
+      return false
+    }
+    const tgz = join(dir, asset)
+    const mb = (statSync(tgz).size / 1e6).toFixed(0)
+    await run('tar', ['-xzf', tgz, '-C', dir], process.env)
+    if (!existsSync(join(dir, '.output', 'server', 'index.mjs')))
+      return (log('Prebuilt archive has no .output/server/index.mjs; building locally'), false)
+    const old = join(ROOT, `.output.old-${stamp()}`)
+    if (existsSync(join(ROOT, '.output'))) renameSync(join(ROOT, '.output'), old)
+    renameSync(join(dir, '.output'), join(ROOT, '.output'))
+    rmSync(old, { recursive: true, force: true })
+    ensureDirs()
+    writeFileSync(STAMP, head)
+    log(
+      `Downloaded prebuilt build ${head.slice(0, 7)} (${mb} MB, ${Math.round((Date.now() - t0) / 1000)} s)`
+    )
+    return true
+  } catch (e) {
+    log(`Prebuilt download failed (${e?.message || e}); building locally`)
+    return false
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    downloadDir = undefined
+  }
+}
+
 function needsBuild(force) {
   if (force || !existsSync(SERVER_ENTRY)) return true
   const head = gitHead()
@@ -500,7 +576,7 @@ async function updateCheck() {
     timeout: 120_000
   })
   if (pull.status !== 0) return log('Update failed (see above) – starting current version')
-  log('Updated. The app rebuilds on this start (takes ~3 min).')
+  log('Updated. This start downloads the new build (or builds it, ~3 min, if none is available).')
   process.exitCode = 3 // start.bat/start-dev.bat re-run themselves: cmd reads a .bat by offset, and the pull may have changed it
 }
 
@@ -511,12 +587,17 @@ const commands = {
       fail(
         `Port ${APP_PORT} is already in use (the dev server uses 3099). Stop it, or set COACH_PORT, e.g. COACH_PORT=3100.`
       )
-    const rebuild = needsBuild(args.includes('--rebuild'))
-    if (rebuild) refuseIfDevRunning() // before starting anything
+    const force = args.includes('--rebuild')
+    let rebuild = needsBuild(force)
+    if (rebuild && force) refuseIfDevRunning() // before starting anything
+    // startDb fails if this folder's app already runs (DB port busy), so .output is never swapped under it
     await startDb()
     await migrate()
     const email = await ensureUser()
+    // --rebuild always builds locally; otherwise try the CI build first
+    if (rebuild && !force) rebuild = !(await fetchPrebuilt(gitHead()))
     if (rebuild) {
+      refuseIfDevRunning()
       if (!existsSync(join(ROOT, 'node_modules', '.bin')))
         fail('Dependencies missing: run `pnpm install` first.')
       await build(email)
