@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useLocalStorage } from '@vueuse/core'
   import { useTranslate } from '@tolgee/vue'
   import { profileSettingsCardUi } from '~/utils/mobile-surface-ui'
@@ -114,7 +115,11 @@
   const hasSuccessBypass = computed(() => route.query.success === 'true')
 
   // Fetch AI settings
-  const { data: aiSettings, refresh: refreshSettings } = await useFetch('/api/settings/ai', {
+  const { data: aiSettings, refresh: refreshSettings } = await useFetch<
+    InternalApi['/api/settings/ai']['get'],
+    Error,
+    string & {}
+  >('/api/settings/ai', {
     lazy: true,
     server: false
   })

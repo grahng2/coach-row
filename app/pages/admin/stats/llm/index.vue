@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     ArcElement,
@@ -32,7 +33,11 @@
 
   const { tr } = useAdminStatsI18n()
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/llm/overview')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/llm/overview']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/llm/overview')
 
   useHead({
     title: () => tr('llm_meta_title', 'LLM Intelligence Stats')

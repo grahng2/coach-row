@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     WORKOUT_COMPARISON_CATEGORIES,
     WORKOUT_COMPARISON_PRESETS,
@@ -26,9 +27,11 @@
   const router = useRouter()
   const toast = useToast()
 
-  const { data: dashboards, refresh: refreshDashboards } = await useFetch(
-    '/api/analytics/dashboards'
-  )
+  const { data: dashboards, refresh: refreshDashboards } = await useFetch<
+    InternalApi['/api/analytics/dashboards']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/dashboards')
 
   const leftRailTab = ref<'selected' | 'workouts' | 'library'>('selected')
   const workoutSearch = ref('')
@@ -221,21 +224,26 @@
     limit: 80
   }))
 
-  const { data: browserData, pending: loadingBrowser } = await useFetch(
-    '/api/analytics/workout-comparison/browse',
-    {
-      method: 'POST',
-      body: workoutBrowserBody,
-      watch: [workoutBrowserBody]
-    }
-  )
+  const { data: browserData, pending: loadingBrowser } = await useFetch<
+    InternalApi['/api/analytics/workout-comparison/browse']['post'],
+    Error,
+    string & {}
+  >('/api/analytics/workout-comparison/browse', {
+    method: 'POST',
+    body: workoutBrowserBody,
+    watch: [workoutBrowserBody]
+  })
 
   const {
     data: selectedWorkoutsData,
     pending: loadingSelectedWorkouts,
     error: selectedWorkoutsError,
     refresh: refreshSelectedWorkouts
-  } = await useFetch('/api/analytics/workout-comparison/workouts', {
+  } = await useFetch<
+    InternalApi['/api/analytics/workout-comparison/workouts']['post'],
+    Error,
+    string & {}
+  >('/api/analytics/workout-comparison/workouts', {
     method: 'POST',
     body: computed(() => ({
       workoutIds: workoutIds.value

@@ -14,7 +14,11 @@
       ? route.query.userId
       : undefined
   )
-  const { data, refresh, status } = await useFetch('/api/admin/emails', {
+  const { data, refresh, status } = await useFetch<
+    { deliveries: any[]; total: number; totalPages: number },
+    Error,
+    string & {}
+  >('/api/admin/emails', {
     query: { page, limit, userId: userIdFilter },
     watch: [page, userIdFilter]
   })

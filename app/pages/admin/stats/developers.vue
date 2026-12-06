@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     Tooltip,
@@ -16,7 +17,11 @@
     middleware: ['auth', 'admin']
   })
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/developers')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/developers']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/developers')
 
   useHead({
     title: 'Developer Stats'

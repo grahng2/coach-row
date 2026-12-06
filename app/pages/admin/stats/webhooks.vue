@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import WebhookVolumeComparisonChart from '~/components/admin/WebhookVolumeComparisonChart.vue'
 
   const { tr } = useAdminStatsI18n()
@@ -8,7 +9,11 @@
     middleware: ['auth', 'admin']
   })
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/webhooks')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/webhooks']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/webhooks')
 
   useHead({
     title: () => tr('webhooks_meta_title', 'Webhook Statistics')

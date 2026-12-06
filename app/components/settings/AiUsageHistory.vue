@@ -158,7 +158,21 @@
     data,
     status,
     refresh: refreshData
-  } = await useFetch('/api/analytics/llm-usage/history', {
+  } = await useFetch<
+    {
+      items: UsageItem[]
+      pagination: {
+        page: number
+        pageSize: number
+        total: number
+        totalPages: number
+        from: number
+        to: number
+      }
+    },
+    Error,
+    string & {}
+  >('/api/analytics/llm-usage/history', {
     query: computed(() => ({
       page: currentPage.value,
       pageSize: pageSize.value

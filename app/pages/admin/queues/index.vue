@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   definePageMeta({
     layout: 'admin'
   })
@@ -91,7 +92,11 @@
     title: 'Queue Status - Admin'
   })
 
-  const { data, pending, refresh } = await useFetch('/api/admin/queues/status', {
+  const { data, pending, refresh } = await useFetch<
+    InternalApi['/api/admin/queues/status']['get'],
+    Error,
+    string & {}
+  >('/api/admin/queues/status', {
     // Refresh every 10 seconds automatically
     // server: false // Can disable server-side fetch if preferred for dashboard-only data
   })

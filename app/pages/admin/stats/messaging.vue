@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     ArcElement,
@@ -28,7 +29,11 @@
     middleware: ['auth', 'admin']
   })
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/messaging')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/messaging']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/messaging')
 
   useHead({
     title: 'Messaging Intelligence Stats'

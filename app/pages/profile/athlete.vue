@@ -745,7 +745,7 @@
     data: profile,
     pending,
     refresh
-  } = await useFetch('/api/reports', {
+  } = await useFetch<any, Error, string & {}>('/api/reports', {
     query: queryParams,
     transform: (data: any) => (data && data.length > 0 ? data[0] : null),
     watch: [queryParams]

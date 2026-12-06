@@ -1,7 +1,9 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import EventGoalWizard from '~/components/goals/EventGoalWizard.vue'
   import GoalCard from '~/components/goals/GoalCard.vue'
   import { mobileListCardUi } from '~/utils/mobile-surface-ui'
+  import { formatRowingGoalValue, getRowingGoalMetric } from '#shared/rowing'
 
   definePageMeta({
     middleware: 'auth'
@@ -14,7 +16,11 @@
   const showWizard = computed(() => !!route.query.new || !!route.query.edit)
   const editingGoalId = computed(() => route.query.edit as string)
 
-  const { data, pending: loading, refresh } = await useFetch('/api/goals')
+  const {
+    data,
+    pending: loading,
+    refresh
+  } = await useFetch<InternalApi['/api/goals']['get'], Error, string & {}>('/api/goals')
 
   const goals = computed(() => data.value?.goals || [])
   const activeGoals = computed(() => goals.value.filter((g: any) => g.status === 'ACTIVE'))
@@ -97,6 +103,9 @@
       return null
     }
 
+    if (getRowingGoalMetric(suggestion.metric)) {
+      return `${formatRowingGoalValue(suggestion.metric, suggestion.currentValue)} → ${formatRowingGoalValue(suggestion.metric, suggestion.targetValue)}`
+    }
     return `${suggestion.currentValue} -> ${suggestion.targetValue} ${suggestion.metric}`
   }
 
@@ -464,7 +473,7 @@
               <div class="flex items-center gap-3">
                 <UIcon name="i-heroicons-arrow-path" class="w-5 h-5 animate-spin text-primary" />
                 <p class="text-sm text-muted">
-                  Analyzing your athlete profile, workouts, and performance to suggest achievable
+                  Analyzing your rowing profile, erg tests and sessions to suggest achievable
                   goals...
                 </p>
               </div>
@@ -1067,7 +1076,8 @@
             </div>
             <h3 class="text-xl font-semibold text-gray-900 dark:text-gray-100">No goals set</h3>
             <p class="text-gray-500 dark:text-gray-400 mt-2 mb-6 max-w-md mx-auto">
-              Set your first goal to get personalized AI coaching advice and track your progress.
+              Set your first goal, like a 2k erg target, weekly metres or a regatta, to get
+              personalized coaching advice and track your progress.
             </p>
             <UButton
               color="primary"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     ArcElement,
@@ -17,7 +18,13 @@
     layout: 'admin',
     middleware: ['auth', 'admin']
   })
-  const { data: stats, pending, error } = await useFetch('/api/admin/subscriptions')
+  const {
+    data: stats,
+    pending,
+    error
+  } = await useFetch<InternalApi['/api/admin/subscriptions']['get'], Error, string & {}>(
+    '/api/admin/subscriptions'
+  )
 
   useHead({
     title: 'Subscription Analytics'

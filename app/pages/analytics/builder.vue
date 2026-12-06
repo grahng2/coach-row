@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   definePageMeta({
     middleware: 'auth'
   })
@@ -29,7 +30,11 @@
     scope: { target: 'self' }
   })
 
-  const { data: fieldsData, pending: loadingFields } = await useFetch('/api/analytics/fields')
+  const { data: fieldsData, pending: loadingFields } = await useFetch<
+    InternalApi['/api/analytics/fields']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/fields')
 
   const sourceOptions = [
     { label: 'Workouts', value: 'workouts' },

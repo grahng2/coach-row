@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     CategoryScale,
@@ -44,7 +45,11 @@
     { label: 'All Time', value: 'all_time' }
   ]
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/llm/operations', {
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/llm/operations']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/llm/operations', {
     query: { period }
   })
 

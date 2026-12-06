@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     ANALYTICS_PRESET_CATEGORIES,
     ANALYTICS_SYSTEM_PRESETS,
@@ -31,10 +32,16 @@
   const isSettingsModalOpen = ref(false)
   const previewSettings = ref<any>({})
 
-  const { data: customWidgets } = await useFetch('/api/analytics/widgets')
-  const { data: dashboards, refresh: refreshDashboards } = await useFetch(
-    '/api/analytics/dashboards'
-  )
+  const { data: customWidgets } = await useFetch<
+    InternalApi['/api/analytics/widgets']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/widgets')
+  const { data: dashboards, refresh: refreshDashboards } = await useFetch<
+    InternalApi['/api/analytics/dashboards']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/dashboards')
 
   const leftRailTab = ref<'roster' | 'library'>('roster')
   const athleteSearch = ref('')

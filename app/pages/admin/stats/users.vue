@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
   import { Pie } from 'vue-chartjs'
 
@@ -11,7 +12,11 @@
     middleware: ['auth', 'admin']
   })
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/users')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/users']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/users')
 
   useHead({
     title: () => tr('users_meta_title', 'User Statistics')

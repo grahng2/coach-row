@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { ANALYTICS_SYSTEM_PRESETS } from '~/utils/analytics-presets'
   import draggable from 'vuedraggable'
   import { useDebounceFn } from '@vueuse/core'
@@ -42,8 +43,14 @@
     data: dashboards,
     refresh: refreshDashboards,
     pending: loadingDashboards
-  } = await useFetch('/api/analytics/dashboards')
-  const { data: customWidgets, refresh: refreshWidgets } = await useFetch('/api/analytics/widgets')
+  } = await useFetch<InternalApi['/api/analytics/dashboards']['get'], Error, string & {}>(
+    '/api/analytics/dashboards'
+  )
+  const { data: customWidgets, refresh: refreshWidgets } = await useFetch<
+    InternalApi['/api/analytics/widgets']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/widgets')
 
   const filteredCustomWidgets = computed(() => {
     const search = widgetSearch.value.trim().toLowerCase()

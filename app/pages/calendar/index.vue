@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTranslate, useTolgee } from '@tolgee/vue'
 
   definePageMeta({
@@ -18,7 +19,11 @@
     return lang
   })
 
-  const { data, pending, error } = await useFetch('/api/public-events', {
+  const { data, pending, error } = await useFetch<
+    InternalApi['/api/public-events']['get'],
+    Error,
+    string & {}
+  >('/api/public-events', {
     key: 'public-events-directory'
   })
 

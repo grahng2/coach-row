@@ -81,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   definePageMeta({
     layout: 'public'
   })
@@ -88,7 +89,11 @@
   const route = useRoute()
   const token = route.params.token as string
 
-  const { data, pending } = await useFetch(`/api/public/plans/access/${token}`)
+  const { data, pending } = await useFetch<
+    InternalApi['/api/public/plans/access/:token']['get'],
+    Error,
+    string & {}
+  >(`/api/public/plans/access/${token}`)
   const plan = computed(() => (data.value as any)?.plan)
 
   useSeoMeta({

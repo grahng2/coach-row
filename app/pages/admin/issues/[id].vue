@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import AdminUserIssuesCard from '~/components/admin/AdminUserIssuesCard.vue'
   import IssueFormModal from '~/components/issues/IssueFormModal.vue'
   import {
@@ -17,10 +18,16 @@
   const toast = useToast()
   const supportActionLoading = ref<'deactivate' | 'reactivate' | 'delete' | null>(null)
 
-  const { data: report, refresh: refreshReport } = await useFetch(`/api/admin/issues/${id}`)
-  const { data: comments, refresh: refreshComments } = await useFetch(
-    `/api/admin/issues/${id}/comments`
-  )
+  const { data: report, refresh: refreshReport } = await useFetch<
+    InternalApi['/api/admin/issues/:id']['get'],
+    Error,
+    string & {}
+  >(`/api/admin/issues/${id}`)
+  const { data: comments, refresh: refreshComments } = await useFetch<
+    InternalApi['/api/admin/issues/:id/comments']['get'],
+    Error,
+    string & {}
+  >(`/api/admin/issues/${id}/comments`)
   const showEditModal = ref(false)
   const deletingIssue = ref(false)
   const showDeleteIssueModal = ref(false)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   definePageMeta({
     layout: 'admin',
     middleware: ['auth', 'admin']
@@ -9,9 +10,12 @@
     data: stats,
     pending,
     refresh
-  } = await useFetch('/api/admin/stats/llm/quotas', {
-    query: computed(() => ({ all: showAll.value }))
-  })
+  } = await useFetch<InternalApi['/api/admin/stats/llm/quotas']['get'], Error, string & {}>(
+    '/api/admin/stats/llm/quotas',
+    {
+      query: computed(() => ({ all: showAll.value }))
+    }
+  )
 
   useHead({
     title: 'LLM Quota Monitoring'

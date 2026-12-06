@@ -1005,15 +1005,21 @@
   // useFetch forwards the SSR request cookies; raw $fetch inside useAsyncData does not.
   const workoutEndpoint: string = `/api/workouts/${workoutId}`
   const streamsEndpoint: string = `/api/workouts/${workoutId}/streams`
-  const { data: workoutData, error: workoutError } = (await useFetch(workoutEndpoint as any, {
-    key: `workout-map-${workoutId}`,
-    query: { includeStreams: false },
-    lazy: true
-  })) as any
-  const { data: streamsData, error: streamsError } = (await useFetch(streamsEndpoint as any, {
-    key: `workout-streams-${workoutId}`,
-    lazy: true
-  })) as any
+  const { data: workoutData, error: workoutError } = (await useFetch<any, Error, string & {}>(
+    workoutEndpoint,
+    {
+      key: `workout-map-${workoutId}`,
+      query: { includeStreams: false },
+      lazy: true
+    }
+  )) as any
+  const { data: streamsData, error: streamsError } = (await useFetch<any, Error, string & {}>(
+    streamsEndpoint,
+    {
+      key: `workout-streams-${workoutId}`,
+      lazy: true
+    }
+  )) as any
 
   watch(
     [workoutData, streamsData],

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTranslate } from '@tolgee/vue'
   import IssueFormModal from '~/components/issues/IssueFormModal.vue'
   import {
@@ -32,7 +33,7 @@
     data: report,
     refresh: refreshReport,
     pending: loading
-  } = await useFetch(`/api/issues/${id}`)
+  } = await useFetch<InternalApi['/api/issues/:id']['get'], Error, string & {}>(`/api/issues/${id}`)
 
   const newComment = ref('')
   const sendingComment = ref(false)

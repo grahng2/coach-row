@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     Chart as ChartJS,
     ArcElement,
@@ -34,7 +35,11 @@
     title: 'Ticket Statistics'
   })
 
-  const { data: stats, pending } = await useFetch('/api/admin/stats/tickets')
+  const { data: stats, pending } = await useFetch<
+    InternalApi['/api/admin/stats/tickets']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats/tickets')
 
   const pieOptions = {
     responsive: true,

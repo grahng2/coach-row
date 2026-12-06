@@ -245,6 +245,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import RecommendationCard from '~/components/recommendations/RecommendationCard.vue'
 
   definePageMeta({
@@ -302,9 +303,11 @@
   })
 
   // Fetch Categories
-  const { data: categories, refresh: refreshCategories } = await useFetch(
-    '/api/recommendations/categories'
-  )
+  const { data: categories, refresh: refreshCategories } = await useFetch<
+    InternalApi['/api/recommendations/categories']['get'],
+    Error,
+    string & {}
+  >('/api/recommendations/categories')
 
   // Actions
   async function confirmClearAll() {
@@ -374,7 +377,11 @@
 
   // Fetch Pinned (Always visible at top)
   // Only active pinned ones are shown here.
-  const { data: pinnedRecs, refresh: refreshPinned } = await useFetch('/api/recommendations', {
+  const { data: pinnedRecs, refresh: refreshPinned } = await useFetch<
+    InternalApi['/api/recommendations']['get'],
+    Error,
+    string & {}
+  >('/api/recommendations', {
     query: { isPinned: true, status: 'ACTIVE' },
     key: 'pinned-recs'
   })
@@ -384,23 +391,29 @@
     data: activeRecs,
     pending: activePending,
     refresh: refreshActive
-  } = await useFetch('/api/recommendations', {
-    query: { status: 'ACTIVE', isPinned: false, category: selectedCategory },
-    key: 'active-recs',
-    watch: [selectedCategory]
-  })
+  } = await useFetch<InternalApi['/api/recommendations']['get'], Error, string & {}>(
+    '/api/recommendations',
+    {
+      query: { status: 'ACTIVE', isPinned: false, category: selectedCategory },
+      key: 'active-recs',
+      watch: [selectedCategory]
+    }
+  )
 
   // Fetch History (Completed/Dismissed)
   const {
     data: allHistory,
     pending: historyPending,
     refresh: refreshHistory
-  } = await useFetch('/api/recommendations', {
-    query: { status: 'ALL', category: selectedCategory },
-    lazy: true,
-    key: 'history-recs',
-    watch: [selectedCategory]
-  })
+  } = await useFetch<InternalApi['/api/recommendations']['get'], Error, string & {}>(
+    '/api/recommendations',
+    {
+      query: { status: 'ALL', category: selectedCategory },
+      lazy: true,
+      key: 'history-recs',
+      watch: [selectedCategory]
+    }
+  )
 
   // Sorting Logic
   const priorityWeight = (priority: string) => {

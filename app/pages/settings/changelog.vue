@@ -26,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTranslate } from '@tolgee/vue'
   import { profileSettingsCardUi } from '~/utils/mobile-surface-ui'
 
@@ -36,7 +37,11 @@
       (config.public.buildVersion as string) ||
       `v${config.public.version}+${config.public.buildDate}.${config.public.commitHash}.${config.public.buildCodename}`
   )
-  const { data, pending, error } = useFetch('/api/changelog')
+  const { data, pending, error } = useFetch<
+    InternalApi['/api/changelog']['get'],
+    Error,
+    string & {}
+  >('/api/changelog')
 
   useHead({
     title: 'Changelog',

@@ -188,6 +188,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTranslate } from '@tolgee/vue'
   import { useStorage } from '@vueuse/core'
   import ProfileBasicSettings from '~/components/profile/BasicSettings.vue'
@@ -420,7 +421,11 @@
   const showSportSettingsWarningModal = ref(false)
 
   // Availability Logic
-  const { data: availability, refresh: refreshAvailability } = await useFetch('/api/availability')
+  const { data: availability, refresh: refreshAvailability } = await useFetch<
+    InternalApi['/api/availability']['get'],
+    Error,
+    string & {}
+  >('/api/availability')
   const savingAvailability = ref(false)
 
   async function handleAvailabilitySave(updatedAvailability: any[]) {
@@ -448,17 +453,22 @@
   }
 
   // Fetch profile data
-  const { data: profileData, refresh: refreshProfile } = await useFetch('/api/profile', {
+  const { data: profileData, refresh: refreshProfile } = await useFetch<
+    InternalApi['/api/profile']['get'],
+    Error,
+    string & {}
+  >('/api/profile', {
     key: 'user-profile'
   })
 
   // Fetch nutrition settings separately for now (or could merge into /api/profile later)
-  const { data: nutritionData, refresh: refreshNutrition } = await useFetch(
-    '/api/profile/nutrition',
-    {
-      key: 'user-nutrition-settings'
-    }
-  )
+  const { data: nutritionData, refresh: refreshNutrition } = await useFetch<
+    InternalApi['/api/profile/nutrition']['get'],
+    Error,
+    string & {}
+  >('/api/profile/nutrition', {
+    key: 'user-nutrition-settings'
+  })
 
   async function handleNutritionSaved() {
     await Promise.all([refreshProfile(), refreshNutrition()])

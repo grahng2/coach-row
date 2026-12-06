@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { refDebounced } from '@vueuse/core'
 
   definePageMeta({
@@ -38,7 +39,11 @@
   const searchDebounced = refDebounced(search, 500)
 
   // Fetch Data
-  const { data, pending, refresh } = await useFetch('/api/admin/ai/logs', {
+  const { data, pending, refresh } = await useFetch<
+    InternalApi['/api/admin/ai/logs']['get'],
+    Error,
+    string & {}
+  >('/api/admin/ai/logs', {
     query: computed(() => ({
       page: page.value,
       limit: limit.value,

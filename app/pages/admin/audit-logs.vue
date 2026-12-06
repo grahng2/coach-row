@@ -21,7 +21,11 @@
   const searchAction = ref('')
   const searchUser = ref('')
 
-  const { data, pending, refresh } = await useFetch('/api/admin/audit-logs', {
+  const { data, pending, refresh } = await useFetch<
+    { logs: any[]; total: number },
+    Error,
+    string & {}
+  >('/api/admin/audit-logs', {
     query: {
       page,
       limit,

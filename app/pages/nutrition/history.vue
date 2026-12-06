@@ -730,6 +730,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTranslate } from '@tolgee/vue'
   import { mobileStatCardUi } from '~/utils/mobile-surface-ui'
   import {
@@ -853,9 +854,12 @@
     pending: nutritionScoresLoading,
     error: nutritionTrendsError,
     refresh: refreshNutritionTrends
-  } = await useFetch('/api/scores/nutrition-trends', {
-    query: { days: selectedPeriod }
-  })
+  } = await useFetch<InternalApi['/api/scores/nutrition-trends']['get'], Error, string & {}>(
+    '/api/scores/nutrition-trends',
+    {
+      query: { days: selectedPeriod }
+    }
+  )
 
   // Modal state
   const showModal = ref(false)

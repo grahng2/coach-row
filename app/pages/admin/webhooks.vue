@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { format } from 'date-fns'
   import WebhookChart from '~/components/admin/WebhookChart.vue'
 
@@ -10,7 +11,11 @@
   const page = ref(1)
   const pageCount = ref(20)
 
-  const { data, pending, refresh } = await useFetch('/api/admin/webhooks', {
+  const { data, pending, refresh } = await useFetch<
+    InternalApi['/api/admin/webhooks']['get'],
+    Error,
+    string & {}
+  >('/api/admin/webhooks', {
     query: {
       page,
       limit: pageCount
@@ -18,7 +23,11 @@
     watch: [page]
   })
 
-  const { data: stats, pending: statsPending } = await useFetch('/api/admin/webhook-stats')
+  const { data: stats, pending: statsPending } = await useFetch<
+    InternalApi['/api/admin/webhook-stats']['get'],
+    Error,
+    string & {}
+  >('/api/admin/webhook-stats')
 
   const columns = [
     {

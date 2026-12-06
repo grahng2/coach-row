@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import {
     WORKOUT_EXPLORER_CATEGORIES,
     WORKOUT_EXPLORER_PRESETS,
@@ -54,9 +55,11 @@
   const comparisonStore = useWorkoutComparisonStore()
   const userStore = useUserStore()
 
-  const { data: dashboards, refresh: refreshDashboards } = await useFetch(
-    '/api/analytics/dashboards'
-  )
+  const { data: dashboards, refresh: refreshDashboards } = await useFetch<
+    InternalApi['/api/analytics/dashboards']['get'],
+    Error,
+    string & {}
+  >('/api/analytics/dashboards')
 
   const leftRailTab = ref<'workout' | 'library'>('workout')
   const workoutSearch = ref('')
@@ -259,14 +262,15 @@
     limit: 80
   }))
 
-  const { data: browserData, pending: loadingBrowser } = await useFetch(
-    '/api/analytics/workout-comparison/browse',
-    {
-      method: 'POST',
-      body: workoutBrowserBody,
-      watch: [workoutBrowserBody]
-    }
-  )
+  const { data: browserData, pending: loadingBrowser } = await useFetch<
+    InternalApi['/api/analytics/workout-comparison/browse']['post'],
+    Error,
+    string & {}
+  >('/api/analytics/workout-comparison/browse', {
+    method: 'POST',
+    body: workoutBrowserBody,
+    watch: [workoutBrowserBody]
+  })
 
   const selectedWorkoutData = ref<any>(null)
   const loadingSelectedWorkout = ref(false)
@@ -437,32 +441,33 @@
       Boolean(selectedWorkoutId.value) && !loadingSelectedWorkout.value && !selectedWorkout.value
   )
 
-  const { data: rangeSummary, pending: loadingRangeSummary } = await useFetch(
-    '/api/analytics/workout-explorer/summary',
-    {
-      method: 'POST',
-      body: computed(() => ({
-        analysis: {
-          type: 'single_workout',
-          mode: 'summary',
-          workoutId: selectedWorkoutId.value
-        },
-        metrics: [
-          { field: 'averageWatts' },
-          { field: 'maxWatts' },
-          { field: 'normalizedPower' },
-          { field: 'averageHr' },
-          { field: 'maxHr' },
-          { field: 'averageCadence' },
-          { field: 'elevationGain' },
-          { field: 'durationSec' },
-          { field: 'distanceMeters' }
-        ],
-        range: activeRange.value
-      })),
-      watch: [selectedWorkoutId, activeRange]
-    }
-  )
+  const { data: rangeSummary, pending: loadingRangeSummary } = await useFetch<
+    InternalApi['/api/analytics/workout-explorer/summary']['post'],
+    Error,
+    string & {}
+  >('/api/analytics/workout-explorer/summary', {
+    method: 'POST',
+    body: computed(() => ({
+      analysis: {
+        type: 'single_workout',
+        mode: 'summary',
+        workoutId: selectedWorkoutId.value
+      },
+      metrics: [
+        { field: 'averageWatts' },
+        { field: 'maxWatts' },
+        { field: 'normalizedPower' },
+        { field: 'averageHr' },
+        { field: 'maxHr' },
+        { field: 'averageCadence' },
+        { field: 'elevationGain' },
+        { field: 'durationSec' },
+        { field: 'distanceMeters' }
+      ],
+      range: activeRange.value
+    })),
+    watch: [selectedWorkoutId, activeRange]
+  })
 
   const workoutHeadlineStats = computed(() => {
     if (!selectedWorkout.value) return []

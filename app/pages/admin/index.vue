@@ -1,10 +1,15 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   definePageMeta({
     layout: 'admin',
     middleware: ['auth', 'admin']
   })
 
-  const { data: stats } = await useFetch('/api/admin/stats')
+  const { data: stats } = await useFetch<
+    InternalApi['/api/admin/stats']['get'],
+    Error,
+    string & {}
+  >('/api/admin/stats')
 
   useHead({
     title: 'Admin Dashboard',

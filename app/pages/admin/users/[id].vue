@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import type { InternalApi } from 'nitropack/types'
   import { useTimeAgo } from '@vueuse/core'
 
   definePageMeta({
@@ -11,7 +12,11 @@
   const toast = useToast()
   const { data: session } = useAuth()
 
-  const { data, pending, error, refresh } = await useFetch(`/api/admin/users/${userId}`)
+  const { data, pending, error, refresh } = await useFetch<
+    InternalApi['/api/admin/users/:id']['get'],
+    Error,
+    string & {}
+  >(`/api/admin/users/${userId}`)
 
   const impersonating = ref(false)
   const deletingUser = ref(false)
