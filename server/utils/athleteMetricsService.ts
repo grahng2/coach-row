@@ -9,13 +9,13 @@ import { getUserLocalDate, getUserTimezone } from './date'
 import { isNutritionTrackingEnabled } from './nutrition/feature'
 
 /**
- * Rowing profiles keep rowing bands: power zones come from the 2k test (not FTP), and HR zones
- * use heart-rate reserve, so cycling zones from a threshold update must not overwrite them.
+ * Rowing profiles keep rowing bands: power zones come from the 2k split (not FTP), and HR zones
+ * are % of max HR, so cycling zones from a threshold update must not overwrite them.
  */
-function withRowingZones(profile: { maxHr?: number | null; restingHr?: number | null }, data: any) {
+function withRowingZones(profile: { maxHr?: number | null }, data: any) {
   const { powerZones: _power, hrZones: _hr, ...rest } = data
   const maxHr = data.maxHr ?? profile.maxHr
-  if (maxHr && profile.restingHr) rest.hrZones = rowingHrZones(maxHr, profile.restingHr)
+  if (maxHr) rest.hrZones = rowingHrZones(maxHr)
   return rest
 }
 

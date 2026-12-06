@@ -1,9 +1,13 @@
 import {
-  ROWING_BANDS,
+  ROWING_BAND_RATES,
   averageSplit,
+  formatRowingZoneLines,
   formatSplit,
   getRowingTest,
   isRowingWorkoutType,
+  isRowingZoneSet,
+  resolveRowingZones,
+  rowingPowerZones,
   rowingTestSplit,
   splitToWatts,
   wattsToSplit
@@ -32,26 +36,14 @@ export function predictSplitFrom2k(twoKSplitSec: number, distanceM: number): num
   return twoKSplitSec + 5 * Math.log2(distanceM / 2000)
 }
 
-/** Band name for a power, from upper bounds as % of 2k watts. */
+/** Band name for a power, from the rowing power zones of the 2k. */
 export function rowingBandForPower(watts: number, twoKWatts: number): string {
-  const pct = (watts / twoKWatts) * 100
-  return ROWING_BANDS.find((b) => b.power === null || pct <= b.power)!.name
+  const w = Math.round(watts)
+  const zones = rowingPowerZones(twoKWatts)
+  return (zones.find((z) => w <= z.max) ?? zones[zones.length - 1]!).name
 }
 
-/**
- * Typical stroke-rate ranges per band. Conventional rowing guidance (e.g. British Rowing
- * club practice), not hard limits; on-water crews often rate a little higher.
- */
-export const ROWING_BAND_RATES: Record<string, string> = {
-  Recovery: '≤18 spm',
-  UT2: '18–20 spm',
-  UT1: '20–24 spm',
-  AT: '24–28 spm',
-  TR: '28–34 spm',
-  AN: '34+ spm'
-}
-
-/** "UT2 18–20 spm, UT1 20–24, AT 24–28, TR 28–34, AN 34+" */
+/** "UT2 18–20 spm, UT1 20–22, AT 22–24, TR 24–28, AN 30+" */
 const TYPICAL_RATES = ['UT2', 'UT1', 'AT', 'TR', 'AN']
   .map((b, i) => `${b} ${i ? ROWING_BAND_RATES[b]!.replace(' spm', '') : ROWING_BAND_RATES[b]}`)
   .join(', ')
@@ -60,7 +52,7 @@ export const ROWING_COACH_GUIDANCE = `This is a rowing session. Analyse it as an
 - Primary metric: split per 500 m (lower is faster). Talk in splits (e.g. 1:52.0 /500m) rather than km/h or min/km.
 - Cadence is STROKE RATE in strokes per minute (spm), not steps or rpm. Judge intensity together with rate: low-rate, high-power work is a sign of good application; rate drifting up with no split gain suggests rushing the slide.
 - Typical rate caps by band: ${TYPICAL_RATES}. Call out rate creep above the band's cap in steady-state work.
-- Training bands are UT2 / UT1 / AT / TR / AN (based on % of 2k power and heart-rate reserve). Most volume should be UT2; criticise "grey zone" UT1/AT drift during sessions meant to be UT2.
+- Training bands are UT2 / UT1 / AT / TR / AN (split offsets from the 2k split and % of max HR). Most volume should be UT2; criticise "grey zone" UT1/AT drift during sessions meant to be UT2.
 - Benchmarks: the 2k test is the reference effort. Relate sessions to the athlete's 2k split when given (Rowing Metrics section below); 6k pace is roughly 2k split + 8 s (Paul's Law).
 - Erg vs water: erg split and watts are exact and comparable between sessions. On water, split depends on boat class, crew, wind, stream and GPS noise, so compare on-water splits only loosely and lean on stroke rate, heart rate and feel; never compare an on-water split directly with an erg split.
 - Distance per stroke (metres travelled per stroke) is an efficiency signal: at the same rate, more distance per stroke means better connection and power application.
@@ -127,16 +119,22 @@ export function buildRowingMetricsSection(input: RowingMetricsInput): string {
   return `\n## Rowing Metrics\n${lines.join('\n')}\n`
 }
 
+export interface RowingContextInput {
+  twoKSec?: number | null
+  /** Stored zones (SportSettings.powerZones/hrZones); used only when they are rowing bands, else power from the 2k / HR from maxHr. */
+  powerZones?: unknown
+  hrZones?: unknown
+  maxHr?: number | null
+  tests: { type: string; value: number; date: Date | string; notes?: string | null }[]
+}
+
 /**
  * "### Rowing" block for the athlete context: the 2k reference and the latest result per
  * test type. Coach Row is a rowing-first platform, so this is always included, even when empty.
  * includeChatTools (default true) adds the chat-only create_manual_workout/log_rowing_test line.
  */
 export function buildRowingAthleteContext(
-  input: {
-    twoKSec?: number | null
-    tests: { type: string; value: number; date: Date | string; notes?: string | null }[]
-  },
+  input: RowingContextInput,
   { includeChatTools = true }: { includeChatTools?: boolean } = {}
 ): string {
   const lines = [
@@ -158,6 +156,28 @@ export function buildRowingAthleteContext(
     lines.push(
       '- 2k reference: not set. Ask for their 2k time when it matters (it sets UT2/UT1/AT/TR/AN zones).'
     )
+  }
+  const zones = resolveRowingZones(input)
+  if (zones.powerZones || zones.hrZones) {
+    const intro = '— prescribe rowing intensities with these:'
+    if (zones.powerSaved && zones.hrSaved) {
+      lines.push(
+        `- Athlete's saved training zones (split /500m · watts · stroke rate · HR) ${intro}`
+      )
+    } else {
+      const power = zones.powerSaved
+        ? 'power from saved zones'
+        : zones.powerZones
+          ? 'power from the 2k'
+          : 'power zones unknown'
+      const hr = zones.hrSaved
+        ? 'HR from saved zones'
+        : zones.hrZones
+          ? 'HR from max HR'
+          : 'HR zones unknown'
+      lines.push(`- Training zones (${power}; ${hr}) ${intro}`)
+    }
+    for (const l of formatRowingZoneLines(zones.powerZones, zones.hrZones)) lines.push(`  - ${l}`)
   }
 
   const latest = new Map<string, (typeof input.tests)[number]>()
@@ -188,33 +208,17 @@ export function buildRowingAthleteContext(
  * as split /500m AND watts AND stroke rate, computed here so the model never converts itself.
  * Used by generate-weekly-plan and generate-training-block.
  */
-export function buildRowingPlanningContext(input: {
-  twoKSec?: number | null
-  thresholdWatts?: number | null
-  tests: { type: string; value: number; date: Date | string; notes?: string | null }[]
-}): string {
+export function buildRowingPlanningContext(
+  input: RowingContextInput & { thresholdWatts?: number | null }
+): string {
+  // Band targets (stored zones, else from the 2k) come from the athlete context's zone block.
   const lines = buildRowingAthleteContext(input, { includeChatTools: false }).trimEnd().split('\n')
   if (input.twoKSec && input.twoKSec > 0) {
-    const twoKWatts = splitToWatts(input.twoKSec / 4)!
-    const w = (pct: number) => Math.round((twoKWatts * pct) / 100)
-    const split = (pct: number, unit = true) => formatSplit(wattsToSplit(w(pct)), unit)
-    lines.push('- Band targets from the 2k (split /500m · watts, stroke rate):')
-    let lowPct = 0
-    for (const band of ROWING_BANDS) {
-      const highPct = band.power
-      const range = !lowPct
-        ? `slower than ${split(highPct!)} · under ${w(highPct!)} W`
-        : highPct === null
-          ? `faster than ${split(lowPct)} · over ${w(lowPct)} W`
-          : `${split(highPct, false)}–${split(lowPct)} · ${w(highPct)}–${w(lowPct)} W`
-      lines.push(`  - ${band.name}: ${range}, ${ROWING_BAND_RATES[band.name]}`)
-      lowPct = highPct ?? 0
-    }
-    const threshold = input.thresholdWatts || w(80)
+    const threshold = input.thresholdWatts || Math.round(splitToWatts(input.twoKSec / 4)! * 0.8)
     lines.push(
-      `- Rowing threshold power for TSS: ${threshold} W (${formatSplit(wattsToSplit(threshold))})${input.thresholdWatts ? ' (rowing sport profile FTP)' : ' (top of AT, 80% of 2k watts)'}. Rowing TSS = hours × (session avg watts / threshold)² × 100.`
+      `- Rowing threshold power for TSS: ${threshold} W (${formatSplit(wattsToSplit(threshold))})${input.thresholdWatts ? ' (rowing sport profile FTP)' : ' (80% of 2k watts)'}. Rowing TSS = hours × (session avg watts / threshold)² × 100.`
     )
-  } else {
+  } else if (!isRowingZoneSet(input.powerZones)) {
     lines.push(
       '- No 2k reference: describe rowing intensities by band, stroke rate and RPE, and suggest a 2k or 6k test early in the plan.'
     )
@@ -223,12 +227,12 @@ export function buildRowingPlanningContext(input: {
 }
 
 export const ROWING_PLANNING_GUIDANCE = `ROWING SESSION GUIDANCE (rowing is the primary sport; prefer "Rowing" sessions):
-- EVERY rowing intensity in titles/descriptions MUST give split /500m AND watts AND stroke rate, using the band targets above, e.g. "UT2: 2:05–2:15 /500m · 179–142 W, 18–20 spm". Never give only one of them.
+- EVERY rowing intensity in titles/descriptions MUST give split /500m AND watts AND stroke rate, using the training zones above, e.g. "UT2: 2:05–2:15 /500m · 142–179 W, 18–20 spm". Never give only one of them.
 - UT2 (bulk of volume): long steady pieces, 45–90 min or 10–20 km, e.g. 3×20′/2′r at r18–20.
 - UT1: steady-state pressure, e.g. 3×15′/3′r at r20–22 or 2×5k.
 - AT: threshold pieces, e.g. 3×10′/3′r at r22–24 or 4×8′/2′r at r24.
-- TR (transport/VO2): e.g. 8×500m/2′r at r28–32, 5×1500m/5′r.
-- AN (anaerobic/race pace): e.g. 8–10×250m/2′r or 1′on/1′off, r32+; low volume, only when fresh.
+- TR (transport/VO2): e.g. 8×500m/2′r at r26–28, 5×1500m/5′r.
+- AN (anaerobic/race pace): e.g. 8–10×250m/2′r or 1′on/1′off, r30+; low volume, only when fresh.
 - Tests: 2k (race), 6k, 30′ r20 (rate-capped). Place tests after an easy day; at most one test per week.
 - Recovery days: light Rowing (Recovery/UT2, ≤20 spm) or Rest, not Ride/Run, unless the athlete asks for cross-training.
 - Erg vs on-water: erg splits/watts are exact targets. On water, split varies with boat, crew, wind and stream, so set on-water work by stroke rate, HR and feel, using splits only as a loose guide. Note the environment (erg/on-water) in the description.

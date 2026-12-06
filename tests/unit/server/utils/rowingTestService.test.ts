@@ -39,7 +39,7 @@ describe('rowingTestService.create', () => {
     const { where, data } = db.sportSettings.update.mock.calls[0]![0]
     expect(where).toEqual({ id: 'row' })
     expect(data.zoneConfiguration).toEqual({ paceDisplayUnit: 'PER_KM', rowing2kSec: 420 })
-    expect(data.powerZones[1]).toEqual({ name: 'UT2', min: 137, max: 181 }) // 302 W 2k
+    expect(data.powerZones[1]).toEqual({ name: 'UT2', min: 175, max: 208 }) // 1:45.0 2k split (302 W)
   })
 
   it('leaves profiles alone for an older 2k or other tests', async () => {

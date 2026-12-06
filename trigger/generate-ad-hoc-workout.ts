@@ -19,7 +19,8 @@ import {
   formatSplit,
   isRowingSportProfile,
   isRowingWorkoutType,
-  rowingZoneLine,
+  formatRowingZoneLines,
+  resolveRowingZones,
   splitToWatts
 } from '../shared/rowing'
 
@@ -149,7 +150,28 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
   }
   context += `\nRecent Workouts: ${recentWorkouts.length > 0 ? buildWorkoutSummary(recentWorkouts, undefined, user?.distanceUnits) : 'None'}.`
 
-  if (sportSettings) {
+  if (sportSettings && isRowingSportProfile(sportSettings.types)) {
+    const rz = resolveRowingZones({
+      powerZones: sportSettings.powerZones,
+      hrZones: sportSettings.hrZones,
+      twoKSec,
+      maxHr: sportSettings.maxHr ?? user?.maxHr
+    })
+    if (rz.powerZones || rz.hrZones) {
+      context += `\n\nATHLETE'S ROWING ZONES (split /500m · watts · stroke rate · HR; ${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; use these for intensity):\n${formatRowingZoneLines(
+        rz.powerZones,
+        rz.hrZones
+      )
+        .map((l) => `- ${l}`)
+        .join('\n')}\n`
+    }
+    if (!rz.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
+      context += '\nHeart Rate:\n'
+      sportSettings.hrZones.forEach((z: any) => {
+        context += `- ${z.name}: ${z.min}-${z.max} bpm\n`
+      })
+    }
+  } else if (sportSettings) {
     context += `\n\nDEFINED ZONES (Use these for intensity):`
     if (sportSettings.hrZones && Array.isArray(sportSettings.hrZones)) {
       context += '\nHeart Rate:\n'
@@ -160,7 +182,7 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
     if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       context += '\nPower:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        context += rowing ? `- ${rowingZoneLine(z)}\n` : `- ${z.name}: ${z.min}-${z.max} W\n`
+        context += `- ${z.name}: ${z.min}-${z.max} W\n`
       })
     }
   }

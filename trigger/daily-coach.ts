@@ -246,6 +246,13 @@ Current Focus: ${profile.planning_context?.current_focus || 'General training'}
     athleteContext += buildRowingAthleteContext(
       {
         twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        powerZones: (rowingProfile?.powerZones as any) ?? null,
+        hrZones: (rowingProfile?.hrZones as any) ?? null,
+        maxHr:
+          rowingProfile?.maxHr ??
+          sportSettings.find((s: any) => s.isDefault)?.maxHr ??
+          user?.maxHr ??
+          null,
         tests: rowingTests
       },
       { includeChatTools: false }

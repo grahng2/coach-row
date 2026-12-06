@@ -190,8 +190,7 @@ describe('athleteMetricsService.resolveThresholdRecommendations', () => {
     vi.mocked(sportSettingsRepository.getDefault).mockResolvedValue(null as any)
     vi.mocked(sportSettingsRepository.getForActivityType).mockResolvedValue({
       id: 'row-profile',
-      types: ['Rowing'],
-      restingHr: 50
+      types: ['Rowing']
     } as any)
 
     await athleteMetricsService.applyThresholdRecommendation({
@@ -204,7 +203,7 @@ describe('athleteMetricsService.resolveThresholdRecommendations', () => {
     const call = updateSportSettingsMock.mock.calls.find((c) => c[0].where.id === 'row-profile')!
     expect(call[0].data.maxHr).toBe(190)
     expect(call[0].data.powerZones).toBeUndefined()
-    // Karvonen rowing bands, not the mocked cycling HR zones
+    // rowing bands (% of max HR), not the mocked cycling HR zones
     expect(call[0].data.hrZones.map((z: any) => z.name)).toEqual([
       'Recovery',
       'UT2',
@@ -213,6 +212,6 @@ describe('athleteMetricsService.resolveThresholdRecommendations', () => {
       'TR',
       'AN'
     ])
-    expect(call[0].data.hrZones[5]).toEqual({ name: 'AN', min: 184, max: 190 })
+    expect(call[0].data.hrZones[5]).toEqual({ name: 'AN', min: 182, max: 190 })
   })
 })

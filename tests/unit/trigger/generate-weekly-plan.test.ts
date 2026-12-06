@@ -220,8 +220,8 @@ describe('generateWeeklyPlan task', () => {
     it('gives every band as split and watts', () => {
       // 2k 7:00.0 -> 1:45.0 /500m, ~302 W
       const text = buildRowingPlanningContext({ twoKSec: 420, tests: [] })
-      expect(text).toMatch(/UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · \d+–\d+ W, 18–20 spm/)
-      expect(text).toMatch(/AN: faster than .* \/500m · over \d+ W, 34\+ spm/)
+      expect(text).toMatch(/UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · \d+–\d+ W · 18–20 spm/)
+      expect(text).toMatch(/AN: faster than .* \/500m · over \d+ W · 30\+ spm/)
       expect(text).toContain('Rowing threshold power for TSS: 242 W')
     })
   })

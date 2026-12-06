@@ -4,6 +4,16 @@ import { normalizeTargetPolicy, toLegacyLoadPreference } from '../workout-target
 import { normalizeTargetFormatPolicy } from '../workout-target-format-policy'
 import { isRowingSportProfile } from '../../../shared/rowing'
 
+/** The user's rowing profile: the auto-created `rowing_<userId>` one, else the first rowing profile. */
+export function pickRowingProfile<
+  T extends { externalId?: string | null; types?: string[] | null }
+>(profiles: T[], userId: string): T | undefined {
+  return (
+    profiles.find((p) => p.externalId === `rowing_${userId}`) ??
+    profiles.find((p) => isRowingSportProfile(p.types))
+  )
+}
+
 function resolveTargetPolicyAndLoadPreference(setting: any) {
   const targetPolicy = normalizeTargetPolicy(setting?.targetPolicy, setting?.loadPreference)
   const loadPreference = toLegacyLoadPreference(targetPolicy.fallbackOrder)
@@ -57,7 +67,7 @@ export const sportSettingsRepository = {
     const prisma = prismaOverride || globalPrisma
     const settings = await prisma.sportSettings.findMany({
       where: { userId },
-      orderBy: { isDefault: 'desc' } // Default first
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] // Default first, then oldest
     })
     const normalizedSettings = settings.map(normalizePersistedSetting)
 

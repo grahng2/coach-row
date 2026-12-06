@@ -591,6 +591,13 @@ Note: No structured athlete profile available yet. Consider generating one for b
   if (athleteRows) {
     athleteContext += buildRowingPlanningContext({
       twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+      powerZones: (rowingProfile?.powerZones as any) ?? null,
+      hrZones: (rowingProfile?.hrZones as any) ?? null,
+      maxHr:
+        rowingProfile?.maxHr ??
+        sportSettings.find((s: any) => s.isDefault)?.maxHr ??
+        user?.maxHr ??
+        null,
       thresholdWatts: rowingProfile?.ftp ?? null,
       tests: rowingTests
     })

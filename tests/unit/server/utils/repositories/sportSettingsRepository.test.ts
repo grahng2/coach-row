@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { sportSettingsRepository } from '../../../../../server/utils/repositories/sportSettingsRepository'
+import {
+  sportSettingsRepository,
+  pickRowingProfile
+} from '../../../../../server/utils/repositories/sportSettingsRepository'
 import { prisma } from '../../../../../server/utils/db'
 
 vi.mock('../../../../../server/utils/db', () => ({
@@ -40,6 +43,9 @@ describe('sportSettingsRepository', () => {
         loadPreference: 'HR_PACE_POWER'
       })
       expect(prisma.user.findUnique).not.toHaveBeenCalled()
+      expect(prisma.sportSettings.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] })
+      )
     })
 
     it('should lazy-create default profile if missing', async () => {
@@ -204,6 +210,17 @@ describe('sportSettingsRepository', () => {
         preferRangesForSteady: true
       })
       expect(result[0]?.loadPreference).toBe('POWER_HR_PACE')
+    })
+  })
+
+  describe('pickRowingProfile', () => {
+    it('prefers the rowing_<userId> profile, else the first rowing profile', () => {
+      const a = { id: 'a', externalId: null, types: ['Rowing'] }
+      const b = { id: 'b', externalId: `rowing_${userId}`, types: ['Rowing'] }
+      const ride = { id: 'r', externalId: null, types: ['Ride'] }
+      expect(pickRowingProfile([ride, a, b], userId)).toBe(b)
+      expect(pickRowingProfile([ride, a], userId)).toBe(a)
+      expect(pickRowingProfile([ride], userId)).toBeUndefined()
     })
   })
 })

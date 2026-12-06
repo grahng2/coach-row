@@ -247,10 +247,35 @@ describe('assertRenderableStructure', () => {
 
     it('lists rowing bands with watts, split and stroke rate and hides FTP', () => {
       const table = buildRowingBandTable(rowingSettings)
-      expect(table).toContain('UT2: 158-210 W')
-      expect(table).toContain('18-20 spm')
-      expect(table).toContain('AN: >=368 W')
+      expect(table).toContain('Rowing bands (from 2k 6:40.0)')
+      expect(table).toContain('UT2: 1:54.0–2:00.9 /500m · 198–236 W · 18–20 spm')
+      expect(table).toContain('AN: faster than 1:39.0 /500m · over 361 W · 30+ spm')
       expect(buildRowingBandTable({})).toBe('')
+
+      const names = ['Recovery', 'UT2', 'UT1', 'AT', 'TR', 'AN']
+      const saved = buildRowingBandTable({
+        powerZones: names.map((name, i) => ({ name, min: i * 100, max: i * 100 + 99 })),
+        hrZones: names.map((name, i) => ({ name, min: 100 + i * 10, max: 109 + i * 10 }))
+      })
+      expect(saved).toContain('Rowing bands (saved training zones)')
+      expect(saved).toContain('UT1: ')
+      expect(saved).toContain('200–299 W · 20–22 spm · HR 120–129 bpm')
+
+      // Cycling zones on a rowing profile are ignored: power from the 2k, HR from max HR
+      const cycling = buildRowingBandTable({
+        ...rowingSettings,
+        maxHr: 190,
+        powerZones: [1, 2, 3, 4, 5, 6, 7].map((i) => ({
+          name: `Z${i}`,
+          min: i * 50,
+          max: i * 50 + 49
+        })),
+        hrZones: []
+      })
+      expect(cycling).toContain('Rowing bands (from 2k 6:40.0)')
+      expect(cycling).toMatch(
+        /UT2: 1:54\.0–2:00\.9 \/500m · 198–236 W · 18–20 spm · HR \d+–\d+ bpm/
+      )
 
       const zones = buildCompactZoneDefinitions({
         workoutType: 'Rowing',

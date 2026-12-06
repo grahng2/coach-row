@@ -678,7 +678,7 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
       sportSettingsContext += `- FTP: ${s.ftp || 'N/A'}W, LTHR: ${s.lthr || 'N/A'}bpm, MaxHR: ${s.maxHr || 'N/A'}bpm\n`
       const twoKSec = (s.zoneConfiguration as any)?.rowing2kSec
       if (isRowingSportProfile(s.types) && twoKSec) {
-        sportSettingsContext += `- 2k Reference: ${formatSplit(twoKSec, false)} (${formatSplit(twoKSec / 4)}, ${Math.round(splitToWatts(twoKSec / 4)!)} W); power zones are rowing bands (% of 2k watts)\n`
+        sportSettingsContext += `- 2k Reference: ${formatSplit(twoKSec, false)} (${formatSplit(twoKSec / 4)}, ${Math.round(splitToWatts(twoKSec / 4)!)} W); rowing zones are set from the 2k split (split offsets per band) and % of max HR\n`
       }
       if (s.loadPreference) {
         sportSettingsContext += `- Preferred Metric: ${s.loadPreference}\n`
@@ -697,6 +697,13 @@ export async function runGenerateAthleteProfile(payload: { userId: string; repor
     const rowingContext = buildRowingAthleteContext(
       {
         twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        powerZones: (rowingProfile?.powerZones as any) ?? null,
+        hrZones: (rowingProfile?.hrZones as any) ?? null,
+        maxHr:
+          rowingProfile?.maxHr ??
+          sportSettings.find((s: any) => s.isDefault)?.maxHr ??
+          user?.maxHr ??
+          null,
         tests: rowingTests
       },
       { includeChatTools: false }

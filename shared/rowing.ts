@@ -55,18 +55,28 @@ export function formatSplit(splitSec: number | null | undefined, withUnit = true
 }
 
 /**
- * Rowing training bands (Interactive 2000m Programme, Indoor Sports Services; as implemented in
- * github.com/guyru/calculators). Upper bound of each band: % of 2k average watts, and % of
- * heart-rate reserve (Karvonen: rest + pct × (max − rest)). Anything below UT2 is "Recovery".
+ * Rowing training bands: classic British Rowing-style split offsets from the 2k average split s
+ * (s/500m; UT2 s+14..s+21, UT1 s+9..s+13, AT s+4..s+8, TR s−1..s+3, AN faster than s−4;
+ * Recovery slower than UT2), HR as % of max HR (upper bound), and a typical stroke rate.
+ * `fast`/`slow` are split offsets in seconds; null = open-ended.
+ * Power zones are tiled by the fast ends (each band's max watts = watts at s+fast), so the zones
+ * are contiguous: AN deliberately starts right above the TR fast end (faster than s−1), not at
+ * s−4. AN's `slow` (and every band's `slow`) is informational only; the gaps between the
+ * classic ranges are absorbed into the slower neighbour.
  */
 export const ROWING_BANDS = [
-  { name: 'Recovery', power: 45, hrr: 65 },
-  { name: 'UT2', power: 60, hrr: 70 },
-  { name: 'UT1', power: 70, hrr: 80 },
-  { name: 'AT', power: 80, hrr: 85 },
-  { name: 'TR', power: 105, hrr: 95 },
-  { name: 'AN', power: null, hrr: null } // open-ended top band
+  { name: 'Recovery', fast: 21, slow: null, hrPct: 65, rate: '≤18 spm' }, // fast end exclusive
+  { name: 'UT2', fast: 14, slow: 21, hrPct: 75, rate: '18–20 spm' },
+  { name: 'UT1', fast: 9, slow: 13, hrPct: 80, rate: '20–22 spm' },
+  { name: 'AT', fast: 4, slow: 8, hrPct: 85, rate: '22–24 spm' },
+  { name: 'TR', fast: -1, slow: 3, hrPct: 95, rate: '24–28 spm' },
+  { name: 'AN', fast: null, slow: -4, hrPct: null, rate: '30+ spm' } // open-ended top band
 ] as const
+
+/** Typical stroke rate per band, e.g. '18–20 spm'. Guidance, not hard limits. */
+export const ROWING_BAND_RATES: Record<string, string> = Object.fromEntries(
+  ROWING_BANDS.map((b) => [b.name, b.rate])
+)
 
 export interface RowingZone {
   name: string
@@ -89,19 +99,135 @@ export function isRowingSportProfile(types: string[] | null | undefined): boolea
   return (types || []).some((t) => isRowingWorkoutType(t))
 }
 
-/** Power zones (W) from 2k average watts. */
-export function rowingPowerZones(twoKWatts: number): RowingZone[] {
-  const uppers = ROWING_BANDS.slice(0, -1).map((b) => Math.round((twoKWatts * b.power!) / 100))
+/** Power zones (W) from the 2k average split (s/500m). */
+export function rowingPowerZonesFromSplit(twoKSplitSec: number): RowingZone[] {
+  const uppers = ROWING_BANDS.slice(0, -1).map(
+    (b, i) => Math.round(splitToWatts(twoKSplitSec + b.fast!)!) - (i === 0 ? 1 : 0)
+  )
   return tile(uppers, 2000)
 }
 
-/** HR zones (bpm) from max and resting HR via heart-rate reserve. */
-export function rowingHrZones(maxHr: number, restingHr: number): RowingZone[] {
-  const reserve = maxHr - restingHr
-  const uppers = ROWING_BANDS.slice(0, -1).map((b) =>
-    Math.round(restingHr + (reserve * b.hrr!) / 100)
-  )
+/** Power zones (W) from 2k average watts. */
+export function rowingPowerZones(twoKWatts: number): RowingZone[] {
+  return rowingPowerZonesFromSplit(wattsToSplit(twoKWatts)!)
+}
+
+/** HR zones (bpm) as % of max HR. The 2nd param is ignored (legacy resting HR). */
+export function rowingHrZones(maxHr: number, _legacyRestingHr?: number | null): RowingZone[] {
+  const uppers = ROWING_BANDS.slice(0, -1).map((b) => Math.round((maxHr * b.hrPct!) / 100))
   return tile(uppers, maxHr)
+}
+
+/** True only for a full rowing zone set: every ROWING_BANDS name with numeric min/max (not cycling Z1–Z7 or []). */
+export function isRowingZoneSet(zones: unknown): zones is RowingZone[] {
+  return (
+    Array.isArray(zones) &&
+    ROWING_BANDS.every((b) =>
+      zones.some((z) => z?.name === b.name && Number.isFinite(z?.min) && Number.isFinite(z?.max))
+    )
+  )
+}
+
+/**
+ * Rowing zones for prompts: saved sets when they are real rowing zones, else power from the 2k
+ * (twoKSec = 2k time) and HR from max HR; null when neither is available.
+ */
+export function resolveRowingZones(input: {
+  powerZones?: unknown
+  hrZones?: unknown
+  twoKSec?: number | null
+  maxHr?: number | null
+}): {
+  powerZones: RowingZone[] | null
+  hrZones: RowingZone[] | null
+  powerSaved: boolean
+  hrSaved: boolean
+} {
+  const powerSaved = isRowingZoneSet(input.powerZones)
+  const hrSaved = isRowingZoneSet(input.hrZones)
+  const { twoKSec, maxHr } = input
+  return {
+    powerZones: powerSaved
+      ? (input.powerZones as RowingZone[])
+      : twoKSec && twoKSec > 0
+        ? rowingPowerZonesFromSplit(twoKSec / 4)
+        : null,
+    hrZones: hrSaved
+      ? (input.hrZones as RowingZone[])
+      : maxHr && maxHr > 0
+        ? rowingHrZones(maxHr)
+        : null,
+    powerSaved,
+    hrSaved
+  }
+}
+
+/** Paul's Law inverse: 2k split from a split held over `meters` (≈5 s/500m per doubling). */
+export function predict2kSplit(splitSec: number, meters: number): number {
+  return splitSec - 5 * Math.log2(meters / 2000)
+}
+
+export const ROWING_ZONE_WINDOWS = [
+  { id: '6w', label: '6 weeks', days: 42 },
+  { id: '6m', label: '6 months', days: 182 },
+  { id: '12m', label: '12 months', days: 365 },
+  { id: 'all', label: 'All time', days: null }
+] as const
+
+export type RowingZoneWindow = '6w' | '6m' | '12m' | 'all'
+
+/**
+ * One display row per band (split fast–slow, watts, stroke rate, HR); '—' when missing.
+ * Open ends use the neighbouring band's edge: Recovery "slower than / under", AN "faster than / over".
+ */
+export function rowingZoneRows(
+  powerZones?: RowingZone[] | null,
+  hrZones?: RowingZone[] | null
+): Array<{ name: string; split: string; watts: string; rate: string; hr: string }> {
+  const last = ROWING_BANDS.length - 1
+  return ROWING_BANDS.map((band, i) => {
+    const p = powerZones?.find((z) => z.name === band.name)
+    const h = hrZones?.find((z) => z.name === band.name)
+    const s = (w: number) => formatSplit(wattsToSplit(w), false)
+    let split = '—'
+    let watts = '—'
+    if (p) {
+      if (i === 0) {
+        split = `slower than ${s(p.max + 1)}`
+        watts = `under ${p.max + 1} W`
+      } else if (i === last) {
+        split = `faster than ${s(p.min - 1)}`
+        watts = `over ${p.min - 1} W`
+      } else {
+        split = `${s(p.max)}–${s(p.min)}`
+        watts = `${p.min}–${p.max} W`
+      }
+    }
+    const hr = !h
+      ? '—'
+      : i === 0
+        ? `under ${h.max + 1}`
+        : i === last
+          ? `${h.min}+`
+          : `${h.min}–${h.max}`
+    return { name: band.name, split, watts, rate: band.rate.replace(' spm', ''), hr }
+  })
+}
+
+/** Prompt lines, e.g. "UT2: 1:51.0–1:58.0 /500m · 213–256 W · 18–20 spm · HR 129–148 bpm". */
+export function formatRowingZoneLines(
+  powerZones?: RowingZone[] | null,
+  hrZones?: RowingZone[] | null
+): string[] {
+  return rowingZoneRows(powerZones, hrZones).map((r) => {
+    const parts = [
+      r.split !== '—' && `${r.split} /500m`,
+      r.watts !== '—' && r.watts,
+      `${r.rate} spm`,
+      r.hr !== '—' && `HR ${r.hr} bpm`
+    ].filter(Boolean)
+    return `${r.name}: ${parts.join(' · ')}`
+  })
 }
 
 /**
@@ -160,7 +286,7 @@ export function rowingZoneLine(z: { name: string; min: number; max: number }): s
 
 /**
  * Threshold watts for a rowing session: the rowing profile's FTP, else 80% of 2k average watts
- * (the top of the AT band, see ROWING_BANDS), else null so the caller uses the account FTP.
+ * (the conventional threshold estimate), else null so the caller uses the account FTP.
  */
 export function rowingThresholdWatts(
   settings: { ftp?: number | null; zoneConfiguration?: any } | null | undefined

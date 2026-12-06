@@ -64,7 +64,8 @@ import {
   formatSplit,
   isRowingSportProfile,
   isRowingWorkoutType,
-  rowingZoneLine,
+  formatRowingZoneLines,
+  resolveRowingZones,
   splitToWatts
 } from '../shared/rowing'
 
@@ -735,20 +736,39 @@ ${projectedMetrics
     if (activeProfile) {
       zoneDefinitions += `**Applicable Zones for ${primaryPlannedWorkout?.type || 'Today'} (Profile: ${activeProfile.name}):**\n`
 
-      if (activeProfile.hrZones && Array.isArray(activeProfile.hrZones)) {
-        zoneDefinitions += '*Heart Rate Zones:*\n'
-        activeProfile.hrZones.forEach((z: any) => {
-          zoneDefinitions += `- ${z.name}: ${z.min}-${z.max} bpm\n`
+      if (activeIsRowing) {
+        const rz = resolveRowingZones({
+          powerZones: activeProfile.powerZones,
+          hrZones: activeProfile.hrZones,
+          twoKSec: (activeProfile.zoneConfiguration as any)?.rowing2kSec,
+          maxHr: activeProfile.maxHr
         })
-      }
+        if (rz.powerZones || rz.hrZones) {
+          zoneDefinitions += `*Athlete's rowing zones (split /500m · watts · stroke rate · HR; ${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}) — prescribe with these:*\n`
+          formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((l) => {
+            zoneDefinitions += `- ${l}\n`
+          })
+        }
+        if (!rz.hrSaved && Array.isArray(activeProfile.hrZones) && activeProfile.hrZones.length) {
+          zoneDefinitions += '*Heart Rate Zones:*\n'
+          activeProfile.hrZones.forEach((z: any) => {
+            zoneDefinitions += `- ${z.name}: ${z.min}-${z.max} bpm\n`
+          })
+        }
+      } else {
+        if (activeProfile.hrZones && Array.isArray(activeProfile.hrZones)) {
+          zoneDefinitions += '*Heart Rate Zones:*\n'
+          activeProfile.hrZones.forEach((z: any) => {
+            zoneDefinitions += `- ${z.name}: ${z.min}-${z.max} bpm\n`
+          })
+        }
 
-      if (activeProfile.powerZones && Array.isArray(activeProfile.powerZones)) {
-        zoneDefinitions += '*Power Zones:*\n'
-        activeProfile.powerZones.forEach((z: any) => {
-          zoneDefinitions += activeIsRowing
-            ? `- ${rowingZoneLine(z)}\n`
-            : `- ${z.name}: ${z.min}-${z.max} Watts\n`
-        })
+        if (activeProfile.powerZones && Array.isArray(activeProfile.powerZones)) {
+          zoneDefinitions += '*Power Zones:*\n'
+          activeProfile.powerZones.forEach((z: any) => {
+            zoneDefinitions += `- ${z.name}: ${z.min}-${z.max} Watts\n`
+          })
+        }
       }
 
       if (activeProfile.lthr) {

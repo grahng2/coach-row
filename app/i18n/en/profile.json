@@ -418,6 +418,7 @@
   "sports_form_profile_name_placeholder": "e.g. Indoor Rowing (Concept2)",
   "sports_form_resting_hr": "Resting HR",
   "sports_form_resting_hr_help": "Activity-specific resting HR if different from global.",
+  "sports_form_rowing_2k_help": "e.g. 7:00.0. Power zones are split offsets from your 2k split; HR zones are % of max HR.",
   "sports_form_spikes": "Power Spikes %",
   "sports_form_spikes_help": "Data points exceeding FTP by this % will be filtered.",
   "sports_form_threshold_pace": "Threshold Pace",

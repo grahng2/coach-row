@@ -113,7 +113,17 @@ export async function loadRowingGoalContext(userId: string, timezone: string, to
   const isRower = !!rowingProfile || tests.length > 0 || rows.length > 0
 
   const lines = [
-    buildRowingAthleteContext({ twoKSec, tests }, { includeChatTools: false }).trimEnd()
+    buildRowingAthleteContext(
+      {
+        twoKSec,
+        powerZones: (rowingProfile?.powerZones as any) ?? null,
+        hrZones: (rowingProfile?.hrZones as any) ?? null,
+        maxHr:
+          rowingProfile?.maxHr ?? (sportSettings as any[]).find((s) => s.isDefault)?.maxHr ?? null,
+        tests
+      },
+      { includeChatTools: false }
+    ).trimEnd()
   ]
   if (tests.length) {
     lines.push('- Test history (newest first):')

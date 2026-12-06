@@ -336,7 +336,15 @@ ${profile.planning_context?.opportunities?.length ? `Opportunities: ${profile.pl
   const [sportSettings, rowingTests] = await Promise.all([
     prisma.sportSettings.findMany({
       where: { userId },
-      select: { types: true, ftp: true, zoneConfiguration: true }
+      select: {
+        types: true,
+        isDefault: true,
+        ftp: true,
+        maxHr: true,
+        zoneConfiguration: true,
+        powerZones: true,
+        hrZones: true
+      }
     }),
     rowingTestService.list(userId).catch(() => [])
   ])
@@ -347,6 +355,13 @@ ${profile.planning_context?.opportunities?.length ? `Opportunities: ${profile.pl
   const rowingContext = athleteRows
     ? buildRowingPlanningContext({
         twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+        powerZones: (rowingProfile?.powerZones as any) ?? null,
+        hrZones: (rowingProfile?.hrZones as any) ?? null,
+        maxHr:
+          rowingProfile?.maxHr ??
+          sportSettings.find((s) => s.isDefault)?.maxHr ??
+          user?.maxHr ??
+          null,
         thresholdWatts: rowingProfile?.ftp ?? null,
         tests: rowingTests
       })

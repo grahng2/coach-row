@@ -8,7 +8,12 @@
  * drifted apart (CW-392).
  */
 import { formatUserDate } from '../date'
-import { isRowingWorkoutType } from '../../../shared/rowing'
+import {
+  formatRowingZoneLines,
+  resolveRowingZones,
+  isRowingSportProfile,
+  isRowingWorkoutType
+} from '../../../shared/rowing'
 import { ROWING_COACH_GUIDANCE, buildRowingMetricsSection } from '../rowing-coach-context'
 import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 import {
@@ -1237,6 +1242,22 @@ export function buildWorkoutAnalysisPrompt(
 
       sportSettings.powerZones.forEach((z: any) => {
         zoneDefinitions += `  - ${z.name}: ${z.min}-${z.max} W\n`
+      })
+    }
+
+    const rz =
+      isRowingWorkoutType(workoutType) && isRowingSportProfile(sportSettings.types)
+        ? resolveRowingZones({
+            powerZones: sportSettings.powerZones,
+            hrZones: sportSettings.hrZones,
+            twoKSec: sportSettings.zoneConfiguration?.rowing2kSec,
+            maxHr: sportSettings.maxHr
+          })
+        : null
+    if (rz && (rz.powerZones || rz.hrZones)) {
+      zoneDefinitions += `- **Athlete's Rowing Zones** (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge this row's intensity against these: split, watts, stroke rate, HR):\n`
+      formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+        zoneDefinitions += `  - ${line}\n`
       })
     }
   }

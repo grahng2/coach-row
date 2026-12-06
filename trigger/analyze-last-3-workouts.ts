@@ -17,12 +17,11 @@ import {
   formatPromptDistance
 } from '../server/utils/ai-prompt-format'
 import { buildReportAnalysisSchema } from '../server/utils/services/report-analysis-schema'
-import {
-  buildRowingMetricsSection,
-  formatRowingPowerZone
-} from '../server/utils/rowing-coach-context'
+import { buildRowingMetricsSection } from '../server/utils/rowing-coach-context'
 import {
   averageSplit,
+  formatRowingZoneLines,
+  resolveRowingZones,
   formatSplit,
   isRowingSportProfile,
   isRowingWorkoutType
@@ -79,7 +78,29 @@ USER PROFILE:
 - W/kg: ${user?.ftp && user?.weight ? (user.ftp / user.weight).toFixed(2) : 'Unknown'}
 `
 
-  if (sportSettings) {
+  const resolved =
+    rowing && sportSettings && isRowingSportProfile(sportSettings.types)
+      ? resolveRowingZones({
+          powerZones: sportSettings.powerZones,
+          hrZones: sportSettings.hrZones,
+          twoKSec: sportSettings.zoneConfiguration?.rowing2kSec,
+          maxHr: sportSettings.maxHr ?? user?.maxHr
+        })
+      : null
+  const rz = resolved && (resolved.powerZones || resolved.hrZones) ? resolved : null
+
+  if (rz) {
+    prompt += `\nAthlete's Rowing Zones (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge intensity against these: split, watts, stroke rate, HR):\n`
+    formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+      prompt += `- ${line}\n`
+    })
+    if (!rz.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
+      prompt += '\nHeart Rate Zones:\n'
+      sportSettings.hrZones.forEach((z: any) => {
+        prompt += `- ${z.name}: ${z.min}-${z.max} bpm\n`
+      })
+    }
+  } else if (sportSettings) {
     if (sportSettings.hrZones && Array.isArray(sportSettings.hrZones)) {
       prompt += '\nHeart Rate Zones:\n'
       sportSettings.hrZones.forEach((z: any) => {
@@ -89,7 +110,7 @@ USER PROFILE:
     if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       prompt += '\nPower Zones:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        prompt += `- ${rowing && isRowingSportProfile(sportSettings.types) ? formatRowingPowerZone(z) : `${z.name}: ${z.min}-${z.max} W`}\n`
+        prompt += `- ${z.name}: ${z.min}-${z.max} W\n`
       })
     }
   }

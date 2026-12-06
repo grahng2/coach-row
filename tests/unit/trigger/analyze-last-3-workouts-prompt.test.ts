@@ -59,6 +59,15 @@ describe('convertStructuredToMarkdown', () => {
   })
 })
 
+const SAVED_ROWING_ZONES = [
+  { name: 'Recovery', min: 0, max: 99 },
+  { name: 'UT2', min: 100, max: 150 },
+  { name: 'UT1', min: 151, max: 200 },
+  { name: 'AT', min: 201, max: 250 },
+  { name: 'TR', min: 251, max: 299 },
+  { name: 'AN', min: 300, max: 2000 }
+]
+
 describe('buildAnalysisPrompt (rowing)', () => {
   it('uses a rowing coach and lists split, watts and stroke rate per session', () => {
     const workouts = [
@@ -80,7 +89,7 @@ describe('buildAnalysisPrompt (rowing)', () => {
       {
         types: ['Rowing'],
         zoneConfiguration: { rowing2kSec: 420 },
-        powerZones: [{ name: 'UT2', min: 100, max: 150 }]
+        powerZones: SAVED_ROWING_ZONES
       }
     )
 
@@ -93,6 +102,29 @@ describe('buildAnalysisPrompt (rowing)', () => {
     expect(prompt).toContain('Average Split: 2:05.0 /500m')
     expect(prompt).toContain('Average Power: 180 W')
     expect(prompt).toContain('Average Stroke Rate: 19 spm')
-    expect(prompt).toMatch(/UT2: 100-150 W \(\d:\d\d\.\d–\d:\d\d\.\d \/500m\)/)
+    expect(prompt).toContain("Athlete's Rowing Zones (saved power zones;")
+    expect(prompt).toMatch(/UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · 100–150 W · 18–20 spm/)
+  })
+
+  it('derives zones from the 2k for a new rowing profile and keeps non-rowing HR zones', () => {
+    const prompt = buildAnalysisPrompt(
+      [{ title: 'UT2 erg', type: 'Rowing', date: new Date('2026-12-03'), durationSec: 3600 }],
+      { language: 'English', maxHr: 190 },
+      'UTC',
+      {
+        types: ['Rowing'],
+        zoneConfiguration: { rowing2kSec: 420 },
+        powerZones: [],
+        hrZones: [{ name: 'Z1', min: 0, max: 130 }]
+      }
+    )
+
+    expect(prompt).toContain(
+      "Athlete's Rowing Zones (power derived from the 2k, HR derived from max HR;"
+    )
+    expect(prompt).toMatch(
+      /UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · \d+–\d+ W · 18–20 spm · HR \d+–\d+ bpm/
+    )
+    expect(prompt).toContain('Heart Rate Zones:\n- Z1: 0-130 bpm')
   })
 })

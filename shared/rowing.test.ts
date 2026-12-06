@@ -15,8 +15,16 @@ import {
   isRowingWorkoutType,
   parseDuration,
   rowingTestSplit,
+  formatRowingZoneLines,
+  predict2kSplit,
+  ROWING_BAND_RATES,
+  ROWING_ZONE_WINDOWS,
   rowingHrZones,
+  isRowingZoneSet,
+  resolveRowingZones,
   rowingPowerZones,
+  rowingPowerZonesFromSplit,
+  rowingZoneRows,
   rowingThresholdWatts,
   rowingZoneLine,
   speedToSplit,
@@ -54,24 +62,78 @@ describe('rowing units', () => {
 })
 
 describe('rowing zones', () => {
-  it('builds contiguous power bands from 2k watts', () => {
-    // 2k in 7:00 (1:45.0 /500m) ≈ 302 W
-    const zones = rowingPowerZones(300)
+  it('builds contiguous power bands from 2k watts (split offsets)', () => {
+    // 2k in 7:00 (1:45.0 /500m) ≈ 302 W; UT2 = 1:59.0–2:06.0
+    const zones = rowingPowerZones(splitToWatts(105)!)
     expect(zones.map((z) => z.name)).toEqual(['Recovery', 'UT2', 'UT1', 'AT', 'TR', 'AN'])
-    expect(zones[1]).toEqual({ name: 'UT2', min: 136, max: 180 }) // 45–60%
-    expect(zones[3]).toEqual({ name: 'AT', min: 211, max: 240 }) // 70–80%
-    expect(zones[4]).toEqual({ name: 'TR', min: 241, max: 315 }) // 80–105%
-    expect(zones[5]).toEqual({ name: 'AN', min: 316, max: 2000 })
+    expect(wattsToSplit(zones[1]!.max)).toBeCloseTo(119, 0)
+    expect(wattsToSplit(zones[1]!.min)).toBeCloseTo(126, 0)
+    expect(zones[5]!.max).toBe(2000)
     for (let i = 1; i < zones.length; i++) expect(zones[i]!.min).toBe(zones[i - 1]!.max + 1)
   })
 
-  it('builds Karvonen HR bands from max and resting HR', () => {
-    // reserve 140: UT2 tops at 50 + 0.70*140 = 148
-    const zones = rowingHrZones(190, 50)
-    expect(zones[0]).toEqual({ name: 'Recovery', min: 0, max: 141 })
-    expect(zones[1]).toEqual({ name: 'UT2', min: 142, max: 148 })
-    expect(zones[4]).toEqual({ name: 'TR', min: 170, max: 183 })
-    expect(zones[5]).toEqual({ name: 'AN', min: 184, max: 190 })
+  it('matches the reference athlete: 2k 6:28 (1:37.0) and max HR 197', () => {
+    const p = rowingPowerZonesFromSplit(97)
+    const split = (w: number) => wattsToSplit(w)!
+    const near = (actual: number, expected: number) =>
+      expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1)
+    near(split(p[1]!.max), 111) // UT2 1:51–1:58
+    near(split(p[1]!.min), 118)
+    near(split(p[2]!.max), 106) // UT1 1:46–~1:51
+    near(split(p[2]!.min), 111)
+    near(split(p[3]!.max), 101) // AT 1:41–~1:46
+    near(split(p[3]!.min), 106)
+    near(split(p[4]!.max), 96) // TR 1:36–~1:41
+    near(split(p[4]!.min), 101)
+    near(split(p[5]!.min), 96) // AN faster than ~1:36
+
+    const hr = rowingHrZones(197)
+    const close = (actual: number, expected: number) =>
+      expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2)
+    close(hr[1]!.max, 148)
+    close(hr[2]!.max, 158)
+    close(hr[3]!.max, 167)
+    close(hr[4]!.max, 187)
+    expect(hr[5]).toEqual({ name: 'AN', min: 188, max: 197 })
+    // legacy resting-HR arg is ignored
+    expect(rowingHrZones(197, 50)).toEqual(hr)
+  })
+
+  it('formats zone rows and prompt lines', () => {
+    const rows = rowingZoneRows(rowingPowerZonesFromSplit(97), rowingHrZones(197))
+    expect(rows[1]).toEqual({
+      name: 'UT2',
+      split: '1:51.0–1:58.0',
+      watts: '213–256 W',
+      rate: '18–20',
+      hr: '129–148'
+    })
+    expect(rows[0]).toMatchObject({
+      split: 'slower than 1:58.0',
+      watts: 'under 213 W',
+      hr: 'under 129'
+    })
+    expect(rows[5]).toMatchObject({ split: 'faster than 1:36.0', watts: 'over 396 W', hr: '188+' })
+    expect(rowingZoneRows(null, null)[2]).toEqual({
+      name: 'UT1',
+      split: '—',
+      watts: '—',
+      rate: '20–22',
+      hr: '—'
+    })
+
+    const lines = formatRowingZoneLines(rowingPowerZonesFromSplit(97), rowingHrZones(197))
+    expect(lines[1]).toBe('UT2: 1:51.0–1:58.0 /500m · 213–256 W · 18–20 spm · HR 129–148 bpm')
+    expect(formatRowingZoneLines(rowingPowerZonesFromSplit(97))[1]).toBe(
+      'UT2: 1:51.0–1:58.0 /500m · 213–256 W · 18–20 spm'
+    )
+    expect(ROWING_BAND_RATES.AN).toBe('30+ spm')
+    expect(ROWING_ZONE_WINDOWS.map((w) => w.id)).toEqual(['6w', '6m', '12m', 'all'])
+  })
+
+  it("predicts the 2k split with Paul's Law", () => {
+    expect(predict2kSplit(105, 5000)).toBeCloseTo(98.4, 1) // 5k at 1:45 -> ~1:38.4
+    expect(predict2kSplit(100, 2000)).toBe(100)
   })
 
   it('recognises rowing sport profiles', () => {
@@ -197,5 +259,49 @@ describe('formatRowingPbDetail', () => {
     expect(formatRowingPbDetail('ROW_FOO', 420, 's')).toBeNull()
     expect(formatRowingPbDetail('ROW_2K', 0, 's')).toBeNull()
     expect(formatRowingPbDetail('ROW_POWER_1M', 0, 'W')).toBe('N/A')
+  })
+})
+
+describe('resolveRowingZones', () => {
+  const cycling = [1, 2, 3, 4, 5, 6, 7].map((i) => ({
+    name: `Z${i}`,
+    min: i * 10,
+    max: i * 10 + 9
+  }))
+  const rowing = rowingPowerZonesFromSplit(97)
+  const hr = rowingHrZones(197)
+
+  it('recognises only full rowing zone sets', () => {
+    expect(isRowingZoneSet(rowing)).toBe(true)
+    expect(isRowingZoneSet(cycling)).toBe(false)
+    expect(isRowingZoneSet([])).toBe(false)
+    expect(isRowingZoneSet(null)).toBe(false)
+    expect(isRowingZoneSet(rowing.slice(1))).toBe(false)
+    expect(isRowingZoneSet(rowing.map((z) => ({ ...z, max: String(z.max) })))).toBe(false)
+  })
+
+  it('uses saved rowing sets', () => {
+    expect(
+      resolveRowingZones({ powerZones: rowing, hrZones: hr, twoKSec: 400, maxHr: 180 })
+    ).toEqual({
+      powerZones: rowing,
+      hrZones: hr,
+      powerSaved: true,
+      hrSaved: true
+    })
+  })
+
+  it('falls back to the 2k and max HR for cycling or empty sets', () => {
+    const r = resolveRowingZones({ powerZones: [], hrZones: cycling, twoKSec: 388, maxHr: 197 })
+    expect(r).toEqual({ powerZones: rowing, hrZones: hr, powerSaved: false, hrSaved: false })
+  })
+
+  it('returns null without saved zones, 2k or max HR', () => {
+    expect(resolveRowingZones({ powerZones: cycling, twoKSec: 0, maxHr: null })).toEqual({
+      powerZones: null,
+      hrZones: null,
+      powerSaved: false,
+      hrSaved: false
+    })
   })
 })

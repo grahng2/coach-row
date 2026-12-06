@@ -96,6 +96,15 @@ describe('buildPlanAdherencePrompt', () => {
   })
 })
 
+const SAVED_ROWING_ZONES = [
+  { name: 'Recovery', min: 0, max: 99 },
+  { name: 'UT2', min: 100, max: 150 },
+  { name: 'UT1', min: 151, max: 200 },
+  { name: 'AT', min: 201, max: 250 },
+  { name: 'TR', min: 251, max: 299 },
+  { name: 'AN', min: 300, max: 2000 }
+]
+
 describe('buildPlanAdherencePrompt (rowing)', () => {
   it('expresses rowing intensity as split and watts with stroke rate in spm', () => {
     const prompt = buildPlanAdherencePrompt(
@@ -113,10 +122,7 @@ describe('buildPlanAdherencePrompt (rowing)', () => {
       {
         types: ['Rowing'],
         zoneConfiguration: { rowing2kSec: 420 },
-        powerZones: [
-          { name: 'Recovery', min: 0, max: 100 },
-          { name: 'AN', min: 300, max: 2000 }
-        ]
+        powerZones: SAVED_ROWING_ZONES
       }
     )
 
@@ -125,9 +131,38 @@ describe('buildPlanAdherencePrompt (rowing)', () => {
     expect(prompt).toContain('Avg Cadence: 20spm')
     expect(prompt).toContain('Athlete 2k Test: 7:00.0')
     expect(prompt).toContain('+/- 2 spm')
-    expect(prompt).toMatch(/Recovery: 0-100 W \(slower than \d:\d\d\.\d \/500m\)/)
+    expect(prompt).toContain("Athlete's Rowing Zones** (saved power zones;")
+    expect(prompt).toMatch(/Recovery: slower than \d:\d\d\.\d \/500m · under 100 W · ≤18 spm/)
     expect(prompt).toContain('How to write (plain coach)')
     expect(prompt).toContain('at most 3')
-    expect(prompt).toMatch(/AN: 300-2000 W \(faster than \d:\d\d\.\d \/500m\)/)
+    expect(prompt).toMatch(/AN: faster than \d:\d\d\.\d \/500m · over 299 W · 30\+ spm/)
+  })
+
+  it('derives power zones from the 2k when none are saved and keeps non-rowing HR zones', () => {
+    const prompt = buildPlanAdherencePrompt(
+      { type: 'Rowing', durationSec: 1800, user: { language: 'English' }, rawJson: {} },
+      { title: 'UT2 30min', type: 'Rowing', durationSec: 1800, structuredWorkout: null },
+      {
+        types: ['Rowing'],
+        zoneConfiguration: { rowing2kSec: 420 },
+        powerZones: [],
+        hrZones: [{ name: 'Z1', min: 0, max: 130 }]
+      }
+    )
+
+    expect(prompt).toContain("Athlete's Rowing Zones** (power derived from the 2k;")
+    expect(prompt).toMatch(/UT2: \d:\d\d\.\d–\d:\d\d\.\d \/500m · \d+–\d+ W · 18–20 spm/)
+    expect(prompt).toContain('- Z1: 0-130 bpm')
+    expect(prompt).not.toContain('**Power Zones**')
+  })
+
+  it('omits the rowing block when there is no 2k, no max HR and no saved zones', () => {
+    const prompt = buildPlanAdherencePrompt(
+      { type: 'Rowing', durationSec: 1800, user: { language: 'English' }, rawJson: {} },
+      { title: 'UT2 30min', type: 'Rowing', durationSec: 1800, structuredWorkout: null },
+      { types: ['Rowing'], powerZones: [], hrZones: [] }
+    )
+
+    expect(prompt).not.toContain("Athlete's Rowing Zones")
   })
 })

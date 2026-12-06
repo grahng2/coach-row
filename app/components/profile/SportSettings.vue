@@ -524,7 +524,15 @@
                     class="p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg"
                   >
                     <template v-if="editingIndex === index">
-                      <UFormField label="2k test time" help="e.g. 7:00.0 — sets rowing zones">
+                      <UFormField
+                        label="2k test time"
+                        :help="
+                          t(
+                            'sports_form_rowing_2k_help',
+                            'e.g. 7:00.0. Power zones are split offsets from your 2k split; HR zones are % of max HR.'
+                          )
+                        "
+                      >
                         <UInput
                           :model-value="formatRowing2k(editForm)"
                           placeholder="7:00.0"
@@ -853,12 +861,6 @@
                           type="number"
                           size="xs"
                           class="w-full"
-                          @update:model-value="
-                            () => {
-                              if (isRowingSportProfile(editForm.types))
-                                handleThresholdChange('hr', 'edit')
-                            }
-                          "
                         />
                       </UFormField>
                     </template>
@@ -1721,7 +1723,7 @@
     isRowingWorkoutType,
     isRowingSportProfile,
     rowingHrZones,
-    rowingPowerZones,
+    rowingPowerZonesFromSplit,
     splitToWatts
   } from '#shared/rowing'
 
@@ -2351,11 +2353,11 @@
     if (isRowingSportProfile(form.types)) {
       const twoK = rowing2kSec(form)
       if (type === 'power' && twoK) {
-        form.powerZones = rowingPowerZones(Math.round(splitToWatts(twoK / 4) || 0))
+        form.powerZones = rowingPowerZonesFromSplit(twoK / 4)
         return
       }
-      if (type === 'hr' && form.maxHr && form.restingHr) {
-        form.hrZones = rowingHrZones(form.maxHr, form.restingHr)
+      if (type === 'hr' && form.maxHr) {
+        form.hrZones = rowingHrZones(form.maxHr)
         return
       }
     }
@@ -2658,10 +2660,14 @@
         appliedAny = true
       }
 
-      if (workoutDetectApply.value.recalculatePowerZones && updated.ftp) {
+      const rowing = isRowingSportProfile(updated.types)
+      // Rowing power zones come from the 2k split, not FTP.
+      if (workoutDetectApply.value.recalculatePowerZones && updated.ftp && !rowing) {
         updated.powerZones = buildPowerZonesFromFtp(updated.ftp)
       }
-      if (workoutDetectApply.value.recalculateHrZones && (updated.lthr || updated.maxHr)) {
+      if (workoutDetectApply.value.recalculateHrZones && rowing && updated.maxHr) {
+        updated.hrZones = rowingHrZones(updated.maxHr)
+      } else if (workoutDetectApply.value.recalculateHrZones && (updated.lthr || updated.maxHr)) {
         updated.hrZones = buildHrZonesFromThreshold(updated.lthr, updated.maxHr)
       }
 

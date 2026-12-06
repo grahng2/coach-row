@@ -3,8 +3,7 @@ import { refreshRowingGoalProgress } from './rowingGoalService'
 import {
   ROWING_TESTS,
   isRowingSportProfile,
-  rowingPowerZones,
-  splitToWatts
+  rowingPowerZonesFromSplit
 } from '../../../shared/rowing'
 
 const TEST_TYPES = ROWING_TESTS.map((t) => t.type)
@@ -67,7 +66,6 @@ export const rowingTestService = {
 
   async apply2kToProfiles(userId: string, twoKSec: number) {
     const profiles = await prisma.sportSettings.findMany({ where: { userId } })
-    const watts = Math.round(splitToWatts(twoKSec / 4) || 0)
     let count = 0
     for (const profile of profiles.filter((p) => isRowingSportProfile(p.types))) {
       const zoneConfiguration = {
@@ -76,7 +74,7 @@ export const rowingTestService = {
       }
       await prisma.sportSettings.update({
         where: { id: profile.id },
-        data: { zoneConfiguration, powerZones: rowingPowerZones(watts) as any }
+        data: { zoneConfiguration, powerZones: rowingPowerZonesFromSplit(twoKSec / 4) as any }
       })
       count++
     }

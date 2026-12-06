@@ -13,11 +13,13 @@ import {
   formatActualIntervalsForPrompt,
   getActualIntervalsSourceForAnalysis
 } from '../server/utils/workout-analysis-facts'
+import { buildRowingMetricsSection } from '../server/utils/rowing-coach-context'
 import {
-  buildRowingMetricsSection,
-  formatRowingPowerZone
-} from '../server/utils/rowing-coach-context'
-import { isRowingSportProfile, isRowingWorkoutType } from '../shared/rowing'
+  formatRowingZoneLines,
+  resolveRowingZones,
+  isRowingSportProfile,
+  isRowingWorkoutType
+} from '../shared/rowing'
 import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 
 interface AdherenceAnalysis {
@@ -95,7 +97,16 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
     }
   }).adherence
   const rowing = isRowingWorkoutType(workout.type || plan.type)
-  const rowingZones = rowing && isRowingSportProfile(sportSettings?.types)
+  const resolved =
+    rowing && isRowingSportProfile(sportSettings?.types)
+      ? resolveRowingZones({
+          powerZones: sportSettings.powerZones,
+          hrZones: sportSettings.hrZones,
+          twoKSec: sportSettings.zoneConfiguration?.rowing2kSec,
+          maxHr: sportSettings.maxHr
+        })
+      : null
+  const rz = resolved && (resolved.powerZones || resolved.hrZones) ? resolved : null
   const cadenceUnit = rowing ? 'spm' : 'rpm'
   const actualIntervalsSourceLabel =
     actualIntervalsSource === 'detected'
@@ -110,17 +121,23 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
     if (sportSettings.ftp) zoneDefinitions += `      - **FTP**: ${sportSettings.ftp} W\n`
     if (sportSettings.lthr) zoneDefinitions += `      - **LTHR**: ${sportSettings.lthr} bpm\n`
 
-    if (sportSettings.hrZones && Array.isArray(sportSettings.hrZones)) {
+    if (rz) {
+      zoneDefinitions += `      - **Athlete's Rowing Zones** (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge intensity against these: split, watts, stroke rate, HR):\n`
+      formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+        zoneDefinitions += `        - ${line}\n`
+      })
+    }
+    if (!rz?.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
       zoneDefinitions += '      - **Heart Rate Zones**:\n'
       sportSettings.hrZones.forEach((z: any) => {
         zoneDefinitions += `        - ${z.name}: ${z.min}-${z.max} bpm\n`
       })
     }
 
-    if (sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
+    if (!rz && sportSettings.powerZones && Array.isArray(sportSettings.powerZones)) {
       zoneDefinitions += '      - **Power Zones**:\n'
       sportSettings.powerZones.forEach((z: any) => {
-        zoneDefinitions += `        - ${rowingZones ? formatRowingPowerZone(z) : `${z.name}: ${z.min}-${z.max} W`}\n`
+        zoneDefinitions += `        - ${z.name}: ${z.min}-${z.max} W\n`
       })
     }
   }

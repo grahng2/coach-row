@@ -3,27 +3,16 @@ import type { TargetFormatPolicy } from '../../server/utils/workout-target-forma
 import type { TargetPolicy } from '../../server/utils/workout-target-policy'
 import { formatCompactTargetingBlock } from './workout-targeting'
 import {
-  ROWING_BANDS,
   formatRowingPace,
+  formatRowingZoneLines,
   formatSplit,
   isRowingWorkoutType,
-  splitToWatts,
-  wattsToSplit
+  resolveRowingZones
 } from '../../shared/rowing'
 
 const AI_CONTEXT_MAX_CHARS = 500
 const AI_CONTEXT_SKIP_IF_DESCRIPTION_CHARS = 120
 const CORRECTIVE_DRAFT_JSON_MAX_CHARS = 12_000
-
-// Typical stroke-rate caps per band (spm).
-const ROWING_BAND_RATES: Record<string, string> = {
-  Recovery: '16-18',
-  UT2: '18-20',
-  UT1: '20-22',
-  AT: '22-26',
-  TR: '26-32',
-  AN: '32+'
-}
 
 function rowing2kSec(sportSettings: any): number | null {
   const sec = Number(sportSettings?.zoneConfiguration?.rowing2kSec)
@@ -44,27 +33,22 @@ export function buildPowerReferenceLine(
 }
 
 /**
- * Rowing band table from the 2k: watts, split /500m and stroke rate per band.
+ * Rowing band table: split /500m, watts, stroke rate and HR per band, from the saved rowing
+ * zones (cycling zones on a rowing profile are ignored), else power from the 2k and HR from max HR.
  * Rowing power targets are absolute watts from this table (not % of FTP).
  */
 export function buildRowingBandTable(sportSettings: any): string {
   const twoK = rowing2kSec(sportSettings)
-  if (!twoK) return ''
-  const twoKWatts = splitToWatts(twoK / 4)!
-  const w = (pct: number) => Math.round((twoKWatts * pct) / 100)
-  const s = (watts: number) => formatSplit(wattsToSplit(watts), false)
-  const rows = ROWING_BANDS.map((band, i) => {
-    const lo = i > 0 ? w(ROWING_BANDS[i - 1]!.power!) + 1 : null
-    const hi = band.power ? w(band.power) : null
-    const range =
-      lo === null
-        ? `<=${hi} W (${s(hi!)} /500m or slower)`
-        : hi === null
-          ? `>=${lo} W (${s(lo)} /500m or faster)`
-          : `${lo}-${hi} W (${s(lo)}-${s(hi)} /500m)`
-    return `- ${band.name}: ${range}, ${ROWING_BAND_RATES[band.name]} spm`
+  const { powerZones, hrZones, powerSaved } = resolveRowingZones({
+    powerZones: sportSettings?.powerZones,
+    hrZones: sportSettings?.hrZones,
+    twoKSec: twoK,
+    maxHr: sportSettings?.maxHr
   })
-  return `Rowing bands (from 2k ${formatSplit(twoK, false)}, ${Math.round(twoKWatts)} W):\n${rows.join('\n')}`
+  if (!powerZones) return ''
+  const source = powerSaved ? 'saved training zones' : `from 2k ${formatSplit(twoK, false)}`
+  const lines = formatRowingZoneLines(powerZones, hrZones)
+  return `Rowing bands (${source}):\n${lines.map((l) => `- ${l}`).join('\n')}`
 }
 
 export type StructureContextProfile = 'minimal' | 'standard' | 'rich'
