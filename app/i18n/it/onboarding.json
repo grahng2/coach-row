@@ -16,7 +16,7 @@
   "strava_description": "Importa attività, segmenti e dati di allenamento social.",
   "strava_disabled": "L'integrazione con Strava è temporaneamente non disponibile",
   "wahoo_description": "Sincronizza allenamenti e piani con il tuo dispositivo ELEMNT.",
-  "welcome_description": "Il tuo coach di endurance basato sull'IA è pronto. Connetti le tue app di allenamento per ricevere approfondimenti personalizzati, analisi del recupero e consigli quotidiani.",
+  "welcome_description": "Il tuo coach di canottaggio basato sull'IA è pronto. Collega il tuo Concept2 Logbook e le tue app di allenamento per ricevere analisi di split e potenza, approfondimenti sul recupero e consigli quotidiani.",
   "welcome_title": "Benvenuto in Coach Row",
   "what_is_intervals": "Cos'è Intervals.icu?",
   "whoop_description": "Sincronizza i punteggi di recupero, le prestazioni del sonno e le tendenze HRV.",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "Visualizza insight",
   "setup_progress_retry_sync": "Riprova la sincronizzazione",
   "setup_progress_connect_apps": "Connetti app",
-  "setup_progress_data_summary": "Finora sono stati trovati {workouts} allenamenti e {wellness} registrazioni sul benessere."
+  "setup_progress_data_summary": "Finora sono stati trovati {workouts} allenamenti e {wellness} registrazioni sul benessere.",
+  "concept2_title": "Collega il tuo Concept2 Logbook",
+  "concept2_description": "Importa le tue sessioni all'ergometro dal Concept2 Logbook: RowErg, SkiErg e BikeErg, con split, colpi al minuto e intervalli. Il tuo coach di canottaggio inizia qui.",
+  "concept2_connected": "Concept2 Logbook collegato",
+  "what_is_concept2": "Che cos'è il Concept2 Logbook?",
+  "provider_connected": "Collegato",
+  "garmin_personal_description": "Importa attività, sonno, HRV, stress e passi con una chiave API personale Garmin.",
+  "intervals_optional_description": "Sincronizza il calendario di allenamento, gli allenamenti pianificati e le attività."
 }

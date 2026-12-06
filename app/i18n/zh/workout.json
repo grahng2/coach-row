@@ -46,7 +46,7 @@
   "impact_source_label": "数据来源：",
   "impact_source_local": "该数据根据您的锻炼强度在本地计算得出。",
   "impact_tsb_desc": "TSB（表格）：简单来说就是 CTL - ATL。TSB 为正值表示您已达到减量状态，并已准备好迎接巅峰表现。",
-  "impact_tss_desc": "TSS（训练压力评分）：衡量骑行带来的生理消耗。100 分大致相当于以你的阈值功率（FTP）骑行 1 小时。",
+  "impact_tss_desc": "TSS（训练压力评分）：衡量一次训练带来的生理消耗。100 分大致相当于以你的阈值功率（FTP）训练 1 小时。",
   "legend_plan": "计划",
   "level_up_desc": "根据您本次训练的表现，您的{label}有所提升。更新阈值可确保您的训练区间和压力统计数据保持准确。",
   "level_up_detected": "{sport} 检测到升级",

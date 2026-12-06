@@ -59,5 +59,19 @@
   "recovery_kind_daily_checkin": "Daily check-ins",
   "recovery_load_error_title": "Failed to load recovery history",
   "recovery_load_error_desc": "Recovery context could not be loaded.",
-  "recovery_retry": "Retry"
+  "recovery_retry": "Retry",
+  "summary_no_data": "No HRV, resting HR or sleep data in this period yet.",
+  "summary_rhr": "Resting HR",
+  "summary_not_enough": "not enough days to compare yet",
+  "summary_rhr_steady": "about usual",
+  "summary_rhr_lower": "{n} bpm lower than usual",
+  "summary_rhr_higher": "{n} bpm higher than usual",
+  "summary_hrv_steady": "steady",
+  "summary_hrv_higher": "{n}% higher than usual",
+  "summary_hrv_lower": "{n}% lower than usual",
+  "summary_sleep": "Sleep",
+  "summary_sleep_steady": "about usual",
+  "summary_sleep_more": "{n} min more than usual",
+  "summary_sleep_less": "{n} min less than usual",
+  "daily_log": "Daily log"
 }

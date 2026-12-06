@@ -209,7 +209,7 @@
   "danger_modal_clear_future_body": "Weet je het zeker? Dit verwijdert ALLE toekomstige geplande trainingen uit je schema EN verwijdert ze uit Intervals.icu.",
   "danger_modal_clear_future_desc": "Bevestig het verwijderen van toekomstige trainingssessies.",
   "danger_modal_clear_future_title": "Toekomstig schema wissen",
-  "danger_modal_clear_past_body": "Weet je het zeker? Dit verwijdert ALLE geplande workouts uit het verleden die NIET zijn voltooid. Dit heeft alleen invloed op workouts die worden beheerd door CoachWatts.",
+  "danger_modal_clear_past_body": "Weet je het zeker? Dit verwijdert ALLE geplande workouts uit het verleden die NIET zijn voltooid. Dit heeft alleen invloed op workouts die worden beheerd door Coach Row.",
   "danger_modal_clear_past_desc": "Bevestig het verwijderen van niet-voltooide eerdere trainingssessies.",
   "danger_modal_clear_past_title": "Verleden schema wissen",
   "danger_modal_delete_account_body": "Al je gegevens, inclusief trainingen, statistieken en rapporten, worden definitief verwijderd.",

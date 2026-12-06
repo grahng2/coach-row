@@ -209,7 +209,7 @@
   "danger_modal_clear_future_body": "Êtes-vous sûr ? Cela supprimera TOUTES les séances d'entraînement futures prévues de votre calendrier ET les retirera d'Intervals.icu.",
   "danger_modal_clear_future_desc": "Confirmez la suppression des sessions de formation à venir.",
   "danger_modal_clear_future_title": "Effacer le planning à venir",
-  "danger_modal_clear_past_body": "Êtes-vous sûr ? Cela supprimera TOUTES les séances d'entraînement passées prévues qui n'ont PAS été terminées. Cela n'affecte que les séances d'entraînement gérées par CoachWatts.",
+  "danger_modal_clear_past_body": "Êtes-vous sûr ? Cela supprimera TOUTES les séances d'entraînement passées prévues qui n'ont PAS été terminées. Cela n'affecte que les séances d'entraînement gérées par Coach Row.",
   "danger_modal_clear_past_desc": "Confirmez la suppression des sessions de formation passées non terminées.",
   "danger_modal_clear_past_title": "Effacer le planning passé",
   "danger_modal_delete_account_body": "Toutes vos données, y compris les entraînements, les mesures et les rapports, seront supprimées de manière permanente.",

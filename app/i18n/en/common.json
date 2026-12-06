@@ -264,5 +264,9 @@
   "navigation_settings_title": "Settings",
   "navigation_todays_wellness": "Today's Wellness",
   "navigation_training_plan": "Training Plan",
-  "navigation_workouts": "Workouts"
+  "navigation_workouts": "Workouts",
+  "retry": "Retry",
+  "sync_syncing": "Syncing…",
+  "sync_now": "Sync now",
+  "sync_last_synced": "Last synced {when}"
 }

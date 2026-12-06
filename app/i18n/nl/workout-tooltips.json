@@ -1,6 +1,6 @@
 {
   "aerobic_decoupling": "Aerobe ontkoppeling (Pw:HR): Meet hoeveel je hartslag stijgt ten opzichte van het vermogen gedurende de sessie. Minder dan 5% duidt meestal op een goed uithoudingsvermogen.",
-  "average_cadence": "Het gemiddelde aantal pedaalomwentelingen per minuut (RPM).",
+  "average_cadence": "Gemiddelde cadans: slagfrequentie in slagen per minuut (spm) bij roeien, pedaalomwentelingen per minuut (rpm) bij fietsen.",
   "avg_hr": "Gemiddelde hartslag: Het gemiddelde aantal hartslagen per minuut.",
   "avg_power": "Gemiddeld vermogen: Het gemiddelde vermogen in watt.",
   "avg_temperature": "De gemiddelde omgevingstemperatuur tijdens de activiteit.",
@@ -12,9 +12,9 @@
   "form_tsb": "Training Stress Balance: Conditie (CTL) min Vermoeidheid (ATL). Positieve waarden duiden op frisheid; negatieve waarden duiden op opgebouwde vermoeidheid.",
   "ftp_at_time": "Functional Threshold Power: Je geschatte maximale volhoudbare vermogen gedurende één uur ten tijde van deze workout.",
   "hr_load": "Hartslagbelasting: Een maatstaf voor de trainingsbelasting die specifiek gebaseerd is op de duur en intensiteitszones van de hartslag.",
-  "indoor_trainer": "Geeft aan of de activiteit is geregistreerd op een indoortrainer.",
+  "indoor_trainer": "Geeft aan of de activiteit binnen is geregistreerd (roeimachine of fietstrainer).",
   "lr_balance": "Links/Rechts vermogensbalans: De procentuele verdeling van het totale vermogen dat door elk been wordt geleverd.",
-  "max_cadence": "De hoogste geregistreerde trapfrequentie.",
+  "max_cadence": "De hoogst geregistreerde cadans (slagfrequentie in spm bij roeien, rpm bij fietsen).",
   "max_hr": "De hoogste hartslag geregistreerd tijdens de sessie.",
   "max_power": "Het hoogst geregistreerde vermogen (meestal gedurende 1 seconde).",
   "norm_power": "Genormaliseerd vermogen (NP): Een schatting van het vermogen dat je had kunnen volhouden voor dezelfde fysiologische kosten als je inspanning perfect constant was geweest. Het houdt rekening met de extra fysiologische kosten van pieken met een hoge intensiteit.",
@@ -27,7 +27,7 @@
   "trimp": "Training Impulse: Een score die de trainingsbelasting kwantificeert op basis van hartslagzones en duur.",
   "tss_load": "Training Stress Score: Een score gebaseerd op duur en intensiteit ten opzichte van je FTP. 100 TSS is ongeveer 1 uur op je maximale volgehouden inspanning.",
   "variability_index": "VI: De verhouding tussen Normalized Power en Gemiddeld Vermogen. Een VI van 1,0 betekent een gelijkmatig tempo (zoals een tijdrit); hogere waarden (bijv. 1,2+) duiden op een 'grillige' of variabele inspanning.",
-  "w_bal_depletion": "De maximale hoeveelheid anaerobe arbeidscapaciteit (W') verbruikt tijdens de zwaarste inspanning van de rit. Geeft aan hoe diep je bent gegaan.",
+  "w_bal_depletion": "De maximale hoeveelheid anaerobe arbeidscapaciteit (W') verbruikt tijdens de zwaarste inspanning van de training. Geeft aan hoe diep je bent gegaan.",
   "w_prime": "Anaerobe arbeidscapaciteit: De totale hoeveelheid energie die beschikbaar is boven het kritisch vermogen (FTP) vóór uitputting.",
   "weighted_avg_power": "Vergelijkbaar met Normalized Power, waarbij meer gewicht wordt toegekend aan inspanningen met een hogere intensiteit.",
   "work_above_ftp": "De totale hoeveelheid mechanische arbeid (energie) verbruikt bij intensiteiten boven je FTP. Een belangrijke indicator van anaerobe bijdrage."

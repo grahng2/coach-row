@@ -36,7 +36,7 @@
   "strava_description": "Import activities, segments, and social training data.",
   "strava_disabled": "Strava integration is temporarily unavailable",
   "wahoo_description": "Sync workouts and plans with your ELEMNT device.",
-  "welcome_description": "Your AI-powered endurance coach is ready. Connect your training apps to get personalized insights, recovery analysis, and daily recommendations.",
+  "welcome_description": "Your AI rowing coach is ready. Connect your Concept2 Logbook and training apps to get split and power analysis, recovery insights, and daily recommendations.",
   "welcome_title": "Welcome to Coach Row",
   "what_is_intervals": "What is Intervals.icu?",
   "whoop_description": "Sync recovery scores, sleep performance, and HRV trends.",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "View insight",
   "setup_progress_retry_sync": "Retry sync",
   "setup_progress_connect_apps": "Connect apps",
-  "setup_progress_data_summary": "Found {workouts} workouts and {wellness} wellness records so far."
+  "setup_progress_data_summary": "Found {workouts} workouts and {wellness} wellness records so far.",
+  "concept2_title": "Connect your Concept2 Logbook",
+  "concept2_description": "Import your erg sessions from the Concept2 Logbook: RowErg, SkiErg and BikeErg, with splits, stroke rate and intervals. Your rowing coach starts here.",
+  "concept2_connected": "Concept2 Logbook connected",
+  "what_is_concept2": "What is the Concept2 Logbook?",
+  "provider_connected": "Connected",
+  "garmin_personal_description": "Import activities, sleep, HRV, stress and steps with a Garmin personal API key.",
+  "intervals_optional_description": "Sync your training calendar, planned workouts and activities."
 }

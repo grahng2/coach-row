@@ -16,7 +16,7 @@
   "strava_description": "Aktivitäten, Segmente und soziale Trainingsdaten importieren.",
   "strava_disabled": "Strava-Integration ist vorübergehend nicht verfügbar",
   "wahoo_description": "Synchronisiere Workouts und Pläne mit deinem ELEMNT-Gerät.",
-  "welcome_description": "Dein KI-gestützter Ausdauertrainer ist bereit. Verknüpfe deine Trainings-Apps, um personalisierte Einblicke, Erholungsanalysen und tägliche Empfehlungen zu erhalten.",
+  "welcome_description": "Dein KI-Rudercoach ist bereit. Verbinde dein Concept2 Logbook und deine Trainings-Apps für Split- und Leistungsanalysen, Erholungseinblicke und tägliche Empfehlungen.",
   "welcome_title": "Willkommen bei Coach Row",
   "what_is_intervals": "Was ist Intervals.icu?",
   "whoop_description": "Synchronisiere Erholungswerte, Schlafleistung und HRV-Trends.",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "Einblick ansehen",
   "setup_progress_retry_sync": "Synchronisierung wiederholen",
   "setup_progress_connect_apps": "Apps verbinden",
-  "setup_progress_data_summary": "Bisher wurden {workouts} Trainings und {wellness} Gesundheitsdatensätze gefunden."
+  "setup_progress_data_summary": "Bisher wurden {workouts} Trainings und {wellness} Gesundheitsdatensätze gefunden.",
+  "concept2_title": "Verbinde dein Concept2 Logbook",
+  "concept2_description": "Importiere deine Ergometer-Einheiten aus dem Concept2 Logbook: RowErg, SkiErg und BikeErg, mit Splits, Schlagfrequenz und Intervallen. Hier beginnt dein Rudercoach.",
+  "concept2_connected": "Concept2 Logbook verbunden",
+  "what_is_concept2": "Was ist das Concept2 Logbook?",
+  "provider_connected": "Verbunden",
+  "garmin_personal_description": "Importiere Aktivitäten, Schlaf, HRV, Stress und Schritte mit einem persönlichen Garmin-API-Schlüssel.",
+  "intervals_optional_description": "Synchronisiere deinen Trainingskalender, geplante Workouts und Aktivitäten."
 }

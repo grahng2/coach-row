@@ -32,7 +32,7 @@
   "controls_table_columns_title": "Name",
   "controls_table_columns_trainingLoad": "Training Load",
   "controls_table_columns_trimp": "TRIMP",
-  "controls_table_columns_tss": "TSS",
+  "controls_table_columns_tss": "Load",
   "controls_table_columns_type": "Type",
   "controls_table_columns_weightedAvgWatts": "Weighted Power",
   "controls_today": "Today",
@@ -71,5 +71,6 @@
   "events_edit_title": "Edit Event",
   "events_add_title": "Add New Event",
   "events_edit_desc": "Update event details.",
-  "events_add_desc": "Create a new race or event record."
+  "events_add_desc": "Create a new race or event record.",
+  "navbar_tasks": "Tasks"
 }

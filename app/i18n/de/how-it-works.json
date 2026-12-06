@@ -2,7 +2,7 @@
   "description": "Wir zeigen dir nicht nur Diagramme. Wir erfassen deine gesamte digitale Physiologie, analysieren die verborgenen Muster und entwickeln eine Coaching-Strategie, die Training und Ernährung beinhaltet.",
   "headline": "Von Rohdaten zur Goldmedaillen-Strategie",
   "label": "DER PROZESS",
-  "step1_desc": "Verbinde deine Trainings- und Ernährungs-Apps. Wir führen Strava, Whoop, Garmin, Yazio und mehr in einer Performance-Timeline zusammen.",
+  "step1_desc": "Verbinde deine Trainings- und Ernährungs-Apps. Wir führen Concept2 Logbook, Strava, Whoop, Garmin, Yazio und mehr in einer Performance-Timeline zusammen.",
   "step1_title": "Daten verbinden",
   "step2_desc": "Unsere KI modelliert Ermüdung, Erholung und Energieverfügbarkeit, damit Sie sehen, was Standard-Diagramme übersehen.",
   "step2_status": "Status: Tiefe Erschöpfung erkannt",
@@ -12,6 +12,6 @@
   "step3_status2": "Wiederherstellung: Ausgewogen",
   "step3_title": "Betankung planen",
   "step4_desc": "Erhalte spezifische Handlungsempfehlungen für Training und Ernährung. Erfahre, ob du vor deiner nächsten Schlüsseleinheit pushen, regenerieren oder auftanken solltest.",
-  "step4_quote": "\"Zu wenig Energie für Schwellentraining. 60 g Kohlenhydrate 90 Min. vor der Fahrt hinzufügen.\"",
+  "step4_quote": "\"Zu wenig Energie für Schwellentraining. 60 g Kohlenhydrate 90 Min. vor dem Rudern hinzufügen.\"",
   "step4_title": "Täglich ausführen"
 }

@@ -410,7 +410,7 @@
   "sports_form_pmax": "Pmax (Watt)",
   "sports_form_pmax_help": "Die maximale Leistung, die du für 1 Sekunde erbringen kannst.",
   "sports_form_profile_name": "Profilname",
-  "sports_form_profile_name_placeholder": "z. B. Rennradfahren",
+  "sports_form_profile_name_placeholder": "z. B. Indoor-Rudern (Concept2)",
   "sports_form_resting_hr": "Ruhepuls",
   "sports_form_resting_hr_help": "Aktivitätsspezifischer Ruhepuls, falls abweichend vom globalen Wert.",
   "sports_form_spikes": "Power-Spikes %",

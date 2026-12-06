@@ -16,7 +16,7 @@
   "strava_description": "Tevékenységek, szegmensek és közösségi edzésadatok importálása.",
   "strava_disabled": "A Strava integráció átmenetileg nem elérhető",
   "wahoo_description": "Edzések és tervek szinkronizálása ELEMNT készülékével.",
-  "welcome_description": "Az AI-alapú állóképességi edződ készen áll. Csatlakoztasd edzőalkalmazásaidat a személyre szabott elemzésekhez, a regenerációs elemzésekhez és a napi ajánlásokhoz.",
+  "welcome_description": "Az MI-alapú evezőedződ készen áll. Csatlakoztasd a Concept2 Logbookot és az edzőalkalmazásaidat a részidő- és teljesítményelemzésekhez, a regenerációs elemzésekhez és a napi ajánlásokhoz.",
   "welcome_title": "Üdvözöljük a Coach Row-nál!",
   "what_is_intervals": "Mi az az Intervals.icu?",
   "whoop_description": "Szinkronizálja a regenerálódási pontszámokat, az alvási teljesítményt és a HRV-trendeket.",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "Elemzés megtekintése",
   "setup_progress_retry_sync": "Szinkronizálás újrapróbálása",
   "setup_progress_connect_apps": "Alkalmazások csatlakoztatása",
-  "setup_progress_data_summary": "Eddig {workouts} edzést és {wellness} állapotadatot találtunk."
+  "setup_progress_data_summary": "Eddig {workouts} edzést és {wellness} állapotadatot találtunk.",
+  "concept2_title": "Csatlakoztasd a Concept2 Logbookodat",
+  "concept2_description": "Importáld az ergométeres edzéseidet a Concept2 Logbookból: RowErg, SkiErg és BikeErg, részidőkkel, csapásszámmal és intervallumokkal. Az evezőedződ itt kezdődik.",
+  "concept2_connected": "Concept2 Logbook csatlakoztatva",
+  "what_is_concept2": "Mi az a Concept2 Logbook?",
+  "provider_connected": "Csatlakoztatva",
+  "garmin_personal_description": "Importálj tevékenységeket, alvást, HRV-t, stresszt és lépésszámot egy személyes Garmin API-kulccsal.",
+  "intervals_optional_description": "Szinkronizáld az edzésnaptáradat, a tervezett edzéseket és a tevékenységeket."
 }

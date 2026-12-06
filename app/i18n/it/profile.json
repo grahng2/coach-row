@@ -412,7 +412,7 @@
   "sports_form_pmax": "Pmax (Watt)",
   "sports_form_pmax_help": "La potenza massima che puoi generare per 1 secondo.",
   "sports_form_profile_name": "Nome profilo",
-  "sports_form_profile_name_placeholder": "es. Ciclismo su strada",
+  "sports_form_profile_name_placeholder": "es. Canottaggio indoor (Concept2)",
   "sports_form_resting_hr": "FC a riposo",
   "sports_form_resting_hr_help": "FC a riposo specifica per l'attività se diversa dalla globale.",
   "sports_form_spikes": "Picchi di potenza %",

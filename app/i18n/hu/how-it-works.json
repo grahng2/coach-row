@@ -2,7 +2,7 @@
   "description": "Nem csak grafikonokat mutatunk. Az edzés-, regenerációs és táplálkozási adataid összefüggéseit elemezve személyre szabott edzés- és frissítési stratégiát készítünk.",
   "headline": "A nyers adatoktól a célba érésig",
   "label": "A FOLYAMAT",
-  "step1_desc": "Kapcsold össze edzés- és táplálkozási alkalmazásaidat. A Strava, a WHOOP, a Garmin, a Yazio és további szolgáltatások adatait egyetlen teljesítmény-idővonalon egyesítjük.",
+  "step1_desc": "Kapcsold össze edzés- és táplálkozási alkalmazásaidat. A Concept2 Logbook, Strava, a WHOOP, a Garmin, a Yazio és további szolgáltatások adatait egyetlen teljesítmény-idővonalon egyesítjük.",
   "step1_title": "Kapcsold össze az adataidat",
   "step2_desc": "AI-rendszerünk a fáradtságot, a regenerációt és az elérhető energiaszintet is modellezi, így olyan összefüggéseket is megmutat, amelyeket a hagyományos grafikonok nem.",
   "step2_status": "Állapot: jelentős fáradtság észlelhető",

@@ -209,7 +209,7 @@
   "danger_modal_clear_future_body": "Sei sicuro? Questo eliminerà TUTTI gli allenamenti futuri pianificati dal tuo programma E li rimuoverà da Intervals.icu.",
   "danger_modal_clear_future_desc": "Conferma la rimozione delle prossime sessioni di formazione.",
   "danger_modal_clear_future_title": "Svuota programma futuro",
-  "danger_modal_clear_past_body": "Sei sicuro? Questo eliminerà TUTTI gli allenamenti pianificati passati che NON sono stati completati. Questo riguarda solo gli allenamenti gestiti da CoachWatts.",
+  "danger_modal_clear_past_body": "Sei sicuro? Questo eliminerà TUTTI gli allenamenti pianificati passati che NON sono stati completati. Questo riguarda solo gli allenamenti gestiti da Coach Row.",
   "danger_modal_clear_past_desc": "Conferma la rimozione delle sessioni di formazione passate non completate.",
   "danger_modal_clear_past_title": "Svuota programma passato",
   "danger_modal_delete_account_body": "Tutti i tuoi dati, inclusi allenamenti, metriche e report, saranno eliminati permanentemente.",

@@ -46,7 +46,7 @@
   "impact_source_label": "Adatforrás:",
   "impact_source_local": "Ezeket az adatokat helyileg számítjuk ki az edzésed intenzitása alapján.",
   "impact_tsb_desc": "TSB (Forma): Egyszerűen CTL - ATL. A pozitív TSB azt jelzi, hogy kipihent és készen áll a csúcsteljesítményre.",
-  "impact_tss_desc": "TSS (Training Stress Score): Egy kerékpározás élettani terhelését méri. 100 pont nagyjából 1 óra küszöbteljesítményen (FTP) végzett tekerésnek felel meg.",
+  "impact_tss_desc": "TSS (Training Stress Score): Egy edzés élettani terhelését méri. 100 pont nagyjából 1 óra küszöbteljesítményen (FTP) végzett munkának felel meg.",
   "legend_plan": "Tervezett",
   "level_up_desc": "Az ebben az edzésben nyújtott teljesítményed alapján a(z) {label} szinted javult. A küszöbérték frissítése biztosítja, hogy az edzészónáid és a terhelési statisztikáid pontosak maradjanak.",
   "level_up_detected": "{sport} szintlépés észlelve",

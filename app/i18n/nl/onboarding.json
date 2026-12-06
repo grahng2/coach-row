@@ -16,7 +16,7 @@
   "strava_description": "Importeer activiteiten, segmenten en sociale trainingsgegevens.",
   "strava_disabled": "Strava-integratie is tijdelijk onbeschikbaar",
   "wahoo_description": "Synchroniseer trainingen en schema's met je ELEMNT-toestel.",
-  "welcome_description": "Je AI-gestuurde endurancecoach is er klaar voor. Koppel je trainingsapps voor gepersonaliseerde inzichten, herstelanalyse en dagelijkse aanbevelingen.",
+  "welcome_description": "Je AI-roeicoach is er klaar voor. Koppel je Concept2 Logbook en trainingsapps voor split- en vermogensanalyse, herstelinzichten en dagelijkse aanbevelingen.",
   "welcome_title": "Welkom bij Coach Row",
   "what_is_intervals": "Wat is Intervals.icu?",
   "whoop_description": "Synchroniseer herstelscores, slaapprestaties en HRV-trends.",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "Inzicht bekijken",
   "setup_progress_retry_sync": "Opnieuw synchroniseren",
   "setup_progress_connect_apps": "Apps koppelen",
-  "setup_progress_data_summary": "Tot nu toe zijn {workouts} trainingen en {wellness} welzijnsgegevens gevonden."
+  "setup_progress_data_summary": "Tot nu toe zijn {workouts} trainingen en {wellness} welzijnsgegevens gevonden.",
+  "concept2_title": "Koppel je Concept2 Logbook",
+  "concept2_description": "Importeer je ergosessies uit het Concept2 Logbook: RowErg, SkiErg en BikeErg, met splits, slagfrequentie en intervallen. Hier begint je roeicoach.",
+  "concept2_connected": "Concept2 Logbook gekoppeld",
+  "what_is_concept2": "Wat is het Concept2 Logbook?",
+  "provider_connected": "Gekoppeld",
+  "garmin_personal_description": "Importeer activiteiten, slaap, HRV, stress en stappen met een persoonlijke Garmin API-sleutel.",
+  "intervals_optional_description": "Synchroniseer je trainingskalender, geplande workouts en activiteiten."
 }

@@ -16,8 +16,8 @@
   "strava_description": "アクティビティ、セグメント、ソーシャル トレーニング データをインポートします。",
   "strava_disabled": "Stravaとの統合は一時的に利用できません",
   "wahoo_description": "ワークアウトとプランをELEMNTデバイスと同期します。",
-  "welcome_description": "AI搭載の持久力コーチが準備完了。トレーニングアプリと連携して、パーソナライズされたインサイト、回復分析、そして毎日のアドバイスを入手できます。",
-  "welcome_title": "コーチ・ワッツへようこそ",
+  "welcome_description": "AIローイングコーチの準備が整いました。Concept2 Logbookとトレーニングアプリを連携して、スプリットとパワーの分析、回復のインサイト、毎日のアドバイスを入手しましょう。",
+  "welcome_title": "Coach Rowへようこそ",
   "what_is_intervals": "Intervals.icuとは何ですか？",
   "whoop_description": "回復スコア、睡眠パフォーマンス、HRV の傾向を同期します。",
   "whoop_disabled": "WHOOP統合は一時的に利用できません",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "インサイトを見る",
   "setup_progress_retry_sync": "同期を再試行",
   "setup_progress_connect_apps": "アプリを接続",
-  "setup_progress_data_summary": "現在までに{workouts}件のワークアウトと{wellness}件のウェルネス記録が見つかりました。"
+  "setup_progress_data_summary": "現在までに{workouts}件のワークアウトと{wellness}件のウェルネス記録が見つかりました。",
+  "concept2_title": "Concept2 Logbookを連携",
+  "concept2_description": "Concept2 LogbookからRowErg、SkiErg、BikeErgのエルゴセッションを、スプリット、ストロークレート、インターバル付きでインポートします。ローイングコーチはここから始まります。",
+  "concept2_connected": "Concept2 Logbook連携済み",
+  "what_is_concept2": "Concept2 Logbookとは？",
+  "provider_connected": "連携済み",
+  "garmin_personal_description": "GarminのパーソナルAPIキーで、アクティビティ、睡眠、HRV、ストレス、歩数をインポートします。",
+  "intervals_optional_description": "トレーニングカレンダー、予定ワークアウト、アクティビティを同期します。"
 }

@@ -46,7 +46,7 @@
   "impact_source_label": "Fuente de datos:",
   "impact_source_local": "Estos datos se calculan localmente en función de la intensidad de tu entrenamiento.",
   "impact_tsb_desc": "TSB (Forma): Simplemente CTL - ATL. Un TSB positivo indica que estás en forma y listo para alcanzar el máximo rendimiento.",
-  "impact_tss_desc": "TSS (Training Stress Score): mide el coste fisiológico de un recorrido. 100 puntos equivalen aproximadamente a 1 hora en tu umbral de potencia (FTP).",
+  "impact_tss_desc": "TSS (Training Stress Score): mide el coste fisiológico de una sesión. 100 puntos equivalen aproximadamente a 1 hora en tu umbral de potencia (FTP).",
   "legend_plan": "Planificado",
   "level_up_desc": "Según tu rendimiento en este entrenamiento, tu {label} ha mejorado. Actualizar tu umbral garantiza que tus zonas de entrenamiento y estadísticas de estrés se mantengan precisas.",
   "level_up_detected": "{sport} Subida de nivel detectada",

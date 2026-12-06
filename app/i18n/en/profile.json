@@ -415,7 +415,7 @@
   "sports_form_pmax": "Pmax (Watts)",
   "sports_form_pmax_help": "The maximum power you can generate for 1 second.",
   "sports_form_profile_name": "Profile Name",
-  "sports_form_profile_name_placeholder": "e.g. Road Cycling",
+  "sports_form_profile_name_placeholder": "e.g. Indoor Rowing (Concept2)",
   "sports_form_resting_hr": "Resting HR",
   "sports_form_resting_hr_help": "Activity-specific resting HR if different from global.",
   "sports_form_spikes": "Power Spikes %",

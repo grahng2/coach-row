@@ -16,8 +16,8 @@
   "strava_description": "导入活动、细分市场和社交培训数据。",
   "strava_disabled": "Strava 集成暂时不可用",
   "wahoo_description": "将锻炼计划和日程安排与您的 ELEMNT 设备同步。",
-  "welcome_description": "您的AI耐力教练已准备就绪。连接您的训练应用程序，即可获得个性化见解、恢复分析和每日建议。",
-  "welcome_title": "欢迎来到沃茨教练的频道",
+  "welcome_description": "您的AI赛艇教练已准备就绪。连接您的 Concept2 Logbook 和训练应用，即可获得分段配速与功率分析、恢复洞察和每日建议。",
+  "welcome_title": "欢迎来到 Coach Row",
   "what_is_intervals": "Intervals.icu是什么？",
   "whoop_description": "同步恢复评分、睡眠表现和 HRV 趋势。",
   "whoop_disabled": "WHOOP 集成暂时不可用",
@@ -70,5 +70,12 @@
   "setup_progress_view_insight": "查看洞察",
   "setup_progress_retry_sync": "重试同步",
   "setup_progress_connect_apps": "连接应用",
-  "setup_progress_data_summary": "目前已找到 {workouts} 次训练和 {wellness} 条健康记录。"
+  "setup_progress_data_summary": "目前已找到 {workouts} 次训练和 {wellness} 条健康记录。",
+  "concept2_title": "连接您的 Concept2 Logbook",
+  "concept2_description": "从 Concept2 Logbook 导入您的测功仪训练：RowErg、SkiErg 和 BikeErg，包含分段配速、桨频和间歇。您的赛艇教练从这里开始。",
+  "concept2_connected": "Concept2 Logbook 已连接",
+  "what_is_concept2": "什么是 Concept2 Logbook？",
+  "provider_connected": "已连接",
+  "garmin_personal_description": "使用 Garmin 个人 API 密钥导入活动、睡眠、HRV、压力和步数。",
+  "intervals_optional_description": "同步您的训练日历、计划训练和活动。"
 }
