@@ -1,5 +1,5 @@
 import { requireAdmin } from '../../../utils/auth-guard'
-import { webhookQueue, pingQueue, streamsQueue } from '../../../utils/queue'
+import { isQueueEnabled, webhookQueue, pingQueue, streamsQueue } from '../../../utils/queue'
 
 defineRouteMeta({
   openAPI: {
@@ -16,6 +16,10 @@ defineRouteMeta({
 
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
+
+  if (!isQueueEnabled()) {
+    return { queues: [], disabled: true, timestamp: new Date().toISOString() }
+  }
 
   const getQueueStats = async (queue: any, name: string) => {
     const counts = await queue.getJobCounts(

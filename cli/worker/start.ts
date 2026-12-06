@@ -15,7 +15,8 @@ import { logWebhookRequest, updateWebhookStatus } from '../../server/utils/webho
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../server/utils/db'
 import { webhookQueue, pingQueue, streamsQueue, mainTaskQueue } from '../../server/utils/queue'
-import { executeRegisteredTask, getRegisteredTaskIds } from '../../server/utils/task-registry'
+import { getRegisteredTaskIds } from '../../server/utils/task-registry'
+import { buildScheduledPayload, runTaskJob } from '../../server/utils/task-job-runner'
 import {
   ensureTaskHandlersRegistered,
   getLoadedTaskDefinitions,
@@ -24,7 +25,6 @@ import {
 import { getRedisRetryDelay, isRedisConnectionError } from '../../server/utils/redis-connection'
 import { formatErrorMessage } from '../../server/utils/log-format'
 import { dispatchTask, formatTaskRunId, getTaskDriver } from '../../server/utils/task-dispatcher'
-import { publishTaskRunUpdateEvent } from '../../server/utils/task-run-events'
 import { Command } from 'commander'
 import * as Sentry from '@sentry/node'
 
@@ -334,29 +334,6 @@ export const startCommand = new Command('start')
     const concurrency = parseInt(process.env.CW_WORKER_QUEUE_WEBHOOK_CONCURRENCY || '5')
     const streamConcurrency = parseInt(process.env.CW_WORKER_QUEUE_STREAM_CONCURRENCY || '2')
     let restartRequested = false
-    const taskConcurrencyByKey = new Map<string, { active: number; waiters: Array<() => void> }>()
-    const runWithConcurrencyKey = async <T>(
-      key: string | undefined,
-      limit: number,
-      work: () => Promise<T>
-    ) => {
-      if (!key) return work()
-
-      const state = taskConcurrencyByKey.get(key) || { active: 0, waiters: [] }
-      taskConcurrencyByKey.set(key, state)
-      if (state.active >= limit) {
-        await new Promise<void>((resolve) => state.waiters.push(resolve))
-      }
-      state.active++
-      try {
-        return await work()
-      } finally {
-        state.active--
-        state.waiters.shift()?.()
-        if (state.active === 0 && state.waiters.length === 0) taskConcurrencyByKey.delete(key)
-      }
-    }
-
     const requestRestart = (reason: string, error?: unknown) => {
       if (restartRequested) return
       restartRequested = true
@@ -1109,86 +1086,25 @@ export const startCommand = new Command('start')
         const taskId = job.name
         const scheduled = job.data?.schedule
         const payload = scheduled
-          ? {
-              scheduleId: scheduled.scheduleId,
-              type: 'DECLARATIVE',
-              timestamp: new Date(job.timestamp),
-              timezone: scheduled.timezone || 'UTC',
-              upcoming: []
-            }
+          ? buildScheduledPayload(scheduled, new Date(job.timestamp))
           : job.data?.payload
-        const options = job.data?.options || {}
-        const tags = Array.isArray(options.tags) ? options.tags : []
-        const userTag = tags.find(
-          (tag: unknown) => typeof tag === 'string' && tag.startsWith('user:')
-        )
-        const userId = typeof userTag === 'string' ? userTag.slice('user:'.length) : null
-        const runId = formatTaskRunId('redis', String(job.id))
         console.log(
           chalk.cyan(`[TaskJob ${job.id}]`) + ` Processing background task ${chalk.bold(taskId)}`
         )
-        if (userId) {
-          await publishTaskRunUpdateEvent(userId, taskId, runId, {
-            status: 'EXECUTING',
-            startedAt: new Date().toISOString(),
-            tags
-          }).catch((error) => console.warn('[TaskWorker] Failed to publish running event:', error))
-        }
-
-        try {
-          const queueScope = options.queueName
-            ? `${options.queueName}:${options.concurrencyKey || 'global'}`
-            : options.concurrencyKey
-          const concurrencyLimit = Math.max(1, Number(options.concurrencyLimit) || 5)
-          const abortController = new AbortController()
-          const maxDurationMs = Number(options.maxDuration) * 1000
-          const durationTimer = Number.isFinite(maxDurationMs)
-            ? setTimeout(() => abortController.abort(), maxDurationMs)
-            : undefined
-          const result = await runWithConcurrencyKey(queueScope, concurrencyLimit, () =>
-            executeRegisteredTask(taskId, payload, {
-              runId,
-              signal: abortController.signal,
-              attemptNumber: job.attemptsMade + 1,
-              maxAttempts: typeof job.opts.attempts === 'number' ? job.opts.attempts : 1
-            })
-          ).finally(() => {
-            if (durationTimer) clearTimeout(durationTimer)
-          })
-          const finishedAt = new Date().toISOString()
-          console.log(chalk.green(`[TaskJob ${job.id}] Completed task ${chalk.bold(taskId)}`))
-          if (userId) {
-            await publishTaskRunUpdateEvent(userId, taskId, runId, {
-              status: 'COMPLETED',
-              startedAt: job.processedOn
-                ? new Date(job.processedOn).toISOString()
-                : new Date(job.timestamp).toISOString(),
-              finishedAt,
-              output: result,
-              tags
-            }).catch((error) =>
-              console.warn('[TaskWorker] Failed to publish completion event:', error)
-            )
-          }
-          return result
-        } catch (error) {
-          const configuredAttempts = typeof job.opts.attempts === 'number' ? job.opts.attempts : 1
-          const isFinalAttempt = job.attemptsMade + 1 >= configuredAttempts
-          if (userId) {
-            await publishTaskRunUpdateEvent(userId, taskId, runId, {
-              status: isFinalAttempt ? 'FAILED' : 'REATTEMPTING',
-              startedAt: job.processedOn
-                ? new Date(job.processedOn).toISOString()
-                : new Date(job.timestamp).toISOString(),
-              ...(isFinalAttempt ? { finishedAt: new Date().toISOString() } : {}),
-              error: { message: error instanceof Error ? error.message : String(error) },
-              tags
-            }).catch((publishError) =>
-              console.warn('[TaskWorker] Failed to publish failure event:', publishError)
-            )
-          }
-          throw error
-        }
+        const result = await runTaskJob({
+          taskId,
+          runId: formatTaskRunId('redis', String(job.id)),
+          payload,
+          options: job.data?.options || {},
+          attemptNumber: job.attemptsMade + 1,
+          maxAttempts: typeof job.opts.attempts === 'number' ? job.opts.attempts : 1,
+          startedAt: () =>
+            job.processedOn
+              ? new Date(job.processedOn).toISOString()
+              : new Date(job.timestamp).toISOString()
+        })
+        console.log(chalk.green(`[TaskJob ${job.id}] Completed task ${chalk.bold(taskId)}`))
+        return result
       },
       { connection, concurrency: taskConcurrency }
     )

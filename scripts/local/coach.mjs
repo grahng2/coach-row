@@ -1,0 +1,592 @@
+#!/usr/bin/env node
+// Single-folder launcher: production build + embedded Postgres in ./data. No Docker, no Redis.
+// Usage: node scripts/local/coach.mjs start [--rebuild] [--open] | build | db | backup [file] | restore <file> | import-docker [--force]
+import { spawn, spawnSync } from 'node:child_process'
+import { randomBytes, randomUUID } from 'node:crypto'
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import net from 'node:net'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
+import EmbeddedPostgres from 'embedded-postgres'
+import pg from 'pg'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const DATA = join(ROOT, 'data')
+const PGDATA = join(DATA, 'postgres')
+const UPLOADS = join(DATA, 'uploads')
+const BACKUPS = join(DATA, 'backups')
+const SECRETS = join(DATA, 'secrets.json')
+const STAMP = join(DATA, '.build-stamp')
+const SERVER_ENTRY = join(ROOT, '.output', 'server', 'index.mjs')
+const DB_PORT = Number(process.env.COACH_DB_PORT || 5440)
+const APP_PORT = Number(process.env.COACH_PORT || 3099)
+const DB = { user: 'coach', password: 'coach', database: 'coach' }
+const DATABASE_URL = `postgresql://${DB.user}:${DB.password}@127.0.0.1:${DB_PORT}/${DB.database}`
+const SITE_URL = `http://localhost:${APP_PORT}`
+const DOCKER_CONTAINER = 'watts-postgres'
+const PG_IMAGE = 'postgres:16-alpine'
+const IS_WIN = process.platform === 'win32'
+const PG_MAJOR = 16 // embedded server version; pg_dump/pg_restore must match it
+
+class Fail extends Error {}
+const fail = (msg) => {
+  throw new Fail(msg)
+}
+const log = (msg) => console.log(`[coach] ${msg}`)
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+
+let db // EmbeddedPostgres instance started by us, if any (set before start() so a signal mid-start still stops it)
+const children = new Set() // running child processes, stopped on a signal before Postgres
+
+// ---------- signals ----------
+// SIGHUP = terminal window closed; Postgres treats SIGHUP as a reload, so we must stop it ourselves.
+// embedded-postgres registers exit-hook listeners on import that stop Postgres on SIGINT/SIGTERM in parallel with
+// everything else (so the app server could lose its DB mid-shutdown) and that print a notice on process.exit.
+// Replace them: on any signal, in any phase, stop children first, then Postgres, then exit.
+const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 }
+for (const e of ['SIGINT', 'SIGTERM', 'exit', 'beforeExit'])
+  for (const f of process.listeners(e)) if (f.name === 'bound exit') process.off(e, f)
+let shuttingDown = false
+for (const sig of Object.keys(SIGNALS)) process.on(sig, () => shutdown(sig))
+// Last resort (uncaught exception, process.exit elsewhere): don't leave Postgres running.
+process.on('exit', () => db?.process?.kill('SIGINT'))
+// After the window closes, writes to the dead tty fail with EIO; don't let that crash the shutdown.
+for (const s of [process.stdout, process.stderr]) s.on('error', () => {})
+
+async function shutdown(sig) {
+  if (shuttingDown) return
+  shuttingDown = true
+  log(`${sig} received, shutting down`)
+  // Nitro shuts down gracefully on SIGTERM/SIGINT; node's default for SIGHUP is an abrupt exit.
+  await Promise.all([...children].map((c) => stopChild(c, sig === 'SIGHUP' ? 'SIGTERM' : sig)))
+  await stopDb().catch((e) => console.error(`[coach] Stopping Postgres failed: ${e?.message || e}`))
+  process.exit(128 + SIGNALS[sig])
+}
+
+function stopChild(p, sig) {
+  if (p.exitCode !== null || p.signalCode !== null) return
+  return new Promise((r) => {
+    const t = setTimeout(() => p.kill('SIGKILL'), 10_000)
+    p.once('exit', () => (clearTimeout(t), r()))
+    p.kill(sig)
+  })
+}
+
+function track(p) {
+  children.add(p)
+  p.once('exit', () => children.delete(p))
+  return p
+}
+
+// ---------- helpers ----------
+
+function ensureDirs() {
+  for (const d of [DATA, UPLOADS, BACKUPS]) mkdirSync(d, { recursive: true })
+}
+
+function secrets() {
+  if (!existsSync(SECRETS)) {
+    const s = () => randomBytes(32).toString('hex')
+    writeFileSync(
+      SECRETS,
+      JSON.stringify(
+        { INTERNAL_API_TOKEN: s(), NUXT_AUTH_SECRET: s(), NUXT_SESSION_PASSWORD: s() },
+        null,
+        2
+      ),
+      { mode: 0o600 }
+    )
+  }
+  return JSON.parse(readFileSync(SECRETS, 'utf8'))
+}
+
+// true if something accepts connections on the port (IPv4 or IPv6 loopback)
+function portBusy(port) {
+  const probe = (host) =>
+    new Promise((res) => {
+      const s = net.connect({ port, host })
+      s.setTimeout(1000)
+      s.once('connect', () => (s.destroy(), res(true)))
+      s.once('error', () => res(false))
+      s.once('timeout', () => (s.destroy(), res(false)))
+    })
+  return Promise.all([probe('127.0.0.1'), probe('::1')]).then(([a, b]) => a || b)
+}
+
+function appEnv(email) {
+  const env = { ...process.env }
+  const envFile = join(ROOT, '.env')
+  if (existsSync(envFile)) {
+    for (const [k, v] of Object.entries(dotenv.parse(readFileSync(envFile))))
+      if (env[k] === undefined) env[k] = v
+  }
+  // '' rather than delete: nuxt build and server/utils/queue.ts load .env, which would refill undefined keys
+  for (const k of ['REDIS_URL', 'TRIGGER_SECRET_KEY', 'E2E_MODE', 'SENTRY_AUTH_TOKEN']) env[k] = ''
+  env.TASK_QUEUE_DRIVER = process.env.COACH_TASK_DRIVER || ''
+  Object.assign(env, secrets(), {
+    DATABASE_URL,
+    NODE_ENV: 'production',
+    PORT: String(APP_PORT),
+    NITRO_PORT: String(APP_PORT),
+    HOST: '127.0.0.1', // auth bypass is on: never listen beyond loopback
+    NITRO_HOST: '127.0.0.1',
+    NUXT_PUBLIC_SITE_URL: SITE_URL,
+    AUTH_ORIGIN: `${SITE_URL}/api/auth`,
+    NUXT_AUTH_ORIGIN: `${SITE_URL}/api/auth`,
+    LOCAL_UPLOADS: 'true',
+    LOCAL_UPLOADS_DIR: UPLOADS
+  })
+  if (email) {
+    Object.assign(env, {
+      AUTH_BYPASS_USER: email,
+      NUXT_PUBLIC_AUTH_BYPASS_ENABLED: 'true',
+      NUXT_PUBLIC_AUTH_BYPASS_USER: email,
+      NUXT_AUTH_BYPASS_ENABLED: 'true',
+      NUXT_AUTH_BYPASS_USER: email
+    })
+  }
+  return env
+}
+
+// Async (not spawnSync) so signals are handled while long steps (build, migrate, tar) run.
+function run(cmd, args, env, opts = {}) {
+  return new Promise((res, rej) => {
+    const p = track(spawn(cmd, args, { cwd: ROOT, env, stdio: 'inherit', ...opts }))
+    p.on('error', (e) => rej(new Fail(`${cmd} failed to start: ${e.message}`)))
+    p.on('close', (code, sig) =>
+      code === 0 ? res() : rej(new Fail(`${[cmd, ...args].join(' ')} failed (exit ${code ?? sig})`))
+    )
+  })
+}
+
+// ---------- database ----------
+
+async function startDb() {
+  ensureDirs()
+  if (await portBusy(DB_PORT))
+    fail(
+      `Port ${DB_PORT} is already in use (is Coach already running?). Stop it, or set COACH_DB_PORT. ` +
+        `A leftover Postgres can be stopped with: node_modules/@embedded-postgres/<platform>/native/bin/pg_ctl stop -D data/postgres -m fast`
+    )
+  const logs = []
+  const pgi = new EmbeddedPostgres({
+    databaseDir: PGDATA,
+    port: DB_PORT,
+    user: DB.user,
+    password: DB.password,
+    persistent: true,
+    // C locale: collation doesn't depend on the OS, so ./data/postgres stays valid when copied to another machine
+    initdbFlags: ['--encoding=UTF8', '--locale=C'],
+    postgresFlags: ['-c', 'listen_addresses=localhost'],
+    onLog: (m) => logs.push(String(m)),
+    onError: (m) => logs.push(String(m))
+  })
+  const fresh = !existsSync(join(PGDATA, 'PG_VERSION'))
+  if (fresh) {
+    log(`Creating database in ${PGDATA}`)
+    rmSync(PGDATA, { recursive: true, force: true })
+    await pgi.initialise()
+  }
+  db = pgi
+  try {
+    await pgi.start()
+  } catch {
+    fail(`Postgres failed to start:\n${logs.slice(-15).join('')}`)
+  }
+  if (fresh) await pgi.createDatabase(DB.database)
+  log(`Postgres running on 127.0.0.1:${DB_PORT}`)
+  return pgi
+}
+
+async function stopDb() {
+  if (!db) return
+  const d = db
+  db = undefined
+  const p = d.process
+  // Already exited (failed start, or Ctrl-C reached it directly): d.stop() would wait forever for 'exit'.
+  if (!p || p.exitCode !== null || p.signalCode !== null) return
+  const t = setTimeout(() => p.kill('SIGQUIT'), 30_000) // fast shutdown stuck: immediate shutdown
+  await d.stop()
+  clearTimeout(t)
+  log('Postgres stopped')
+}
+
+async function query(sql, params, database = DB.database) {
+  const c = new pg.Client({
+    host: '127.0.0.1',
+    port: DB_PORT,
+    user: DB.user,
+    password: DB.password,
+    database
+  })
+  await c.connect()
+  try {
+    return (await c.query(sql, params)).rows
+  } finally {
+    await c.end()
+  }
+}
+
+function migrate() {
+  log('Applying migrations')
+  return run(
+    process.execPath,
+    [join(ROOT, 'node_modules', 'prisma', 'build', 'index.js'), 'migrate', 'deploy'],
+    {
+      ...process.env,
+      DATABASE_URL
+    }
+  )
+}
+
+async function userCount() {
+  const [{ t }] = await query(`SELECT to_regclass('public."User"') IS NOT NULL AS t`)
+  return t ? Number((await query('SELECT count(*)::int AS n FROM "User"'))[0].n) : 0
+}
+
+// The login user for AUTH_BYPASS_USER must exist.
+async function ensureUser() {
+  let email = process.env.COACH_USER_EMAIL
+  if (email && (await query('SELECT 1 FROM "User" WHERE email = $1', [email])).length) return email
+  if (!email) {
+    const [oldest] = await query('SELECT email FROM "User" ORDER BY "createdAt" ASC LIMIT 1')
+    if (oldest) return oldest.email
+    email = 'me@coach.local'
+  }
+  // Minimal row; everything else has DB defaults. Profiles (e.g. Rowing sport settings) are created lazily by the app.
+  await query(
+    `INSERT INTO "User" (id, email, name, "isAdmin", "subscriptionTier", "updatedAt")
+     VALUES ($1, $2, 'Athlete', true, 'PRO', now())`,
+    [randomUUID(), email]
+  )
+  log(`Created login user ${email}`)
+  return email
+}
+
+// ---------- pg_dump / pg_restore ----------
+// The embedded binaries have no pg_dump/pg_restore. Use COACH_PG_BIN, then PATH, then Docker (postgres:16 image).
+// Local tools must be PostgreSQL 16: an older pg_dump refuses a newer server, and a 17 pg_dump writes archives
+// (and SET transaction_timeout) that a 16 pg_restore/server can't read.
+const pgTools = {}
+function pgTool(name) {
+  return name in pgTools ? pgTools[name] : (pgTools[name] = findPgTool(name))
+}
+
+function findPgTool(name) {
+  // No shell: spawn finds name.exe on PATH on Windows, and paths with spaces need no quoting.
+  const bin =
+    process.env.COACH_PG_BIN && resolve(process.env.COACH_PG_BIN, IS_WIN ? `${name}.exe` : name)
+  for (const cmd of [bin, name].filter(Boolean)) {
+    const r = spawnSync(cmd, ['--version'], { encoding: 'utf8' })
+    if (r.status !== 0) continue
+    const version = r.stdout.trim()
+    if (Number(/PostgreSQL\)?\s+(\d+)/.exec(version)?.[1]) === PG_MAJOR) {
+      log(`Using ${cmd} (${version})`)
+      return { cmd, pre: [], host: '127.0.0.1', env: { ...process.env, PGPASSWORD: DB.password } }
+    }
+    log(`Skipping ${cmd}: ${version}, need PostgreSQL ${PG_MAJOR}`)
+  }
+  if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0) {
+    log(`Using ${name} from Docker image ${PG_IMAGE}`)
+    return {
+      cmd: 'docker',
+      pre: ['run', '--rm', '-i', '-e', `PGPASSWORD=${DB.password}`, PG_IMAGE, name],
+      host: 'host.docker.internal',
+      env: process.env
+    }
+  }
+  return null
+}
+
+function pipeRun(tool, args, { input, output } = {}) {
+  return new Promise((res, rej) => {
+    const p = track(
+      spawn(tool.cmd, [...tool.pre, ...args], {
+        env: tool.env,
+        stdio: [input ? 'pipe' : 'ignore', output ? 'pipe' : 'inherit', 'inherit']
+      })
+    )
+    if (input) {
+      // EPIPE when the tool exits early; the exit code reports the failure.
+      p.stdin.on('error', () => {})
+      input.on('error', (e) => (p.kill(), rej(e)))
+      input.pipe(p.stdin)
+    }
+    if (output) p.stdout.pipe(output)
+    p.on('error', rej)
+    p.on('close', (code) =>
+      code === 0 ? res() : rej(new Fail(`${tool.cmd} ${args[0] ?? ''} exited with ${code}`))
+    )
+  })
+}
+
+const conn = (tool) => ['-h', tool.host, '-p', String(DB_PORT), '-U', DB.user, '-d', DB.database]
+
+async function dumpTo(file) {
+  const tool = pgTool('pg_dump')
+  if (!tool) return false
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.partial`
+  const out = createWriteStream(tmp)
+  await pipeRun(tool, ['-Fc', ...conn(tool)], { output: out })
+  await new Promise((r) => out.close(r))
+  renameSync(tmp, file)
+  return true
+}
+
+async function recreateDb() {
+  await query(`DROP DATABASE IF EXISTS ${DB.database} WITH (FORCE)`, [], 'postgres')
+  await query(`CREATE DATABASE ${DB.database}`, [], 'postgres')
+}
+
+async function restoreFromStream(input) {
+  const tool = pgTool('pg_restore')
+  if (!tool)
+    fail(
+      'pg_restore not found. Install PostgreSQL 16 client tools (or set COACH_PG_BIN), or start Docker.'
+    )
+  await recreateDb()
+  try {
+    await pipeRun(tool, ['--no-owner', '--no-acl', ...conn(tool)], { input })
+  } catch (e) {
+    log(
+      `pg_restore reported errors (see above): ${e.message}. Check the data; your previous data is in ${BACKUPS}.`
+    )
+    throw e
+  }
+}
+
+// Runs fn with the embedded DB up: reuses a running instance (e.g. `db` / `start` in another terminal) or starts one.
+async function withDb(fn) {
+  const external = await portBusy(DB_PORT)
+  if (!external) await startDb()
+  try {
+    return await fn(external)
+  } finally {
+    if (!external) await stopDb()
+  }
+}
+
+async function safetyBackup() {
+  if ((await userCount()) === 0) return
+  const file = join(BACKUPS, `pre-restore-${stamp()}.dump`)
+  if (!(await dumpTo(file)))
+    fail('Cannot take a safety backup before overwriting (no pg_dump available).')
+  log(`Safety backup of current data: ${file}`)
+}
+
+// ---------- build ----------
+
+function gitHead() {
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' })
+  return r.status === 0 ? r.stdout.trim() : null
+}
+
+// `nuxt build` rewrites .nuxt, which breaks a `nuxt dev` running from this folder. Its command line contains this
+// folder's absolute node_modules path (`node <ROOT>/node_modules/.bin/../nuxt/bin/nuxt.mjs dev` and the
+// `@nuxt/cli/dist/dev` worker), so ps is enough; .nuxt files can't tell a live dev server from a stale one.
+function devServerRunning() {
+  if (IS_WIN) return false // ponytail: no check on Windows (no ps); add one via wmic/PowerShell if needed
+  const r = spawnSync('ps', ['-Aww', '-o', 'command'], { encoding: 'utf8' })
+  const prefix = `${ROOT}/node_modules/`
+  return (r.stdout || '')
+    .split('\n')
+    .some((l) => l.includes(prefix) && /nuxt\.mjs dev\b|@nuxt\/cli\/dist\/dev\//.test(l))
+}
+
+function refuseIfDevRunning() {
+  if (devServerRunning()) fail('Stop `pnpm dev` first (nuxt build would break it).')
+}
+
+async function build(email) {
+  refuseIfDevRunning()
+  log('Building the app (takes a few minutes)')
+  const env = appEnv(email)
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --max-old-space-size=8192`.trim()
+  // pnpm is pnpm.cmd on Windows, which spawn can only run through a shell (no paths in the command to quote).
+  await (IS_WIN ? run('pnpm build', [], env, { shell: true }) : run('pnpm', ['build'], env))
+  const head = gitHead()
+  if (head) writeFileSync(STAMP, head)
+}
+
+function needsBuild(force) {
+  if (force || !existsSync(SERVER_ENTRY)) return true
+  const head = gitHead()
+  return !!head && (!existsSync(STAMP) || readFileSync(STAMP, 'utf8').trim() !== head)
+}
+
+// ---------- commands ----------
+
+const commands = {
+  async start(args) {
+    if (await portBusy(APP_PORT))
+      fail(
+        `Port ${APP_PORT} is already in use (the dev server uses 3099). Stop it, or set COACH_PORT, e.g. COACH_PORT=3100.`
+      )
+    const rebuild = needsBuild(args.includes('--rebuild'))
+    if (rebuild) refuseIfDevRunning() // before starting anything
+    await startDb()
+    await migrate()
+    const email = await ensureUser()
+    if (rebuild) {
+      if (!existsSync(join(ROOT, 'node_modules', '.bin')))
+        fail('Dependencies missing: run `pnpm install` first.')
+      await build(email)
+    }
+    log(`Starting Coach at ${SITE_URL} (logged in as ${email}). Press Ctrl-C to stop.`)
+    // On a signal, shutdown() stops this child (SIGKILL after 10 s) before stopping Postgres.
+    const child = track(
+      spawn(process.execPath, [SERVER_ENTRY], { cwd: ROOT, env: appEnv(email), stdio: 'inherit' })
+    )
+    if (args.includes('--open')) {
+      setTimeout(() => {
+        const [cmd, a] = IS_WIN
+          ? ['cmd', ['/c', 'start', '', SITE_URL]]
+          : [process.platform === 'darwin' ? 'open' : 'xdg-open', [SITE_URL]]
+        spawn(cmd, a, { stdio: 'ignore', detached: true })
+          .on('error', () => {})
+          .unref()
+      }, 4000)
+    }
+    const code = await new Promise((r) => child.on('exit', (c, s) => r(c ?? s)))
+    log(`Server exited (${code})`)
+    if (shuttingDown) return
+    if (code !== 0) process.exitCode = code
+  },
+
+  async build() {
+    refuseIfDevRunning()
+    await startDb() // the build needs the login email (baked into runtimeConfig)
+    await migrate()
+    const email = await ensureUser()
+    await stopDb()
+    await build(email)
+  },
+
+  async db() {
+    await startDb()
+    await migrate()
+    log(`DATABASE_URL=${DATABASE_URL}`)
+    log('Press Ctrl-C to stop.')
+    await new Promise((r) => db.process.once('exit', r)) // a signal ends this via shutdown()
+    if (!shuttingDown) log('Postgres exited')
+  },
+
+  async backup([file]) {
+    ensureDirs()
+    file = resolve(file || join(BACKUPS, `coach-${stamp()}.dump`))
+    if (pgTool('pg_dump')) {
+      await withDb(() => dumpTo(file))
+      return log(`Backup written: ${file}`)
+    }
+    // No pg_dump anywhere: copy the stopped data directory instead (restorable on the same OS/CPU type).
+    if (await portBusy(DB_PORT))
+      fail(
+        'No pg_dump found and the database is running: stop Coach first, or install PostgreSQL 16 client tools / start Docker.'
+      )
+    if (file.endsWith('.dump')) file = file.replace(/\.dump$/, '.pgdata.tar.gz')
+    await run('tar', ['-czf', file, '-C', DATA, 'postgres'], process.env)
+    log(`No pg_dump found: wrote a data-folder snapshot instead: ${file}`)
+  },
+
+  async restore([file]) {
+    if (!file) fail('Usage: restore <file>')
+    file = resolve(file)
+    if (!existsSync(file)) fail(`File not found: ${file}`)
+    // The app can't run without the DB, so a busy DB port means Coach (or `db`) is running.
+    if (await portBusy(DB_PORT))
+      fail(`The database on port ${DB_PORT} is running: stop Coach / \`db\` first.`)
+    if (file.endsWith('.tar.gz')) {
+      const keep = `${PGDATA}.before-restore-${stamp()}`
+      if (existsSync(PGDATA)) renameSync(PGDATA, keep)
+      await run('tar', ['-xzf', file, '-C', DATA], process.env)
+      return log(`Restored data folder. Previous data kept in ${keep}`)
+    }
+    await startDb()
+    await safetyBackup()
+    await restoreFromStream(createReadStream(file)) // on failure, main's catch stops Postgres
+    await migrate()
+    log(`Restored ${file}`)
+  },
+
+  async ['import-docker'](args) {
+    const probe = spawnSync('docker', ['exec', DOCKER_CONTAINER, 'pg_dump', '--version'], {
+      stdio: 'ignore'
+    })
+    if (probe.status !== 0) fail(`Docker container ${DOCKER_CONTAINER} is not running.`)
+    await withDb(async (external) => {
+      if (external) fail(`The database on port ${DB_PORT} is running: stop Coach / \`db\` first.`)
+      const users = await userCount()
+      if (users > 0 && !args.includes('--force'))
+        fail(
+          `The embedded database already has ${users} user(s). Re-run with --force to replace it (a safety backup is taken first).`
+        )
+      await safetyBackup()
+      log(`Importing from docker container ${DOCKER_CONTAINER}`)
+      const dump = track(
+        spawn('docker', ['exec', DOCKER_CONTAINER, 'pg_dump', '-Fc', '-U', 'watts', 'watts'], {
+          stdio: ['ignore', 'pipe', 'inherit']
+        })
+      )
+      const dumpDone = new Promise((r, j) => {
+        dump.on('error', j)
+        dump.on('close', (c) => (c === 0 ? r() : j(new Fail(`docker pg_dump exited with ${c}`))))
+      })
+      // If pg_restore fails, nobody reads the dump any more: kill it instead of leaving it blocked on a full pipe.
+      const restored = restoreFromStream(dump.stdout).catch((e) => {
+        dump.kill()
+        throw e
+      })
+      const [r, d] = await Promise.allSettled([restored, dumpDone])
+      if (r.status === 'rejected') throw r.reason
+      if (d.status === 'rejected') throw d.reason
+      await migrate() // Postgres is stopped by withDb's finally
+      log(`Imported. Users: ${await userCount()}`)
+    })
+  }
+}
+
+// ---------- main ----------
+
+const [cmd, ...args] = process.argv.slice(2)
+// Ctrl-C / window close signal the terminal's whole process group, which includes Postgres (embedded-postgres
+// doesn't detach it), so Postgres would shut down at the same time as the server. Run the real launcher in its own
+// session and forward signals to it, so only its ordered shutdown() signals the server and Postgres.
+// Not on Windows: detached opens a new console window there.
+if (['start', 'db'].includes(cmd) && !IS_WIN && !process.env.COACH_INNER) {
+  const inner = spawn(process.execPath, [fileURLToPath(import.meta.url), cmd, ...args], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    detached: true,
+    env: { ...process.env, COACH_INNER: '1' }
+  })
+  for (const sig of Object.keys(SIGNALS)) {
+    process.removeAllListeners(sig)
+    process.on(sig, () => inner.kill(sig))
+  }
+  inner.on('error', (e) => (console.error(`[coach] Error: ${e.message}`), process.exit(1)))
+  inner.on('exit', (c, sig) => process.exit(c ?? 128 + (SIGNALS[sig] || 0)))
+} else if (!commands[cmd]) {
+  console.error(
+    'Usage: node scripts/local/coach.mjs <start [--rebuild] [--open] | build | db | backup [file] | restore <file> | import-docker [--force]>'
+  )
+  process.exitCode = 1
+} else
+  try {
+    await commands[cmd](args)
+    if (!shuttingDown) await stopDb()
+  } catch (e) {
+    if (shuttingDown) await new Promise(() => {}) // shutdown() stops everything and exits
+    console.error(`[coach] Error: ${e instanceof Fail ? e.message : e?.stack || e}`)
+    await stopDb().catch(() => {})
+    process.exitCode = 1
+  }

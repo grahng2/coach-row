@@ -3,7 +3,7 @@ import { getServerSession } from '../../utils/session'
 import { prisma } from '../../utils/db'
 import type { SubscriptionTier } from '@prisma/client'
 import { Prisma } from '@prisma/client'
-import { webhookQueue, pingQueue } from '../../utils/queue'
+import { isQueueEnabled, webhookQueue, pingQueue } from '../../utils/queue'
 import { QUOTA_REGISTRY } from '../../utils/quotas/registry'
 
 export default defineEventHandler(async (event) => {
@@ -52,15 +52,17 @@ export default defineEventHandler(async (event) => {
   ])
 
   // Queue Health
-  const [webhookPaused, pingPaused] = await Promise.all([
-    webhookQueue.isPaused().catch(() => true),
-    pingQueue.isPaused().catch(() => true)
-  ])
+  const [webhookPaused, pingPaused] = isQueueEnabled()
+    ? await Promise.all([
+        webhookQueue.isPaused().catch(() => true),
+        pingQueue.isPaused().catch(() => true)
+      ])
+    : [false, false]
 
   const systemStatus = {
     database: dbCheck ? 'Online' : 'Offline',
     trigger: process.env.TRIGGER_SECRET_KEY ? 'Connected' : 'Not Configured',
-    queues: !webhookPaused && !pingPaused ? 'Running' : 'Paused',
+    queues: !isQueueEnabled() ? 'Disabled' : !webhookPaused && !pingPaused ? 'Running' : 'Paused',
     nearLimitUsers: uniqueNearLimitUsers.size
   }
 

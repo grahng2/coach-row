@@ -2,6 +2,7 @@ import { defineNitroPlugin } from 'nitropack/runtime'
 import { getCookie, setCookie } from 'h3'
 import { prisma } from '../utils/db'
 import { v4 as uuidv4 } from 'uuid'
+import { isBypassRequestAllowed } from '../utils/bypass-request-guard'
 
 export default defineNitroPlugin((nitroApp: any) => {
   nitroApp.hooks.hook('request', async (event: any) => {
@@ -12,6 +13,18 @@ export default defineNitroPlugin((nitroApp: any) => {
     const url = event.node.req.url || ''
 
     if (url.startsWith('/_') || url.match(/\.(js|css|png|jpg|svg|ico|woff|woff2|ttf)/)) {
+      return
+    }
+
+    // Block DNS rebinding (non-loopback Host) and cross-site writes. Nitro swallows errors thrown
+    // from the request hook, so end the response directly; later h3 sends are no-ops once handled.
+    // h3 still runs the route handlers after this, so drop cookies to keep them unauthenticated.
+    if (!isBypassRequestAllowed(event.node.req.method, event.node.req.headers)) {
+      console.warn(`[Auth Bypass] Rejected ${event.node.req.method} ${url} (host/origin check)`)
+      delete event.node.req.headers.cookie
+      event.node.res.statusCode = 403
+      event.node.res.setHeader('content-type', 'text/plain')
+      event.node.res.end('Forbidden')
       return
     }
 

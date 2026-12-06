@@ -175,6 +175,9 @@ importers:
       dotenv:
         specifier: ^17.2.3
         version: 17.2.3
+      embedded-postgres:
+        specifier: 16.16.0-beta.19
+        version: 16.16.0-beta.19
       fit-file-parser:
         specifier: ^2.1.0
         version: 2.1.0
@@ -1074,6 +1077,78 @@ packages:
       {
         integrity: sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ==
       }
+
+  '@embedded-postgres/darwin-arm64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-+GTjq2LGBQxnqcvpudv9RlqEVZHVNzThUWwcrNy4EslucHQAO7DVr6MWKHl28rpczZZnSsf0gHqIMAbJEMTKhw==
+      }
+    engines: { node: '>=16' }
+    cpu: [arm64]
+    os: [darwin]
+
+  '@embedded-postgres/darwin-x64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-LQrE7tMRfnoDLVRytpG31ExH6HeOYpbeujH/2f6TVoph/3fZdHlFrwJefjxHWDQNJmHob8/vRkpy/uxPQ3NKXA==
+      }
+    engines: { node: '>=16' }
+    cpu: [x64]
+    os: [darwin]
+
+  '@embedded-postgres/linux-arm64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-JdqwvzY4BH8upLWA8vWw2dPa0xX0zkwc2nFOYg01Xg2ZpiEF4wYgLbmOvKe0Yxtmb8IAlPtyRIDtND79L7ILDw==
+      }
+    engines: { node: '>=16' }
+    cpu: [arm64]
+    os: [linux]
+
+  '@embedded-postgres/linux-arm@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-zNfhqd9DtPtwLUA7xLMUsnM0rXuUmnrjyhwViOPeHM/AVsmmWpwE4hhPHYq8f/EFKZCdVMUVVeJFb6STP2IctQ==
+      }
+    engines: { node: '>=16' }
+    cpu: [arm]
+    os: [linux]
+
+  '@embedded-postgres/linux-ia32@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-CPPahY1WguIZaZVwtlp+GXYChsWV8gTkljrcoo4w8Eo4u0YGyXLSSTiv06FJvHVQuMy60vAWAXGXoxhlraTeKw==
+      }
+    engines: { node: '>=16' }
+    cpu: [ia32]
+    os: [linux]
+
+  '@embedded-postgres/linux-ppc64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-Q9wNt3IFEf0B4x1RhgR7OuOOeebR+onBFmwQbZiiEpIGA9rqHBTnzy5ajxZuUdAlVmQwaYXzrK9nLtWvUXM4/Q==
+      }
+    engines: { node: '>=16' }
+    cpu: [ppc64]
+    os: [linux]
+
+  '@embedded-postgres/linux-x64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-99xFwRl+/dokUUBDjUC42CKUrWU+o9iJlbk4U7/S0RJ3fN3I2g3Dmcj1SBgKllrgvFXPRboqMB+SsApm6/W9EQ==
+      }
+    engines: { node: '>=16' }
+    cpu: [x64]
+    os: [linux]
+
+  '@embedded-postgres/windows-x64@16.16.0-beta.19':
+    resolution:
+      {
+        integrity: sha512-gZaGX69jDQLBTVfw0NjgmsJvMVSkdaS24z/jXRgfpQX4oiQ2KGIGsxEpAleCGGYC7ZxWEZcAo7yGHhE0IXGQhg==
+      }
+    engines: { node: '>=16' }
+    cpu: [x64]
+    os: [win32]
 
   '@emnapi/core@1.10.0':
     resolution:
@@ -10824,6 +10899,13 @@ packages:
         integrity: sha512-zxxR9k+rx5ktMwT/FwyLdPCrq7xN6e4VGGHH8hA01vVYKjTFik7nHOxBnAYtrgYUB1RpAiLvA1/U2YraWxyKKg==
       }
 
+  embedded-postgres@16.16.0-beta.19:
+    resolution:
+      {
+        integrity: sha512-OJ4TlsqPYIqb4dOmrkmUsYo7MReSlRBR1Cz/r1MjSYmdiNOPK6+HrqI6Mlc2TTFm2mrYB6FJEEE2/tuDaugwHg==
+      }
+    engines: { node: '>=16' }
+
   embla-carousel-auto-height@8.6.0:
     resolution:
       {
@@ -11502,6 +11584,13 @@ packages:
       {
         integrity: sha512-c2bQfLNbMzLPmzQuOr8fy0csy84WmwnER81W88DzTp9CYNPJ6yzOj2EZAh9pywYpqHnshVLHQJ8WzldAyfY+Iw==
       }
+
+  exit-hook@5.1.0:
+    resolution:
+      {
+        integrity: sha512-INjr2xyxHo7bhAqf5ong++GZPPnpcuBcaXUKt03yf7Fie9yWD7FapL4teOU0+awQazGs5ucBh7xWs/AD+6nhog==
+      }
+    engines: { node: '>=20' }
 
   expand-template@2.0.3:
     resolution:
@@ -15672,10 +15761,22 @@ packages:
         integrity: sha512-Vo7z/6rrQYxpNRylp4Tlob2elzbh+N/MOQbxFVWCxS7oEx6jF53GTJFxK2WWpKuBRkmiin4Mt+xofFDjx09R0A==
       }
 
+  pg-cloudflare@1.4.1:
+    resolution:
+      {
+        integrity: sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ==
+      }
+
   pg-connection-string@2.14.0:
     resolution:
       {
         integrity: sha512-XwWDGcLRGCXAR8F/AM5bG7Q+A3Wm2s6QeEjlOKZLlH3UYcguiqCWKyWXVag5TLTIjR7oOJUY8kcADaZgWPyLeg==
+      }
+
+  pg-connection-string@2.14.1:
+    resolution:
+      {
+        integrity: sha512-qR3kGNPBLpCNtz0evbKA0Y/MRFXwSSdT+pTJvYp/bXTcReZbvX1kzF0IyTc1QnxqF7AZbOeBhNL8R5mYQZV/MA==
       }
 
   pg-int8@1.0.1:
@@ -15705,6 +15806,12 @@ packages:
         integrity: sha512-sILXutLVjCLjcDuOmvhX5e2Z4cS5qG/6Bu3VkpFwdf/633ElGLpEh9bgmuI5I4sqKqkifQiGyiCcx1HdtrK7tg==
       }
 
+  pg-protocol@1.16.1:
+    resolution:
+      {
+        integrity: sha512-p9VOFMiHB/ZbJATetbg+99PxssTVSQRnyuPSQ67mN1+1KBOjZaZ83ZQzltnxPhJwSsC3nwVjJ10DVJlerbFzLg==
+      }
+
   pg-types@2.2.0:
     resolution:
       {
@@ -15716,6 +15823,18 @@ packages:
     resolution:
       {
         integrity: sha512-8wih1vVIBMxoUM2oB4soJsD9tDnDpLv4OXBJ+EJzFsvycD+lfyIreC2gGHq78f8jbLLt+bvlPTFdFZfJkOuzAA==
+      }
+    engines: { node: '>= 16.0.0' }
+    peerDependencies:
+      pg-native: '>=3.0.1'
+    peerDependenciesMeta:
+      pg-native:
+        optional: true
+
+  pg@8.23.1:
+    resolution:
+      {
+        integrity: sha512-aL96AHANtWjPLDOLqnhx+ngp9+UK7ETEU8VJrDCGvsSSi/mGLcWYsS6Herg7lmaBJe4uwrfqsa7gTEFaSizDoQ==
       }
     engines: { node: '>= 16.0.0' }
     peerDependencies:
@@ -20734,6 +20853,30 @@ snapshots:
       '@electric-sql/pglite': 0.4.3
 
   '@electric-sql/pglite@0.4.3': {}
+
+  '@embedded-postgres/darwin-arm64@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/darwin-x64@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/linux-arm64@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/linux-arm@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/linux-ia32@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/linux-ppc64@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/linux-x64@16.16.0-beta.19':
+    optional: true
+
+  '@embedded-postgres/windows-x64@16.16.0-beta.19':
+    optional: true
 
   '@emnapi/core@1.10.0':
     dependencies:
@@ -27354,6 +27497,22 @@ snapshots:
 
   elkjs@0.11.1: {}
 
+  embedded-postgres@16.16.0-beta.19:
+    dependencies:
+      exit-hook: 5.1.0
+      pg: 8.23.1
+    optionalDependencies:
+      '@embedded-postgres/darwin-arm64': 16.16.0-beta.19
+      '@embedded-postgres/darwin-x64': 16.16.0-beta.19
+      '@embedded-postgres/linux-arm': 16.16.0-beta.19
+      '@embedded-postgres/linux-arm64': 16.16.0-beta.19
+      '@embedded-postgres/linux-ia32': 16.16.0-beta.19
+      '@embedded-postgres/linux-ppc64': 16.16.0-beta.19
+      '@embedded-postgres/linux-x64': 16.16.0-beta.19
+      '@embedded-postgres/windows-x64': 16.16.0-beta.19
+    transitivePeerDependencies:
+      - pg-native
+
   embla-carousel-auto-height@8.6.0(embla-carousel@8.6.0):
     dependencies:
       embla-carousel: 8.6.0
@@ -27940,6 +28099,8 @@ snapshots:
       yoctocolors: 2.1.2
 
   exif-parser@0.1.12: {}
+
+  exit-hook@5.1.0: {}
 
   expand-template@2.0.3: {}
 
@@ -31129,7 +31290,12 @@ snapshots:
   pg-cloudflare@1.4.0:
     optional: true
 
+  pg-cloudflare@1.4.1:
+    optional: true
+
   pg-connection-string@2.14.0: {}
+
+  pg-connection-string@2.14.1: {}
 
   pg-int8@1.0.1: {}
 
@@ -31137,9 +31303,15 @@ snapshots:
     dependencies:
       pg: 8.22.0
 
+  pg-pool@3.14.0(pg@8.23.1):
+    dependencies:
+      pg: 8.23.1
+
   pg-protocol@1.15.0: {}
 
   pg-protocol@1.16.0: {}
+
+  pg-protocol@1.16.1: {}
 
   pg-types@2.2.0:
     dependencies:
@@ -31158,6 +31330,16 @@ snapshots:
       pgpass: 1.0.5
     optionalDependencies:
       pg-cloudflare: 1.4.0
+
+  pg@8.23.1:
+    dependencies:
+      pg-connection-string: 2.14.1
+      pg-pool: 3.14.0(pg@8.23.1)
+      pg-protocol: 1.16.1
+      pg-types: 2.2.0
+      pgpass: 1.0.5
+    optionalDependencies:
+      pg-cloudflare: 1.4.1
 
   pgpass@1.0.5:
     dependencies:

@@ -2,12 +2,6 @@ import { getCurrentScope, onScopeDispose } from 'vue'
 import { useRealtimeEvents } from '~/composables/useUserRuns'
 
 export function useActivityRealtime(onRefresh: () => void | Promise<void>) {
-  const config = useRuntimeConfig()
-
-  if (!config.public.realtimeBusEnabled) {
-    return
-  }
-
   const { onEvent } = useRealtimeEvents()
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
 

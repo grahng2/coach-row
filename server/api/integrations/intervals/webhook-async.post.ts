@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { webhookQueue } from '../../../utils/queue'
+import { isQueueEnabled, webhookQueue } from '../../../utils/queue'
 import { logWebhookRequest } from '../../../utils/webhook-logger'
 import { formatErrorMessage } from '../../../utils/log-format'
 import { isValidIntervalsWebhookSecret } from '../../../utils/intervals-webhook-auth'
@@ -50,6 +50,20 @@ export default defineEventHandler(async (event) => {
       statusCode: 401,
       statusMessage: 'Unauthorized: Invalid secret'
     })
+  }
+
+  if (!isQueueEnabled()) {
+    // No Redis: persist to SQL like the Redis-failure fallback below; the PENDING row is
+    // replayed by the worker's poller when one runs.
+    const events = body?.events || []
+    await logWebhookRequest({
+      provider: 'intervals',
+      eventType: events[0]?.type || 'UNKNOWN',
+      payload: body,
+      headers,
+      status: 'PENDING'
+    })
+    return 'OK'
   }
 
   try {

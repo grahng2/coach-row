@@ -3,9 +3,9 @@ import { Queue } from 'bullmq'
 import IORedis from 'ioredis'
 import { getRedisRetryDelay, shouldRecreateRedisConnection } from './redis-connection'
 
-// Connection configuration for DragonflyDB/Redis
-const envUrl = process.env.REDIS_URL
-const connectionString = envUrl || 'redis://localhost:6379'
+// Connection configuration for DragonflyDB/Redis. Without REDIS_URL there are no queues:
+// callers must check isQueueEnabled() first (nothing connects at import time).
+export const isQueueEnabled = () => !!process.env.REDIS_URL
 
 let connection: IORedis | null = null
 
@@ -43,7 +43,10 @@ function resetQueueInstances() {
 }
 
 function createConnection() {
-  const nextConnection = new IORedis(connectionString, {
+  if (!process.env.REDIS_URL) {
+    throw new Error('REDIS_URL is not set: Redis queues are disabled')
+  }
+  const nextConnection = new IORedis(process.env.REDIS_URL, {
     maxRetriesPerRequest: null, // Required by BullMQ
     retryStrategy: (times) => getRedisRetryDelay(times)
   })

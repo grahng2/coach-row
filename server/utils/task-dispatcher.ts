@@ -4,9 +4,11 @@ import type { Job, JobsOptions } from 'bullmq'
 import { mainTaskQueue } from './queue'
 import { executeRegisteredTask, getCurrentTaskExecution, hasTaskHandler } from './task-registry'
 import { isRunFresh, safeTriggerTask } from './trigger-check'
+import { buildScheduledPayload, runTaskJob, runWithConcurrencyKey } from './task-job-runner'
+import { publishTaskRunUpdateEvent } from './task-run-events'
 import taskManifest from './task-manifest.json' with { type: 'json' }
 
-export type TaskQueueDriver = 'trigger' | 'redis' | 'inline'
+export type TaskQueueDriver = 'trigger' | 'redis' | 'inline' | 'local'
 
 export interface TaskDispatchOptions {
   id?: string
@@ -43,8 +45,14 @@ const ACTIVE_RUN_STATUSES = new Set([
 ])
 const REDIS_RUN_PREFIX = 'redis:'
 const INLINE_RUN_PREFIX = 'inline:'
+const LOCAL_RUN_PREFIX = 'local:'
 const DEFAULT_REDIS_ATTEMPTS = 3
 const DEFAULT_REDIS_BACKOFF_MS = 1000
+/** BullMQ keeps finished jobs 24 h; local runs without an idempotency TTL dedupe that long. */
+const LOCAL_DEFAULT_DEDUPE_MS = 24 * 60 * 60 * 1000
+
+/** `redis:` run ids persisted earlier can't be looked up once Redis is off (getJob would throw). */
+const redisUnavailable = () => !process.env.REDIS_URL
 
 const inlineRuns = new Map<string, TaskRunRecord>()
 type TaskDefinition = {
@@ -71,20 +79,33 @@ function getTaskDefinition(taskIdentifier: string): TaskDefinition | undefined {
 /** Resolves the configured backend used for newly dispatched tasks. */
 export function getTaskDriver(): TaskQueueDriver {
   const envDriver = process.env.TASK_QUEUE_DRIVER?.toLowerCase()
-  if (envDriver === 'trigger' || envDriver === 'redis' || envDriver === 'inline') {
+  if (
+    envDriver === 'trigger' ||
+    envDriver === 'redis' ||
+    envDriver === 'inline' ||
+    envDriver === 'local'
+  ) {
     return envDriver
   }
 
-  if (process.env.TRIGGER_SECRET_KEY && process.env.E2E_MODE !== 'true') {
+  if (
+    process.env.TRIGGER_SECRET_KEY &&
+    process.env.TRIGGER_SECRET_KEY !== TRIGGER_KEY_PLACEHOLDER &&
+    process.env.E2E_MODE !== 'true'
+  ) {
     return 'trigger'
   }
 
-  return 'redis'
+  return process.env.REDIS_URL ? 'redis' : 'local'
 }
+
+/** The `.env.example` value; never a usable Trigger.dev key. */
+const TRIGGER_KEY_PLACEHOLDER = 'tr_dev_your-secret-key'
 
 export function formatTaskRunId(driver: TaskQueueDriver, rawId: string): string {
   if (driver === 'redis') return `${REDIS_RUN_PREFIX}${rawId}`
   if (driver === 'inline') return `${INLINE_RUN_PREFIX}${rawId}`
+  if (driver === 'local') return `${LOCAL_RUN_PREFIX}${rawId}`
   return rawId
 }
 
@@ -94,6 +115,9 @@ export function parseTaskRunId(runId: string): { driver: TaskQueueDriver; rawId:
   }
   if (runId.startsWith(INLINE_RUN_PREFIX)) {
     return { driver: 'inline', rawId: runId.slice(INLINE_RUN_PREFIX.length) }
+  }
+  if (runId.startsWith(LOCAL_RUN_PREFIX)) {
+    return { driver: 'local', rawId: runId.slice(LOCAL_RUN_PREFIX.length) }
   }
   // Trigger.dev run IDs are already persisted throughout the application. Keep
   // them readable after switching the default dispatcher to Redis.
@@ -238,6 +262,8 @@ export async function dispatchTask(
     return { id: formatTaskRunId('redis', String(job.id)) }
   }
 
+  if (driver === 'local') return dispatchLocalTask(taskIdentifier, payload, options)
+
   const rawId = randomUUID()
   const id = formatTaskRunId('inline', rawId)
   const startedAt = new Date().toISOString()
@@ -287,6 +313,203 @@ export async function dispatchTask(
     })
     throw error
   }
+}
+
+// --- local driver: in-process background execution (single-process deployments) ---
+
+type LocalRun = TaskRunRecord & {
+  createdAtMs: number
+  dedupeKey?: string
+  dedupeUntil?: number
+  controller: AbortController
+  delayTimer?: ReturnType<typeof setTimeout>
+}
+
+const LOCAL_HISTORY_LIMIT = 500
+const FINISHED_STATUSES = new Set(['COMPLETED', 'FAILED', 'CANCELED'])
+const localRuns = new Map<string, LocalRun>()
+let localHandlersReady: Promise<unknown> = Promise.resolve()
+
+/** Called by the local-task-runner plugin with the handler-loading promise. */
+export function setLocalTaskHandlersReady(ready: Promise<unknown>) {
+  localHandlersReady = ready
+}
+
+function toPublicRun(run: LocalRun): TaskRunRecord {
+  const { createdAtMs, dedupeKey, dedupeUntil, controller, delayTimer, ...record } = run
+  return record
+}
+
+function localRunRecords(): TaskRunRecord[] {
+  return Array.from(localRuns.values(), toPublicRun)
+}
+
+function pruneLocalRuns() {
+  let excess = localRuns.size - LOCAL_HISTORY_LIMIT
+  for (const [id, run] of localRuns) {
+    if (excess <= 0) break
+    if (FINISHED_STATUSES.has(run.status)) {
+      localRuns.delete(id)
+      excess--
+    }
+  }
+}
+
+function finishLocalRun(run: LocalRun, status: string, extra: Partial<TaskRunRecord> = {}) {
+  if (FINISHED_STATUSES.has(run.status)) return
+  Object.assign(run, { status, finishedAt: new Date().toISOString(), ...extra })
+}
+
+/** Run events for paths runTaskJob doesn't report (cancel, missing handler, crash) so the UI spinner clears. */
+function publishLocalRunEvent(run: LocalRun) {
+  const userTag = run.tags.find((tag) => tag.startsWith('user:'))
+  if (!userTag) return
+  void publishTaskRunUpdateEvent(userTag.slice(5), run.taskIdentifier, run.id, {
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    tags: run.tags,
+    ...(run.error ? { error: run.error } : {})
+  }).catch(() => {})
+}
+
+function cancelLocalRun(id: string): { canceled: boolean; reason?: string } {
+  const run = localRuns.get(id)
+  if (!run) return { canceled: false, reason: 'NOT_FOUND' }
+  if (FINISHED_STATUSES.has(run.status)) return { canceled: false, reason: 'ALREADY_FINISHED' }
+  if (run.delayTimer) clearTimeout(run.delayTimer)
+  run.controller.abort()
+  finishLocalRun(run, 'CANCELED')
+  publishLocalRunEvent(run)
+  return { canceled: true }
+}
+
+/** Returns a run id immediately and executes the task in the background of this process. */
+export async function dispatchLocalTask(
+  taskIdentifier: string,
+  payload: any,
+  options?: TaskDispatchOptions,
+  schedule?: { scheduleId: string; timezone?: string }
+): Promise<{ id: string }> {
+  const now = Date.now()
+  const requestedId = options?.id || options?.idempotencyKey
+  const dedupeKey = requestedId ? `${taskIdentifier}\0${requestedId}` : undefined
+  if (dedupeKey) {
+    for (const existing of localRuns.values()) {
+      if (existing.dedupeKey !== dedupeKey) continue
+      const active = !FINISHED_STATUSES.has(existing.status)
+      if (active || (existing.dedupeUntil ?? 0) > now) {
+        return { id: existing.id }
+      }
+    }
+  }
+
+  const definition = getTaskDefinition(taskIdentifier)
+  const id = formatTaskRunId('local', randomUUID())
+  const delayMs = options?.delay !== undefined ? parseDelay(options.delay) : 0
+  const run: LocalRun = {
+    id,
+    taskIdentifier,
+    status: delayMs > 0 ? 'DELAYED' : 'QUEUED',
+    startedAt: new Date(now).toISOString(),
+    tags: options?.tags || [],
+    createdAtMs: now,
+    dedupeKey,
+    dedupeUntil: dedupeKey
+      ? now +
+        (options?.idempotencyKeyTTL
+          ? parseDelay(options.idempotencyKeyTTL)
+          : LOCAL_DEFAULT_DEDUPE_MS)
+      : undefined,
+    controller: new AbortController()
+  }
+  localRuns.set(id, run)
+  pruneLocalRuns()
+
+  const maxAttempts = Math.max(
+    1,
+    options?.retry?.maxAttempts || definition?.retry?.maxAttempts || DEFAULT_REDIS_ATTEMPTS
+  )
+  const isCanceled = () => run.status === 'CANCELED'
+
+  const execute = async () => {
+    if (delayMs > 0) {
+      await new Promise<void>((resolve) => {
+        run.delayTimer = setTimeout(resolve, delayMs)
+        run.controller.signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+    }
+    await localHandlersReady.catch(() => {})
+    if (isCanceled()) return
+    if (!hasTaskHandler(taskIdentifier)) {
+      finishLocalRun(run, 'FAILED', {
+        error: { message: `No task handler registered for: ${taskIdentifier}` }
+      })
+      publishLocalRunEvent(run)
+      return
+    }
+    const taskPayload = schedule ? buildScheduledPayload(schedule, new Date(now)) : payload
+
+    for (let attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
+      if (isCanceled()) return
+      try {
+        // ponytail: one process-wide cap like the worker's CW_WORKER_QUEUE_TASK_CONCURRENCY.
+        const output = await runWithConcurrencyKey(
+          'local:global',
+          Math.max(1, Number(process.env.CW_WORKER_QUEUE_TASK_CONCURRENCY) || 3),
+          () => {
+            if (isCanceled()) return Promise.resolve(undefined)
+            run.status = 'EXECUTING'
+            return runTaskJob({
+              taskId: taskIdentifier,
+              runId: id,
+              payload: taskPayload,
+              options: {
+                concurrencyKey: options?.concurrencyKey,
+                tags: run.tags,
+                queueName: definition?.queue?.name,
+                concurrencyLimit: definition?.queue?.concurrencyLimit,
+                maxDuration: definition?.maxDuration
+              },
+              attemptNumber,
+              maxAttempts,
+              startedAt: () => run.startedAt,
+              signal: run.controller.signal
+            })
+          }
+        )
+        finishLocalRun(run, 'COMPLETED', { output })
+        return
+      } catch (error) {
+        if (isCanceled()) return
+        const message = error instanceof Error ? error.message : String(error)
+        if (attemptNumber === maxAttempts) {
+          console.error(`[TaskDispatcher] Local task ${taskIdentifier} (${id}) failed:`, message)
+          finishLocalRun(run, 'FAILED', { error: { message } })
+          return
+        }
+        run.status = 'REATTEMPTING'
+        const factor = definition?.retry?.factor || 2
+        const minimum = definition?.retry?.minTimeoutInMs || DEFAULT_REDIS_BACKOFF_MS
+        const maximum = definition?.retry?.maxTimeoutInMs || 60_000
+        let backoff = Math.min(maximum, minimum * factor ** (attemptNumber - 1))
+        if (definition?.retry?.randomize) backoff *= 0.5 + Math.random()
+        await new Promise((resolve) => setTimeout(resolve, backoff))
+      }
+    }
+  }
+
+  execute()
+    .catch((error) => {
+      if (FINISHED_STATUSES.has(run.status)) return
+      finishLocalRun(run, 'FAILED', {
+        error: { message: error instanceof Error ? error.message : String(error) }
+      })
+      publishLocalRunEvent(run)
+    })
+    .finally(pruneLocalRuns)
+
+  return { id }
 }
 
 export async function dispatchTaskAndWait<T = unknown>(
@@ -364,12 +587,18 @@ export async function getTaskRun(runId: string): Promise<TaskRunRecord | null> {
   const { driver, rawId } = parseTaskRunId(runId)
 
   if (driver === 'redis') {
+    if (redisUnavailable()) return null
     const job = await mainTaskQueue.getJob(rawId)
     return job ? redisJobToRun(job) : null
   }
 
   if (driver === 'inline') {
     return inlineRuns.get(formatTaskRunId('inline', rawId)) || null
+  }
+
+  if (driver === 'local') {
+    const run = localRuns.get(formatTaskRunId('local', rawId))
+    return run ? toPublicRun(run) : null
   }
 
   try {
@@ -418,8 +647,8 @@ export async function listTaskRunsForUser(userId: string, limit = 20): Promise<T
       .slice(0, limit)
   }
 
-  if (driver === 'inline') {
-    return Array.from(inlineRuns.values())
+  if (driver === 'inline' || driver === 'local') {
+    return Array.from<TaskRunRecord>(driver === 'inline' ? inlineRuns.values() : localRunRecords())
       .filter((run) => run.tags.includes(`user:${userId}`))
       .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
       .slice(0, limit)
@@ -515,16 +744,18 @@ export async function listRecentTaskRuns(limit = 50): Promise<TaskRunRecord[]> {
   const localRuns =
     driver === 'inline'
       ? Array.from(inlineRuns.values())
-      : await Promise.all(
-          (
-            await mainTaskQueue.getJobs(
-              ['active', 'waiting', 'delayed', 'completed', 'failed'],
-              0,
-              Math.max(limit * 2, 100) - 1,
-              false
-            )
-          ).map(redisJobToRun)
-        )
+      : driver === 'local'
+        ? localRunRecords()
+        : await Promise.all(
+            (
+              await mainTaskQueue.getJobs(
+                ['active', 'waiting', 'delayed', 'completed', 'failed'],
+                0,
+                Math.max(limit * 2, 100) - 1,
+                false
+              )
+            ).map(redisJobToRun)
+          )
   const legacyRuns = await listLegacyTriggerRuns(() => listRecentTriggerRuns(limit))
 
   return [...localRuns, ...legacyRuns]
@@ -537,6 +768,7 @@ export async function cancelTaskRun(
 ): Promise<{ canceled: boolean; reason?: string }> {
   const { driver, rawId } = parseTaskRunId(runId)
   if (driver === 'redis') {
+    if (redisUnavailable()) return { canceled: false, reason: 'NOT_FOUND' }
     const job = await mainTaskQueue.getJob(rawId)
     if (!job) return { canceled: false, reason: 'NOT_FOUND' }
     const state = await job.getState()
@@ -549,6 +781,7 @@ export async function cancelTaskRun(
   }
 
   if (driver === 'inline') return { canceled: false, reason: 'ALREADY_FINISHED' }
+  if (driver === 'local') return cancelLocalRun(formatTaskRunId('local', rawId))
   await runs.cancel(rawId)
   return { canceled: true }
 }

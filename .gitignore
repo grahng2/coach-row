@@ -90,3 +90,6 @@ coverage
 .tolgeerc
 /.pi
 .eslintcache
+
+# Local single-folder install (scripts/local/coach.mjs)
+/data/

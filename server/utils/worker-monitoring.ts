@@ -1,5 +1,5 @@
 import { prisma } from './db'
-import { getRedisConnection, pingQueue, streamsQueue, webhookQueue } from './queue'
+import { getRedisConnection, isQueueEnabled, pingQueue, streamsQueue, webhookQueue } from './queue'
 
 export type WorkerHealthStatus = 'ok' | 'degraded' | 'critical'
 
@@ -158,6 +158,16 @@ function parseHumanMemory(value: string | null): number | null {
 }
 
 async function getRedisMemoryStats(): Promise<RedisMemoryStats> {
+  if (!isQueueEnabled()) {
+    return {
+      status: 'disabled',
+      usedMemoryBytes: null,
+      maxMemoryBytes: null,
+      usedMemoryPercent: null,
+      usedMemoryHuman: null,
+      maxMemoryHuman: null
+    }
+  }
   const connection = getRedisConnection()
 
   try {
@@ -192,11 +202,13 @@ async function getRedisMemoryStats(): Promise<RedisMemoryStats> {
 }
 
 async function getQueueSnapshot(queue: typeof webhookQueue, name: 'webhook' | 'ping' | 'streams') {
-  const [counts, workers, isPaused] = await Promise.all([
-    queue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed', 'paused'),
-    queue.getWorkers(),
-    queue.isPaused()
-  ])
+  const [counts, workers, isPaused] = isQueueEnabled()
+    ? await Promise.all([
+        queue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed', 'paused'),
+        queue.getWorkers(),
+        queue.isPaused()
+      ])
+    : [{} as Record<string, number>, [], false]
 
   return {
     name,
@@ -234,6 +246,9 @@ function evaluateWorkerHealth(input: {
       status = 'degraded'
     }
   }
+
+  // No Redis: single-process mode, nothing queue-related to evaluate.
+  if (input.redis.status === 'disabled') return { status, alerts }
 
   if (input.redis.status !== 'ready') {
     alerts.push({ level: 'critical', message: `Redis connection status is ${input.redis.status}` })

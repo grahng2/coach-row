@@ -1,3 +1,55 @@
+# Run Coach Row on your computer
+
+Coach Row runs from one folder. No Docker or cloud account needed; all your data stays in the folder.
+
+## 1. Install
+
+1. Install **Node.js 24 (LTS)** from [nodejs.org](https://nodejs.org). pnpm comes with Node 24 (the start script turns it on with `corepack enable`). Node 25 and newer no longer include it: run `npm install -g pnpm` once.
+2. Get the app folder: `git clone https://github.com/grahng2/coach-row.git` (the repo is private, so you need an invite), or copy the folder from someone who has it.
+
+## 2. Add your keys
+
+Copy `.env.example` to `.env` in the folder and fill in:
+
+- **Required:** `GEMINI_API_KEY`, a Google AI (Gemini) key from [aistudio.google.com](https://aistudio.google.com/apikey). The AI coach needs it.
+- **Optional:** `STRAVA_CLIENT_ID`/`STRAVA_CLIENT_SECRET` (Strava), `OURA_CLIENT_ID`/`OURA_CLIENT_SECRET` (Oura).
+- **Concept2 Logbook and Garmin (personal API key)** need nothing in `.env`: paste their keys in the app under **Settings → Apps**.
+- **Strava/Oura apps:** set the callback (redirect) URL to `http://localhost:3099/api/integrations/<provider>/callback`, e.g. `.../strava/callback` (use your `COACH_PORT` if you changed it).
+
+## 3. Start
+
+Double-click **`start.command`** (Mac) or **`start.bat`** (Windows). Or in a terminal: `pnpm local:start`.
+
+The first start installs and builds the app. That takes several minutes and up to ~8 GB of memory; later starts are quick. The app opens at <http://localhost:3099> and signs you in automatically (it only accepts connections from this computer). Keep the window open while you use it; press Ctrl-C or close the window to stop.
+
+- Login is automatic: there is one local user, and the app only listens on this computer (127.0.0.1).
+- Coming from the old Docker setup? Run `pnpm local:import-docker` **before** the first start. The first start creates a default user (`me@coach.local`) in an empty database, and after that the import needs `--force`.
+- Developers: `pnpm dev` also uses port 3099. To run both, start the app with another port, e.g. `COACH_PORT=3100 pnpm local:start`. Don't run `start` or `build` while `pnpm dev` runs from the same folder: the build rewrites `.nuxt`.
+
+## 4. Update
+
+Stop the app, then double-click **`update.command`** / **`update.bat`** (runs `git pull` and `pnpm install`). The next start rebuilds automatically.
+
+## 5. Backup and restore
+
+- Backup: `pnpm local:backup` saves the database to `data/backups/`.
+- Restore: stop the app, then `pnpm local:restore data/backups/<file>.dump`.
+- Coming from the old Docker setup: `pnpm local:import-docker` copies that database in (run it before the first start, see above).
+- Backup and restore need the PostgreSQL 16 client tools (`pg_dump`/`pg_restore`) on your PATH, or `COACH_PG_BIN` pointing to their folder, or Docker Desktop running. Without them, `backup` saves a copy of the data folder instead, which only restores on the same OS and CPU type.
+
+## 6. Move to another computer
+
+Stop the app first.
+
+- **Same OS and CPU type** (e.g. Mac to Mac with Apple chip): copy the whole folder and start it.
+- **Different OS or CPU** (e.g. Mac to Windows): run `pnpm local:backup`, copy the folder, then on the new computer run `pnpm install`, `pnpm local:restore data/backups/<file>.dump`, and start.
+
+## Where your data lives
+
+Everything is in the `data/` folder: `data/postgres` (database), `data/uploads` (photos and files), `data/backups`, and `data/secrets.json` (generated login secrets). Your API keys are in `.env`. Both are kept out of git, so back them up yourself.
+
+---
+
 # Coach Watts
 
 <div align="center">

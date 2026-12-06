@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, normalize, sep } from 'node:path'
+import { dirname, join, normalize, resolve, sep } from 'node:path'
 import { Storage } from '@google-cloud/storage'
 
 const BUCKET_NAME = process.env.GCS_BUCKET_NAME || 'coach-wattz-public-assets'
@@ -29,10 +29,19 @@ const getStorage = () => {
 
 const storage = getStorage()
 
-/** Dev without GCS credentials: keep uploads on disk (served by server/routes/local-uploads). */
-export const LOCAL_UPLOADS_DIR = join(process.cwd(), '.data', 'local-uploads')
-const useLocalUploads = () =>
-  process.env.NODE_ENV === 'development' && !process.env.GCS_KEY_JSON && !existsSync('gcs-key.json')
+/**
+ * Keep uploads on disk (served by server/routes/local-uploads) when LOCAL_UPLOADS=true,
+ * or in dev without GCS credentials.
+ */
+export const useLocalUploads = () =>
+  process.env.LOCAL_UPLOADS === 'true' ||
+  (process.env.NODE_ENV === 'development' &&
+    !process.env.GCS_KEY_JSON &&
+    !existsSync('gcs-key.json'))
+
+/** LOCAL_UPLOADS_DIR (absolute or relative to cwd), else `.data/local-uploads`. */
+export const localUploadsDir = () =>
+  resolve(process.cwd(), process.env.LOCAL_UPLOADS_DIR || join('.data', 'local-uploads'))
 
 /**
  * The AI SDK refuses to download localhost URLs (SSRF protection), so dev local uploads are
@@ -43,8 +52,9 @@ export async function inlineLocalUploadUrl(url: string, mediaType: string): Prom
   const idx = url.indexOf(marker)
   if (idx === -1 || !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url)) return url
   const rel = normalize(decodeURIComponent(url.slice(idx + marker.length)))
-  const file = join(LOCAL_UPLOADS_DIR, rel)
-  if (rel.startsWith('..') || !file.startsWith(LOCAL_UPLOADS_DIR + sep)) return url
+  const dir = localUploadsDir()
+  const file = join(dir, rel)
+  if (rel.startsWith('..') || !file.startsWith(dir + sep)) return url
   try {
     return `data:${mediaType};base64,${(await readFile(file)).toString('base64')}`
   } catch {
@@ -67,7 +77,7 @@ export async function inlineLocalUploadParts<T extends { parts?: any[] }>(
 }
 
 async function saveLocalUpload(fileBuffer: Buffer | Uint8Array, filename: string) {
-  const target = join(LOCAL_UPLOADS_DIR, filename)
+  const target = join(localUploadsDir(), filename)
   await mkdir(dirname(target), { recursive: true })
   await writeFile(target, fileBuffer)
   const siteUrl = (process.env.NUXT_PUBLIC_SITE_URL || 'http://localhost:3099').replace(/\/$/, '')

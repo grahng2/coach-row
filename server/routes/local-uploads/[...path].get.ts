@@ -1,6 +1,6 @@
 import { createReadStream, existsSync } from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
-import { LOCAL_UPLOADS_DIR } from '../../utils/storage'
+import { localUploadsDir, useLocalUploads } from '../../utils/storage'
 
 const TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -17,14 +17,15 @@ const TYPES: Record<string, string> = {
   '.webm': 'video/webm'
 }
 
-/** Serves dev-only local uploads (see uploadPublicAsset). Disabled outside development. */
+/** Serves local uploads (see uploadPublicAsset). 404 unless local uploads are enabled. */
 export default defineEventHandler((event) => {
-  if (process.env.NODE_ENV !== 'development') {
+  if (!useLocalUploads()) {
     throw createError({ statusCode: 404 })
   }
+  const dir = localUploadsDir()
   const rel = normalize(getRouterParam(event, 'path') || '')
-  const file = join(LOCAL_UPLOADS_DIR, rel)
-  if (rel.startsWith('..') || !file.startsWith(LOCAL_UPLOADS_DIR + sep) || !existsSync(file)) {
+  const file = join(dir, rel)
+  if (rel.startsWith('..') || !file.startsWith(dir + sep) || !existsSync(file)) {
     throw createError({ statusCode: 404 })
   }
   setHeader(event, 'Content-Type', TYPES[extname(file).toLowerCase()] || 'application/octet-stream')

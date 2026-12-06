@@ -5,7 +5,14 @@ import {
   intervalsStreamJobId
 } from '../../../../server/utils/intervals-stream-queue'
 
+const syncActivityStream = vi.fn().mockResolvedValue(null)
+vi.mock('../../../../server/utils/services/intervalsService', () => ({
+  IntervalsService: { syncActivityStream }
+}))
+
+let queueEnabled = true
 vi.mock('../../../../server/utils/queue', () => ({
+  isQueueEnabled: () => queueEnabled,
   streamsQueue: {
     getJob: vi.fn(),
     add: vi.fn()
@@ -15,6 +22,34 @@ vi.mock('../../../../server/utils/queue', () => ({
 describe('intervals stream queue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    queueEnabled = true
+  })
+
+  it('runs the stream sync in-process when Redis is not configured', async () => {
+    queueEnabled = false
+    await enqueueIntervalsStreamSync({ userId: 'u', workoutId: 'w', activityId: 'i9' })
+    await vi.waitFor(() => expect(syncActivityStream).toHaveBeenCalledWith('u', 'w', 'i9'))
+    expect(streamsQueue.add).not.toHaveBeenCalled()
+  })
+
+  it('runs at most 2 in-process syncs and skips in-flight duplicates', async () => {
+    queueEnabled = false
+    const releases: Array<() => void> = []
+    syncActivityStream.mockImplementation(
+      () => new Promise((resolve) => releases.push(() => resolve(null)))
+    )
+    for (const id of ['a', 'a', 'b', 'c']) {
+      await enqueueIntervalsStreamSync({ userId: 'u', workoutId: 'w', activityId: id })
+    }
+    await vi.waitFor(() => expect(syncActivityStream).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(syncActivityStream).toHaveBeenCalledTimes(2)
+
+    releases.shift()!()
+    await vi.waitFor(() => expect(syncActivityStream).toHaveBeenCalledTimes(3))
+    expect(syncActivityStream.mock.calls.map((call) => call[2])).toEqual(['a', 'b', 'c'])
+    releases.splice(0).forEach((release) => release())
+    syncActivityStream.mockResolvedValue(null)
   })
 
   it('builds a stable dedupe job id per activity', () => {

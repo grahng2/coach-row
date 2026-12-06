@@ -92,9 +92,28 @@ describe('Task Dispatcher Framework', () => {
       expect(getTaskDriver()).toBe('trigger')
     })
 
-    it('defaults to redis if TRIGGER_SECRET_KEY is absent', () => {
+    it('defaults to redis if TRIGGER_SECRET_KEY is absent and REDIS_URL is set', () => {
       delete process.env.TASK_QUEUE_DRIVER
       delete process.env.TRIGGER_SECRET_KEY
+      process.env.REDIS_URL = 'redis://localhost:6379'
+      expect(getTaskDriver()).toBe('redis')
+    })
+
+    it('defaults to local when neither TRIGGER_SECRET_KEY nor REDIS_URL is set', () => {
+      delete process.env.TASK_QUEUE_DRIVER
+      delete process.env.TRIGGER_SECRET_KEY
+      delete process.env.REDIS_URL
+      expect(getTaskDriver()).toBe('local')
+    })
+
+    it('ignores the placeholder TRIGGER_SECRET_KEY', () => {
+      delete process.env.TASK_QUEUE_DRIVER
+      delete process.env.E2E_MODE
+      delete process.env.REDIS_URL
+      process.env.TRIGGER_SECRET_KEY = 'tr_dev_your-secret-key'
+      expect(getTaskDriver()).toBe('local')
+
+      process.env.REDIS_URL = 'redis://localhost:6379'
       expect(getTaskDriver()).toBe('redis')
     })
 
@@ -197,6 +216,7 @@ describe('Task Dispatcher Framework', () => {
 
     it('normalizes BullMQ job state and verifies ownership', async () => {
       process.env.TASK_QUEUE_DRIVER = 'redis'
+      process.env.REDIS_URL = 'redis://localhost:6379'
       vi.mocked(mainTaskQueue.getJob).mockResolvedValue(redisJob() as any)
 
       await expect(getTaskStatus('ingest-strava', 'redis:redis_job_888', 'u1')).resolves.toEqual({
@@ -321,6 +341,7 @@ describe('Task Dispatcher Framework', () => {
 
     it('cancels a queued Redis job but refuses an active one', async () => {
       process.env.TASK_QUEUE_DRIVER = 'redis'
+      process.env.REDIS_URL = 'redis://localhost:6379'
       const queuedJob = redisJob({ getState: vi.fn().mockResolvedValue('waiting') })
       vi.mocked(mainTaskQueue.getJob).mockResolvedValueOnce(queuedJob as any)
 
@@ -332,6 +353,22 @@ describe('Task Dispatcher Framework', () => {
         canceled: false,
         reason: 'ALREADY_RUNNING'
       })
+    })
+
+    it('treats stored redis: run ids as not found when Redis is off', async () => {
+      process.env.TASK_QUEUE_DRIVER = 'local'
+      delete process.env.REDIS_URL
+      vi.mocked(mainTaskQueue.getJob).mockRejectedValue(new Error('REDIS_URL is not set'))
+
+      await expect(getTaskStatus('ingest-strava', 'redis:old', 'u1')).resolves.toEqual({
+        isRunning: false,
+        status: 'NOT_FOUND'
+      })
+      await expect(cancelTaskRun('redis:old')).resolves.toEqual({
+        canceled: false,
+        reason: 'NOT_FOUND'
+      })
+      expect(mainTaskQueue.getJob).not.toHaveBeenCalled()
     })
   })
 })
