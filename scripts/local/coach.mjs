@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Single-folder launcher: production build + embedded Postgres in ./data. No Docker, no Redis.
-// Usage: node scripts/local/coach.mjs start [--rebuild] [--open] | build | db | backup [file] | restore <file> | import-docker [--force]
+// Usage: node scripts/local/coach.mjs start [--rebuild] [--open] | dev [--open] | build | db | backup [file] | restore <file> | import-docker [--force] | update-check
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
@@ -32,7 +32,7 @@ const DB_PORT = Number(process.env.COACH_DB_PORT || 5440)
 const APP_PORT = Number(process.env.COACH_PORT || 3099)
 const DB = { user: 'coach', password: 'coach', database: 'coach' }
 const DATABASE_URL = `postgresql://${DB.user}:${DB.password}@127.0.0.1:${DB_PORT}/${DB.database}`
-const SITE_URL = `http://localhost:${APP_PORT}`
+const siteUrl = (port) => `http://localhost:${port}`
 const DOCKER_CONTAINER = 'watts-postgres'
 const PG_IMAGE = 'postgres:16-alpine'
 const IS_WIN = process.platform === 'win32'
@@ -123,7 +123,8 @@ function portBusy(port) {
   return Promise.all([probe('127.0.0.1'), probe('::1')]).then(([a, b]) => a || b)
 }
 
-function appEnv(email) {
+function appEnv(email, port = APP_PORT) {
+  const site = siteUrl(port)
   const env = { ...process.env }
   const envFile = join(ROOT, '.env')
   if (existsSync(envFile)) {
@@ -136,13 +137,13 @@ function appEnv(email) {
   Object.assign(env, secrets(), {
     DATABASE_URL,
     NODE_ENV: 'production',
-    PORT: String(APP_PORT),
-    NITRO_PORT: String(APP_PORT),
+    PORT: String(port),
+    NITRO_PORT: String(port),
     HOST: '127.0.0.1', // auth bypass is on: never listen beyond loopback
     NITRO_HOST: '127.0.0.1',
-    NUXT_PUBLIC_SITE_URL: SITE_URL,
-    AUTH_ORIGIN: `${SITE_URL}/api/auth`,
-    NUXT_AUTH_ORIGIN: `${SITE_URL}/api/auth`,
+    NUXT_PUBLIC_SITE_URL: site,
+    AUTH_ORIGIN: `${site}/api/auth`,
+    NUXT_AUTH_ORIGIN: `${site}/api/auth`,
     LOCAL_UPLOADS: 'true',
     LOCAL_UPLOADS_DIR: UPLOADS
   })
@@ -271,6 +272,21 @@ async function ensureUser() {
   )
   log(`Created login user ${email}`)
   return email
+}
+
+// true if this folder's Postgres (data/postgres/postmaster.pid: pid alive, same port) serves DB_PORT, e.g. the app
+// started with `start` is running. Its owner stops it; we just use it.
+async function ownDbRunning() {
+  const pidFile = join(PGDATA, 'postmaster.pid')
+  if (!existsSync(pidFile)) return false
+  const [pid, , , port] = readFileSync(pidFile, 'utf8').split('\n')
+  if (Number(port) !== DB_PORT) return false
+  try {
+    process.kill(Number(pid), 0)
+  } catch (e) {
+    if (e.code !== 'EPERM') return false
+  }
+  return portBusy(DB_PORT)
 }
 
 // ---------- pg_dump / pg_restore ----------
@@ -404,6 +420,21 @@ function devServerRunning() {
     .some((l) => l.includes(prefix) && /nuxt\.mjs dev\b|@nuxt\/cli\/dist\/dev\//.test(l))
 }
 
+function openWhenUp(url, port) {
+  const t0 = Date.now()
+  const tick = async () => {
+    if (shuttingDown) return
+    if (!(await portBusy(port))) return Date.now() - t0 < 180_000 && setTimeout(tick, 1000)
+    const [cmd, a] = IS_WIN
+      ? ['cmd', ['/c', 'start', '', url]]
+      : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]]
+    spawn(cmd, a, { stdio: 'ignore', detached: true })
+      .on('error', () => {})
+      .unref()
+  }
+  setTimeout(tick, 2000)
+}
+
 function refuseIfDevRunning() {
   if (devServerRunning()) fail('Stop `pnpm dev` first (nuxt build would break it).')
 }
@@ -427,7 +458,54 @@ function needsBuild(force) {
 
 // ---------- commands ----------
 
+// Called by the start scripts before their "install if pnpm-lock.yaml changed" step, which covers pnpm install after
+// a pull. Never fails the start: every problem prints a line and returns.
+async function updateCheck() {
+  if (process.env.COACH_NO_UPDATE_CHECK === '1' || !process.stdin.isTTY) return
+  const env = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes'
+  }
+  const git = (...a) => spawnSync('git', a, { cwd: ROOT, env, encoding: 'utf8', timeout: 10_000 })
+  const out = (...a) => {
+    const r = git(...a)
+    return r.status === 0 ? r.stdout.trim() : null
+  }
+  if (out('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}') === null) return // no git, no repo or no upstream
+  if (git('fetch', '--quiet').status !== 0) {
+    log("Couldn't check for updates (offline or no access) – starting current version")
+    return
+  }
+  const behind = Number(out('rev-list', '--count', 'HEAD..@{u}') || 0)
+  if (!behind) return log('Up to date')
+  if (
+    out('status', '--porcelain', '--untracked-files=no') !== '' ||
+    Number(out('rev-list', '--count', '@{u}..HEAD') || 0)
+  ) {
+    log(`${behind} update(s) available, but you have local changes – run update manually`)
+    return
+  }
+  log(`${behind} update(s) available:`)
+  console.log((out('log', '--oneline', '-10', 'HEAD..@{u}') || '').replace(/^/gm, '    '))
+  const { createInterface } = await import('node:readline/promises')
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  const answer = (await rl.question('Update now? [Y/n] ')).trim().toLowerCase()
+  rl.close()
+  if (answer && !answer.startsWith('y')) return log('Skipping update')
+  const pull = spawnSync('git', ['pull', '--ff-only'], {
+    cwd: ROOT,
+    env,
+    stdio: 'inherit',
+    timeout: 120_000
+  })
+  if (pull.status !== 0) return log('Update failed (see above) – starting current version')
+  log('Updated. The app rebuilds on this start (takes ~3 min).')
+  process.exitCode = 3 // start.bat/start-dev.bat re-run themselves: cmd reads a .bat by offset, and the pull may have changed it
+}
+
 const commands = {
+  'update-check': () => updateCheck().catch((e) => log(`Update check failed: ${e?.message || e}`)),
   async start(args) {
     if (await portBusy(APP_PORT))
       fail(
@@ -443,23 +521,48 @@ const commands = {
         fail('Dependencies missing: run `pnpm install` first.')
       await build(email)
     }
-    log(`Starting Coach at ${SITE_URL} (logged in as ${email}). Press Ctrl-C to stop.`)
+    log(`Starting Coach at ${siteUrl(APP_PORT)} (logged in as ${email}). Press Ctrl-C to stop.`)
     // On a signal, shutdown() stops this child (SIGKILL after 10 s) before stopping Postgres.
     const child = track(
       spawn(process.execPath, [SERVER_ENTRY], { cwd: ROOT, env: appEnv(email), stdio: 'inherit' })
     )
-    if (args.includes('--open')) {
-      setTimeout(() => {
-        const [cmd, a] = IS_WIN
-          ? ['cmd', ['/c', 'start', '', SITE_URL]]
-          : [process.platform === 'darwin' ? 'open' : 'xdg-open', [SITE_URL]]
-        spawn(cmd, a, { stdio: 'ignore', detached: true })
-          .on('error', () => {})
-          .unref()
-      }, 4000)
-    }
+    if (args.includes('--open')) openWhenUp(siteUrl(APP_PORT), APP_PORT)
     const code = await new Promise((r) => child.on('exit', (c, s) => r(c ?? s)))
     log(`Server exited (${code})`)
+    if (shuttingDown) return
+    if (code !== 0) process.exitCode = code
+  },
+
+  // `nuxt dev` (hot reload) on the same embedded database as `start`; tasks run in-process (local driver).
+  async dev(args) {
+    refuseIfDevRunning() // two dev servers would share .nuxt
+    const port = process.env.COACH_PORT ? APP_PORT : (await portBusy(3099)) ? 3100 : 3099
+    if (await portBusy(port)) fail(`Port ${port} is already in use. Set COACH_PORT to a free port.`)
+    if (await ownDbRunning())
+      log(`Using the running Postgres on 127.0.0.1:${DB_PORT} (left running on exit)`)
+    else await startDb()
+    await migrate()
+    const email = await ensureUser()
+    const env = appEnv(email, port)
+    Object.assign(env, {
+      NODE_ENV: 'development',
+      TASK_QUEUE_DRIVER: 'local',
+      COACH_DEV_LOCAL_TASKS: '1', // build-time flag: in-process task runner in dev (server/plugins/local-task-runner.ts)
+      NODE_OPTIONS: `${env.NODE_OPTIONS ?? ''} --max-old-space-size=8192`.trim() // 4096 OOMs on Nitro reloads
+    })
+    const url = siteUrl(port)
+    log(`Starting nuxt dev at ${url} (logged in as ${email}). Press Ctrl-C to stop.`)
+    const nuxt = join(ROOT, 'node_modules', 'nuxt', 'bin', 'nuxt.mjs')
+    const child = track(
+      spawn(process.execPath, [nuxt, 'dev', '--port', String(port), '--host', '127.0.0.1'], {
+        cwd: ROOT,
+        env,
+        stdio: 'inherit'
+      })
+    )
+    if (args.includes('--open')) openWhenUp(url, port)
+    const code = await new Promise((r) => child.on('exit', (c, s) => r(c ?? s)))
+    log(`Dev server exited (${code})`)
     if (shuttingDown) return
     if (code !== 0) process.exitCode = code
   },
@@ -563,7 +666,7 @@ const [cmd, ...args] = process.argv.slice(2)
 // doesn't detach it), so Postgres would shut down at the same time as the server. Run the real launcher in its own
 // session and forward signals to it, so only its ordered shutdown() signals the server and Postgres.
 // Not on Windows: detached opens a new console window there.
-if (['start', 'db'].includes(cmd) && !IS_WIN && !process.env.COACH_INNER) {
+if (['start', 'dev', 'db'].includes(cmd) && !IS_WIN && !process.env.COACH_INNER) {
   const inner = spawn(process.execPath, [fileURLToPath(import.meta.url), cmd, ...args], {
     stdio: ['ignore', 'inherit', 'inherit'],
     detached: true,
@@ -577,7 +680,7 @@ if (['start', 'db'].includes(cmd) && !IS_WIN && !process.env.COACH_INNER) {
   inner.on('exit', (c, sig) => process.exit(c ?? 128 + (SIGNALS[sig] || 0)))
 } else if (!commands[cmd]) {
   console.error(
-    'Usage: node scripts/local/coach.mjs <start [--rebuild] [--open] | build | db | backup [file] | restore <file> | import-docker [--force]>'
+    'Usage: node scripts/local/coach.mjs <start [--rebuild] [--open] | dev [--open] | build | db | backup [file] | restore <file> | import-docker [--force] | update-check>'
   )
   process.exitCode = 1
 } else

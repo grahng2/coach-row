@@ -76,6 +76,10 @@ class RedisTaskResourceCatalog {
 }
 
 const localCatalog = new RedisTaskResourceCatalog()
+// Must run at module load: Nitro dev bundles everything into one file (inlineDynamicImports),
+// so the trigger modules' task() registrations run right after this module, before
+// loadTriggerModules() is called. Swapping later left every task in Trigger's no-op catalog.
+resourceCatalog.setGlobalResourceCatalog(localCatalog as any)
 let loadPromise: Promise<void> | null = null
 
 function createRunContext(
@@ -100,8 +104,6 @@ function createRunContext(
 }
 
 async function loadTriggerModules() {
-  resourceCatalog.setGlobalResourceCatalog(localCatalog as any)
-
   await Promise.all([
     import('../../trigger/adapt-training-plan'),
     import('../../trigger/adjust-fueling-post-workout'),

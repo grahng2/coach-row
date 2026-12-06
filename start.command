@@ -24,6 +24,9 @@ if ! command -v pnpm >/dev/null 2>&1; then
   fi
 fi
 
+# Asks before pulling updates from GitHub; never stops the start (COACH_NO_UPDATE_CHECK=1 skips it).
+[ -f node_modules/.modules.yaml ] && node scripts/local/coach.mjs update-check
+
 if [ ! -f node_modules/.modules.yaml ] || [ pnpm-lock.yaml -nt node_modules/.modules.yaml ]; then
   echo "Installing dependencies (first time takes a few minutes)..."
   $PNPM install --frozen-lockfile || fail "Installing dependencies failed (see above)."

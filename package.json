@@ -215,6 +215,7 @@
     "i18n:pull": "node -e \"require('dotenv').config(); require('child_process').spawn('tolgee', ['pull', '--api-url', process.env.TOLGEE_API_URL], { stdio: 'inherit', shell: true })\"",
     "i18n:push": "node -e \"require('dotenv').config(); require('child_process').spawn('tolgee', ['push', '--api-url', process.env.TOLGEE_API_URL], { stdio: 'inherit', shell: true })\"",
     "local:start": "node scripts/local/coach.mjs start",
+    "local:dev": "node scripts/local/coach.mjs dev",
     "local:build": "node scripts/local/coach.mjs build",
     "local:db": "node scripts/local/coach.mjs db",
     "local:backup": "node scripts/local/coach.mjs backup",

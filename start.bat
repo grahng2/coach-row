@@ -23,6 +23,10 @@ call corepack pnpm --version >nul 2>nul || (
 set "PNPM=corepack pnpm"
 :have_pnpm
 
+rem Asks before pulling updates from GitHub; never stops the start (COACH_NO_UPDATE_CHECK=1 skips it).
+rem Kept on one line: cmd has parsed it before the pull can change this file.
+if exist node_modules\.modules.yaml (node scripts\local\coach.mjs update-check & if errorlevel 3 (call "%~f0" & exit /b))
+
 set NEED_INSTALL=0
 if not exist node_modules\.modules.yaml set NEED_INSTALL=1
 if "%NEED_INSTALL%"=="0" (

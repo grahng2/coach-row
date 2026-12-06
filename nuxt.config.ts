@@ -216,6 +216,10 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    // Build-time flag for server/plugins/local-task-runner.ts: in-process task runner in `nuxt dev` (`pnpm local:dev`).
+    replace: {
+      __COACH_DEV_LOCAL_TASKS__: JSON.stringify(process.env.COACH_DEV_LOCAL_TASKS === '1')
+    },
     compressPublicAssets: true,
     routeRules: {
       '/media/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },

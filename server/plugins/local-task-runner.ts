@@ -4,6 +4,8 @@ import {
   setLocalTaskHandlersReady
 } from '../utils/task-dispatcher'
 
+declare const __COACH_DEV_LOCAL_TASKS__: boolean
+
 /** Matches a `m h * * *` cron field against a UTC date. */
 function cronMatches(cron: string, date: Date): boolean | null {
   const [minute, hour, ...rest] = cron.trim().split(/\s+/)
@@ -19,12 +21,13 @@ function cronMatches(cron: string, date: Date): boolean | null {
  */
 export default defineNitroPlugin((nitroApp) => {
   if (process.env.NITRO_BUILD || import.meta.prerender || process.env.VITEST) return
-  if (import.meta.dev) {
-    // Statically dead in dev so the ~67 trigger modules stay out of the dev build/watch graph.
+  // __COACH_DEV_LOCAL_TASKS__ is a Nitro build-time constant (nuxt.config.ts, `COACH_DEV_LOCAL_TASKS=1`, set by
+  // `coach.mjs dev`). Without it the rest is statically dead in dev, so the ~67 trigger modules stay out of the dev graph.
+  if (import.meta.dev && !__COACH_DEV_LOCAL_TASKS__) {
     if (getTaskDriver() === 'local') {
       console.warn(
         '[LocalTaskRunner] Task driver resolved to "local", which is unavailable in dev: background tasks will fail. ' +
-          'Set REDIS_URL + TASK_QUEUE_DRIVER=redis and run `pnpm dev:worker`.'
+          'Use `pnpm local:dev`, or set REDIS_URL + TASK_QUEUE_DRIVER=redis and run `pnpm dev:worker`.'
       )
     }
     return

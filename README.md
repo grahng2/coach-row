@@ -24,11 +24,14 @@ The first start installs and builds the app. That takes several minutes and up t
 
 - Login is automatic: there is one local user, and the app only listens on this computer (127.0.0.1).
 - Coming from the old Docker setup? Run `pnpm local:import-docker` **before** the first start. The first start creates a default user (`me@coach.local`) in an empty database, and after that the import needs `--force`.
+- Developing (hot reload): double-click **`start-dev.command`** / **`start-dev.bat`**, or `pnpm local:dev`. It runs `nuxt dev` on the same `data/` database as the app, with no Docker or Redis, on port 3099 (3100 if the app already runs there).
 - Developers: `pnpm dev` also uses port 3099. To run both, start the app with another port, e.g. `COACH_PORT=3100 pnpm local:start`. Don't run `start` or `build` while `pnpm dev` runs from the same folder: the build rewrites `.nuxt`.
 
 ## 4. Update
 
 Stop the app, then double-click **`update.command`** / **`update.bat`** (runs `git pull` and `pnpm install`). The next start rebuilds automatically.
+
+The start scripts also check GitHub for updates on every start and ask before installing them (skipped if you have local changes or are offline). Set `COACH_NO_UPDATE_CHECK=1` to turn this off.
 
 ## 5. Backup and restore
 
