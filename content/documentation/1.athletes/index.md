@@ -11,7 +11,7 @@ Welcome to the Coach Row athlete guides. This section is designed to help you ge
 - **[Getting Started](/documentation/athletes/getting-started)** — account setup, consent, and first connection
 - **[Dashboard & Daily Flow](/documentation/athletes/dashboard-daily-flow)** — your home screen and morning routine
 - **[AI Chat & Supported Tools](/documentation/athletes/chat-interaction)** — data-connected actions, analysis, memory, media, voice, and conversation controls
-- **[Account & Profile Setup](/documentation/athletes/account-profile)** — FTP, zones, availability, nutrition settings
+- **[Account & Profile Setup](/documentation/athletes/account-profile)** — 2k test time, FTP, zones, availability, nutrition settings
 
 ## Using Coach Row
 

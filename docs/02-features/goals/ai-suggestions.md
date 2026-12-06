@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document describes the AI-powered goal suggestion and review features for the `/profile/goals` page. These features use Gemini AI to analyze the athlete's profile, workouts, and performance data to suggest achievable goals and review existing goals for rationality and achievability.
+This document describes the AI-powered goal suggestion and review features for the `/profile/goals` page. These features use Gemini AI to analyze the athlete's profile, workouts, and performance data to suggest achievable goals and review existing goals for rationality and achievability. Coach Row is rowing-first, so both tasks prefer rowing goals from the `ROWING_GOAL_METRICS` catalogue (see section 3, Rowing goals).
 
 ## Features
 
@@ -51,6 +51,14 @@ Reviews existing active goals for rationality, achievability, and alignment with
 - Suggested adjustments (target, date, priority)
 - Risk identification
 - Action plan with immediate steps
+
+### 3. Rowing goals
+
+Both tasks get a rowing context block (2k reference from the rowing sport profile, latest result per test type, recent rowing volume) and `ROWING_GOAL_GUIDANCE` / `ROWING_GOAL_METRICS_GUIDE`, from `server/utils/rowing-goal-context.ts`.
+
+- **Suggestions** for rowing use catalogue ids as `metric` (`ROWING_TEST_2K`, `ROWING_2K_WATTS`, `ROWING_METERS_WEEK`, ...) with values in catalogue units (seconds for distance tests, metres for timed tests and volume). `normalizeRowingGoalSuggestion` maps the metric case-insensitively, converts strings such as `"6:55"` to seconds (415), and appends the formatted values to the description, e.g. `7:00.0 (1:45.0 /500m · 302 W) → 6:55.0 (1:43.8 /500m · 313 W)`. Rowing intensity is always shown as split /500m **and** watts (Concept2: `watts = 2.80 / (split/500)^3`).
+- **Review** first runs `refreshRowingGoalProgress`, then shows each rowing goal's start/current/target via `formatRowingGoalValue` and progress via `rowingGoalProgress`. When a test goal has no current value, it falls back to the newest recorded test of that type.
+- **Accepting** a suggestion goes through `POST /api/goals`, which fills start/current value from `computeRowingGoalValue` when the metric is in the catalogue.
 
 ## Implementation
 
@@ -388,11 +396,11 @@ Modify the JSON schemas at the top of each trigger file:
 
 ## Related Documentation
 
-- [Goals Feature Overview](./goals.md)
+- [Goals Feature Overview](./overview.md)
 - [Gemini Integration](./GEMINI.md)
 - [Trigger.dev Tasks](./trigger-queue-concurrency.md)
 - [Athlete Profile Generation](./architecture.md#athlete-profile)
 
 ## Last Updated
 
-2025-12-09
+2025-12-09 (rowing goals section added 2026-12-04)

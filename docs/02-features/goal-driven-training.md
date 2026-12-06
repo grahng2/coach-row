@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Goal-Driven Training System is a core feature of Coach Wattz that transforms high-level athletic goals (races, events, or fitness milestones) into dynamic, periodized training plans. Unlike static plans, this system uses AI to generate workouts "Just-In-Time," allowing for adaptation based on real-world constraints, illness, or missed sessions.
+The Goal-Driven Training System is a core feature of Coach Row that transforms high-level athletic goals (regattas, head races, erg tests, other events, or fitness milestones) into dynamic, periodized training plans. Unlike static plans, this system uses AI to generate workouts "Just-In-Time," allowing for adaptation based on real-world constraints, illness, or missed sessions.
 
 ## 1. Architecture
 
@@ -31,8 +31,9 @@ graph TD
 
 The interactive onboarding flow where users:
 
-- Select or create a **Goal**.
+- Select or create a **Goal** (rowing goals: erg test targets, 2k watts, metres per week/month, sessions per week; see [goals/overview.md](./goals/overview.md)).
 - Profile the **Event** (Distance, Elevation, Terrain).
+- Choose the **Sports** for the plan (`selectedActivityTypes`, default `['Rowing']`; other sports are cross-training).
 - Define **Training Availability** (Days of week, slots).
 - Choose a **Strategy** (Linear, Polarized, etc.) and **Volume Preference**.
 - Preview the **Block Structure** before activation.
@@ -59,16 +60,27 @@ The system utilizes Google Gemini (via Trigger.dev background tasks) for two-sta
 
 ### 3.1 Block Generation (`generate-training-block`)
 
-- **Input**: Block focus (e.g., Sweet Spot), User availability, Goal profile.
-- **Output**: High-level daily workout definitions (e.g., "Tue: 60m Tempo Intervals").
+- **Input**: Block focus (e.g., UT2/UT1 aerobic base), User availability, Goal profile, rowing planning context.
+- **Output**: High-level daily workout definitions (e.g., "Tue: 3×20′ UT1 / 2′r").
 - **Context**: The AI is instructed to follow a specific "rhythm" (e.g., 3 loading weeks followed by 1 recovery week).
+
+### 3.1.1 Rowing planning context
+
+`buildRowingPlanningContext` and `ROWING_PLANNING_GUIDANCE` (`server/utils/rowing-coach-context.ts`) are added to the block and weekly-plan prompts (`generate-training-block`, `generate-weekly-plan`):
+
+- `Rowing` is the primary workout type (erg or on-water). AI types such as Row/Erg/IndoorRowing/VirtualRow are normalized to `Rowing` (`server/utils/plans/workout-type.ts`).
+- With a 2k on the rowing sport profile (`zoneConfiguration.rowing2kSec`), every band (Recovery, UT2, UT1, AT, TR, AN) is pre-computed in code as split /500m **and** watts **and** stroke rate, so the model never converts units itself. Concept2: `watts = 2.80 / (split/500)^3` (7:00.0 2k → 1:45.0 /500m · 302 W).
+- Rowing threshold for TSS: the rowing profile's FTP, else 80% of 2k watts (top of AT). Rowing TSS = hours × (avg watts / threshold)² × 100.
+- Without a 2k, intensities are described by band, rate and RPE, and the plan suggests a 2k or 6k test early.
+- Erg targets are exact; on-water work is set by rate, HR and feel. Recovery days are light rowing or rest; Ride/Run/Swim/Gym are cross-training.
 
 ### 3.2 Structured Workout Generation (`generate-structured-workout`)
 
-- **Input**: High-level workout title and user FTP.
+- **Input**: High-level workout title and the sport profile's thresholds (FTP, or for rowing the 2k-derived bands).
 - **Output**: A granular JSON structure (the "AWP" - Atomic Workout Protocol) containing:
   - Warmup duration/ramp.
-  - Main set intervals (% of FTP, repeats, rest periods).
+  - Main set intervals (% of threshold, repeats, rest periods; rowing steps also carry a stroke-rate target in spm).
+- Rowing targets are displayed as split + watts, e.g. `1:52.2 /500m · 248 W` (`trigger/utils/planned-workout-targets.ts`).
   - Cooldown duration.
 
 ## 4. Dynamic Adaptation

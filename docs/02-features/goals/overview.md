@@ -2,19 +2,38 @@
 
 ## Overview
 
-This document outlines the comprehensive improvement plan for the Goals feature on `/profile/settings`. The goals feature allows users to set and track fitness goals across four categories: Body Composition, Event Preparation, Performance, and Consistency.
+This document started as the improvement plan for the Goals feature (December 2025). The goals page now lives at `/profile/goals` and is rowing-first: users set and track goals across four categories (Event Preparation, Performance, Consistency, Body Composition), with a catalogue of rowing metrics that track their own progress. The roadmap sections below are kept for history; component names in them refer to the old `GoalWizard`/`GoalsSettings`, which were replaced by `EventGoalWizard.vue` and `app/pages/profile/goals.vue`.
 
 ## Current Implementation
 
 ### Files
 
-- [`app/pages/profile/settings.vue`](../app/pages/profile/settings.vue) - Main settings page with tabs
-- [`app/components/profile/GoalsSettings.vue`](../app/components/profile/GoalsSettings.vue) - Goals tab container
-- [`app/components/goals/GoalCard.vue`](../app/components/goals/GoalCard.vue) - Individual goal display
-- [`app/components/goals/GoalWizard.vue`](../app/components/goals/GoalWizard.vue) - Goal creation wizard
-- [`server/api/goals/index.get.ts`](../server/api/goals/index.get.ts) - Fetch goals API
-- [`server/api/goals/index.post.ts`](../server/api/goals/index.post.ts) - Create goal API
-- [`server/api/goals/[id].delete.ts`](../server/api/goals/[id].delete.ts) - Delete goal API
+- [`app/pages/profile/goals.vue`](../../../app/pages/profile/goals.vue) - Goals page (list, AI suggestions, AI review)
+- [`app/components/goals/GoalCard.vue`](../../../app/components/goals/GoalCard.vue) - Individual goal display (rowing goals show value + split /500m + watts and a start → target progress bar)
+- [`app/components/goals/EventGoalWizard.vue`](../../../app/components/goals/EventGoalWizard.vue) - Goal creation/edit wizard (all goal types; rowing metrics take `m:ss.t` input with a live split/watts preview)
+- [`shared/rowing.ts`](../../../shared/rowing.ts) - `ROWING_GOAL_METRICS` catalogue, `formatRowingGoalValue`, `rowingGoalProgress`, `parseRowingGoalInput`
+- [`server/utils/services/rowingGoalService.ts`](../../../server/utils/services/rowingGoalService.ts) - `computeRowingGoalValue`, `refreshRowingGoalProgress`
+- [`server/api/goals/index.get.ts`](../../../server/api/goals/index.get.ts) - Fetch goals API (refreshes rowing goal progress first)
+- [`server/api/goals/index.post.ts`](../../../server/api/goals/index.post.ts) - Create goal API (fills start/current value for rowing metrics)
+- [`server/api/goals/[id].patch.ts`](../../../server/api/goals/[id].patch.ts) - Update goal API
+- [`server/api/goals/[id].delete.ts`](../../../server/api/goals/[id].delete.ts) - Delete goal API
+
+### Rowing goal metrics
+
+`Goal.metric` holds a catalogue id from `ROWING_GOAL_METRICS`. Values are stored in the same units as rowing tests (`MetricHistory`), and always displayed as split /500m **and** watts for intensity metrics (Concept2: `watts = 2.80 / (split/500)^3`; 6:55.0 2k → 1:43.8 /500m · 313 W, 7:00.0 → 1:45.0 · 302 W).
+
+| Metric id                                              | Kind     | Stored value | Better | Current value                                                   |
+| ------------------------------------------------------ | -------- | ------------ | ------ | --------------------------------------------------------------- |
+| `ROWING_TEST_500M`, `_1K`, `_2K`, `_5K`, `_6K`, `_10K` | time     | seconds      | lower  | best `ROWING_TEST_*` since goal creation, else all-time best    |
+| `ROWING_TEST_30MIN`, `ROWING_TEST_60MIN`               | distance | metres       | higher | same                                                            |
+| `ROWING_2K_WATTS`                                      | watts    | watts        | higher | watts of the best 2k test (same window)                         |
+| `ROWING_METERS_WEEK` / `ROWING_METERS_MONTH`           | volume   | metres       | higher | metres in rowing workouts this ISO week / month (user timezone) |
+| `ROWING_METERS_TOTAL`                                  | volume   | metres       | higher | metres in rowing workouts since goal creation                   |
+| `ROWING_SESSIONS_WEEK`                                 | sessions | count        | higher | rowing workouts this ISO week                                   |
+
+Rowing workouts are those where `isRowingWorkoutType(type)` holds, excluding `isDuplicate`. `refreshRowingGoalProgress` updates `currentValue` of ACTIVE rowing goals only and never changes `status`. It runs on `GET /api/goals`, after a rowing test is saved (`rowingTestService`), after Concept2 ingest, and in `trigger/review-goals.ts`. AI suggestions (`trigger/suggest-goals.ts`) are normalized to catalogue ids and units by `normalizeRowingGoalSuggestion`.
+
+Rowing event subtypes (wizard): Head Race, Regatta (2000m), Sprint (500m/1000m), Indoor Rowing Championship, Concept2 Online Challenge, Erg Marathon, Coastal/Beach Sprint. Elevation is hidden for rowing events.
 
 ### Database Schema
 
@@ -26,7 +45,7 @@ The `Goal` model includes:
 - Status: status (ACTIVE/COMPLETED/ARCHIVED), priority (LOW/MEDIUM/HIGH)
 - AI Context: aiContext field for AI integration
 
-### Current Capabilities
+### Capabilities as of the original plan (2025-12, historical)
 
 - Create goals across 4 types
 - View goals as cards with basic info
@@ -34,16 +53,7 @@ The `Goal` model includes:
 - Progress bar for weight goals only
 - Basic priority and date badges
 
-### Current Limitations
-
-- No editing functionality
-- No progress updates after creation
-- Status field unused in UI
-- Limited progress visualization
-- No filtering or sorting
-- Browser confirm() for deletion
-- No milestone tracking
-- No analytics or insights
+Since then: editing (`[id].patch.ts`), AI suggestions and review, and automatic progress for rowing goals were added. The roadmap below is not updated item by item.
 
 ## Priority 1: Critical Functionality Gaps
 
@@ -54,7 +64,7 @@ The `Goal` model includes:
 **Solution**:
 
 - Add "Edit Goal" option to GoalCard dropdown menu
-- Modify GoalWizard to accept existing goal data as prop
+- Modify the goal wizard (now `EventGoalWizard.vue`) to accept existing goal data as prop
 - Add edit mode state in wizard
 - Create PATCH endpoint: `server/api/goals/[id].patch.ts`
 
@@ -101,7 +111,7 @@ export default defineEventHandler(async (event) => {
 
 **Solution**:
 
-- Add status filter tabs in GoalsSettings (Active, Completed, Archived)
+- Add status filter tabs on the goals page (Active, Completed, Archived)
 - Add "Mark Complete" action to GoalCard
 - Show completion celebration modal with achievement stats
 - Display completion date and time to achieve
@@ -172,7 +182,7 @@ export default defineEventHandler(async (event) => {
 
 ### 7. Filtering & Organization
 
-**Add to GoalsSettings**:
+**Add to the goals page**:
 
 - Filter by:
   - Goal type (multi-select)
@@ -370,7 +380,7 @@ model GoalMilestone {
 
 1. **Goal Editing** (2 days)
    - Add edit button to GoalCard
-   - Modify GoalWizard for edit mode
+   - Modify the goal wizard for edit mode
    - Create PATCH API endpoint
    - Add validation
 
