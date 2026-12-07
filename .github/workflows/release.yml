@@ -1,6 +1,6 @@
 name: Release build
 
-# Builds the production app (.output) for Intel macOS (x64) on every push to master
+# Builds the production app (.output) for Apple-silicon macOS (arm64) on every push to master
 # and publishes it as a prerelease. scripts/local/coach.mjs downloads it, so keep the
 # contract: tag `build-<full sha>`, assets `coach-output-<platform>-<arch>-node<ABI>.tar.gz`
 # (tar of `.output`) + `build-info.json`. User-specific values are set at runtime.
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       NODE_ENV: production
@@ -80,7 +80,7 @@ jobs:
             "${{ steps.pkg.outputs.asset }}" build-info.json \
             --target "$GITHUB_SHA" --prerelease \
             --title "Build ${GITHUB_SHA::7}" \
-            --notes "Automated macOS x64 build of ${GITHUB_SHA}."
+            --notes "Automated macOS arm64 build of ${GITHUB_SHA}."
 
       - name: Prune old builds (keep newest 5)
         env:
