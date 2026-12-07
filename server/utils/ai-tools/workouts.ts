@@ -47,6 +47,75 @@ const splitsSchema = z
     'Per-split/per-interval rows, in order. EVERY split row visible on a PM5/Logbook screen or listed by the athlete MUST go here (not only in the description), so they show as split times on the workout. Give time_sec plus distance_m and/or split_sec_per_500m; watts are derived from the split when missing.'
   )
 
+const exercisesSchema = z
+  .array(
+    z.object({
+      name: z.string().describe('Exercise name, e.g. "Back squat", "Leg curl"'),
+      notes: z
+        .string()
+        .optional()
+        .describe('Notes for this exercise, e.g. "reps per leg", "progress next week"'),
+      sets: z
+        .array(
+          z.object({
+            reps: z
+              .number()
+              .int()
+              .positive()
+              .optional()
+              .describe('Reps in this set (per side for unilateral lifts: "3x(8+8)" -> reps 8)'),
+            weight_kg: z.number().nonnegative().optional().describe('Load in kg'),
+            duration_sec: z.number().positive().optional().describe('For timed sets (planks etc.)'),
+            distance_m: z.number().positive().optional(),
+            rpe: z.number().min(1).max(10).optional(),
+            type: z.enum(['NORMAL', 'WARMUP', 'DROPSET', 'FAILURE']).optional()
+          })
+        )
+        .describe('One entry PER SET: "4x6 @100 kg" = 4 entries of {reps: 6, weight_kg: 100}')
+    })
+  )
+  .optional()
+  .describe(
+    'Strength/gym exercises with their sets, in order. For strength sessions EVERY exercise the athlete lists MUST go here (not only in the description) so they are saved as exercises and sets on the workout.'
+  )
+
+/** Replaces the workout's exercises/sets. Exercises are matched by name (case-insensitive) or created. */
+export async function saveWorkoutExercises(
+  workoutId: string,
+  exercises: z.infer<typeof exercisesSchema> & {}
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.workoutExercise.deleteMany({ where: { workoutId } })
+    for (const [order, ex] of exercises.entries()) {
+      const title = ex.name.trim()
+      const exercise =
+        (await tx.exercise.findFirst({
+          where: { title: { equals: title, mode: 'insensitive' } }
+        })) ?? (await tx.exercise.create({ data: { title } }))
+      await tx.workoutExercise.create({
+        data: {
+          workoutId,
+          exerciseId: exercise.id,
+          order,
+          notes: ex.notes || null,
+          sets: {
+            create: ex.sets.map((set, i) => ({
+              order: i,
+              type: set.type ?? 'NORMAL',
+              reps: set.reps ?? null,
+              weight: set.weight_kg ?? null,
+              weightUnit: set.weight_kg != null ? 'kg' : null,
+              durationSec: set.duration_sec ? Math.round(set.duration_sec) : null,
+              distanceMeters: set.distance_m ?? null,
+              rpe: set.rpe ?? null
+            }))
+          }
+        }
+      })
+    }
+  })
+}
+
 /** "2k" -> ["2k", "2000m", "2000 m", "2000"]; "2000m" -> [..., "2k"]; other words unchanged. */
 export function distanceAliases(word: string): string[] {
   const k = word.match(/^(\d+(?:\.\d+)?)k$/i)
@@ -233,7 +302,14 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
         try {
           const workoutRecord = (await workoutRepository.getById(workout_id, userId, {
             include: {
-              plannedWorkout: true
+              plannedWorkout: true,
+              exercises: {
+                orderBy: { order: 'asc' },
+                include: {
+                  exercise: { select: { title: true } },
+                  sets: { orderBy: { order: 'asc' } }
+                }
+              }
             }
           })) as any
 
@@ -529,7 +605,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
 
     update_workout: tool({
       description:
-        "Update a completed workout metadata (rename/date/description/metrics/splits). Passing splits replaces the workout's split list. Use update_workout_tags for tag changes.",
+        "Update a completed workout metadata (rename/date/description/metrics/splits/exercises). Passing splits replaces the workout's split list; passing exercises replaces its strength exercises and sets. Use update_workout_tags for tag changes.",
       inputSchema: z.object({
         workout_id: z.string().describe('The ID of the workout to update'),
         title: z.string().optional().describe('New workout title'),
@@ -552,7 +628,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           .optional()
           .describe('Rate of perceived exertion (1-10)'),
         feel: z.number().int().min(1).max(10).optional().describe('How the workout felt (1-10)'),
-        splits: splitsSchema
+        splits: splitsSchema,
+        exercises: exercisesSchema
       }),
       needsApproval,
       execute: async ({
@@ -567,7 +644,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
         tss,
         rpe,
         feel,
-        splits
+        splits,
+        exercises
       }) => {
         const workout = await workoutRepository.getById(workout_id, userId)
         if (!workout) {
@@ -607,11 +685,14 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
             updateData.date = parsedDate
           }
 
-          if (Object.keys(updateData).length === 0) {
+          if (Object.keys(updateData).length === 0 && !exercises?.length) {
             return { error: 'No fields provided to update.' }
           }
 
-          const updatedWorkout = await workoutRepository.update(workout_id, updateData)
+          if (exercises?.length) await saveWorkoutExercises(workout_id, exercises)
+          const updatedWorkout = Object.keys(updateData).length
+            ? await workoutRepository.update(workout_id, updateData)
+            : workout
           return {
             success: true,
             message:
@@ -627,7 +708,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
               tss: updatedWorkout.tss,
               rpe: updatedWorkout.rpe,
               feel: updatedWorkout.feel,
-              session_rpe: updatedWorkout.sessionRpe
+              session_rpe: updatedWorkout.sessionRpe,
+              ...(exercises?.length ? { exercises_saved: exercises.length } : {})
             }
           }
         } catch (e: any) {
@@ -689,7 +771,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
 
     create_manual_workout: tool({
       description:
-        'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put EVERY split/interval row from the screen into `splits` (times in seconds), not only into the description. If the piece is a standard test distance/time (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) done as a max effort, also call log_rowing_test afterwards (with the new workout id) to save it as a test score. If a matching planned workout exists, pass planned_workout_id to mark it completed.',
+        'Log a COMPLETED workout the athlete already did (e.g. from a photo of an erg/PM5 screen, a screenshot, or a description) that was not imported from a device. Use this, not create_planned_workout, for past sessions. For rowing use type "Rowing" (or "VirtualRow" for the erg) and put EVERY split/interval row from the screen into `splits` (times in seconds), not only into the description. If the piece is a standard test distance/time (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) done as a max effort, also call log_rowing_test afterwards (with the new workout id) to save it as a test score. For strength/gym sessions (type "WeightTraining") put every exercise with its sets into `exercises` (not only into the description). If a matching planned workout exists, pass planned_workout_id to mark it completed.',
       inputSchema: z.object({
         title: z.string().describe('Workout title'),
         date: z.string().describe('Workout date/time (ISO string or YYYY-MM-DD)'),
@@ -718,6 +800,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
           .optional()
           .describe('Optional planned workout ID to mark as completed'),
         splits: splitsSchema,
+        exercises: exercisesSchema,
         allow_duplicate: z
           .boolean()
           .optional()
@@ -741,6 +824,7 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
         average_cadence,
         planned_workout_id,
         splits,
+        exercises,
         allow_duplicate
       }) => {
         const parsedDate = new Date(date)
@@ -797,6 +881,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
               : {})
           })
 
+          if (exercises?.length) await saveWorkoutExercises(workout.id, exercises)
+
           try {
             await calculateWorkoutStress(workout.id, userId)
           } catch (error) {
@@ -835,7 +921,8 @@ export const workoutTools = (userId: string, timezone: string, aiSettings: AiSet
               distance_meters: workout.distanceMeters,
               tss: workout.tss,
               rpe: workout.rpe,
-              splits_saved: (workout.rawJson as any)?.intervals?.length ?? 0
+              splits_saved: (workout.rawJson as any)?.intervals?.length ?? 0,
+              exercises_saved: exercises?.length ?? 0
             }
           }
         } catch (e: any) {
