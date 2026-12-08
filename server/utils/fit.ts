@@ -6,6 +6,7 @@ import {
   analyzePacingStrategy,
   detectSurges
 } from './pacing'
+import { resolveProviderIntervalTypes } from './interval-detection'
 
 /**
  * Parsed FIT file data structure
@@ -106,6 +107,71 @@ function summarizeObjectKeys(items: any[], limit = 80): Array<{ key: string; cou
     .map(([key, count]) => ({ key, count }))
     .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
     .slice(0, limit)
+}
+
+/**
+ * The athlete's lap-button laps from a FIT file, shaped as provider laps for
+ * `rawJson.intervals`, or null. Only when every lap but the last was a manual press:
+ * auto-laps (every km) are not intervals. Marked `manual: true` so they win over
+ * plan-seeded detection (`hasManualLaps` in workout-analysis-facts).
+ * Lap types come from the most trustworthy signal: power, then speed, then HR. A
+ * treadmill run without a foot pod has junk wrist power and speed, so those are only
+ * used (and stored) when plausible.
+ */
+export function fitManualLapIntervals(fitData: FitData): any[] | null {
+  const laps = Array.isArray(fitData?.laps) ? fitData.laps : []
+  const records = Array.isArray(fitData?.records) ? fitData.records : []
+  if (laps.length < 2 || !records[0]?.timestamp) return null
+  if (!laps.slice(0, -1).every((lap) => lap?.lap_trigger === 'manual')) return null
+
+  const num = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null)
+  const session = fitData.sessions?.[0]
+  const powerOk = records.filter((r) => Number(r?.power) > 0).length > records.length / 2
+  const speedOk = (num(session?.enhanced_avg_speed ?? session?.avg_speed) ?? 0) >= 1
+  const hrs = laps.map((lap) => num(lap.avg_heart_rate))
+  const minHr = Math.min(...hrs.filter((hr): hr is number => hr !== null))
+  const useHr = !powerOk && !speedOk
+
+  const types = resolveProviderIntervalTypes(
+    laps.map((lap, i) => ({
+      type: 'WORK',
+      avgPower: powerOk ? Number(lap.avg_power) : NaN,
+      avgSpeed: speedOk ? Number(lap.enhanced_avg_speed ?? lap.avg_speed) : NaN,
+      // HR above the easiest lap (+1 so that lap still counts as a level).
+      intensity: useHr && hrs[i] !== null ? hrs[i]! - minHr + 1 : NaN
+    }))
+  )
+
+  const t0 = new Date(records[0].timestamp).getTime() / 1000
+  const counts: Record<string, number> = {}
+  const names: Record<string, string> = { WORK: 'Interval', RECOVERY: 'Rest' }
+  return laps.map((lap, i) => {
+    const type = types[i] ?? 'WORK'
+    const start = Math.round(new Date(lap.start_time).getTime() / 1000 - t0)
+    const duration = Math.round(Number(lap.total_elapsed_time ?? lap.total_timer_time) || 0)
+    counts[type] = (counts[type] ?? 0) + 1
+    return {
+      type,
+      label:
+        type === 'WARMUP'
+          ? 'Warm-up'
+          : type === 'COOLDOWN'
+            ? 'Cool-down'
+            : `${names[type] ?? 'Lap'} ${counts[type]}`,
+      start_time: start,
+      end_time: start + duration,
+      duration,
+      distance: num(lap.total_distance) ?? undefined,
+      average_heartrate: hrs[i] ?? undefined,
+      max_heartrate: num(lap.max_heart_rate) ?? undefined,
+      average_cadence: num(lap.avg_cadence) ?? undefined,
+      average_watts: powerOk ? (num(lap.avg_power) ?? undefined) : undefined,
+      average_speed: speedOk
+        ? (num(lap.enhanced_avg_speed ?? lap.avg_speed) ?? undefined)
+        : undefined,
+      manual: true
+    }
+  })
 }
 
 /**

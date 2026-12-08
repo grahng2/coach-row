@@ -25,6 +25,7 @@ import {
   reconstructSessionFromRecords,
   extractFitStreams,
   extractFitExtrasMeta,
+  fitManualLapIntervals,
   type FitData
 } from '../fit'
 import { triggerWorkoutDeduplicationIfEnabled } from '../trigger-workout-deduplication'
@@ -1078,6 +1079,7 @@ export const GarminService = {
     })
 
     const fitData = preParsed ?? (await parseFitFile(buffer))
+    const manualLaps = fitManualLapIntervals(fitData)
     try {
       const streams = extractFitStreams(fitData.records)
       const extrasMeta = extractFitExtrasMeta(fitData)
@@ -1096,6 +1098,22 @@ export const GarminService = {
       })
     } finally {
       releaseFitData(fitData)
+    }
+
+    // The watch's lap presses become the workout's laps, unless it already has laps
+    // (Concept2 Logbook intervals, chat-entered splits).
+    if (manualLaps) {
+      const current = await prisma.workout.findUnique({
+        where: { id: workoutId },
+        select: { rawJson: true }
+      })
+      const raw = (current?.rawJson as Record<string, any>) || {}
+      if (!Array.isArray(raw.intervals) && !Array.isArray(raw.icu_intervals)) {
+        await prisma.workout.update({
+          where: { id: workoutId },
+          data: { rawJson: { ...raw, intervals: manualLaps } }
+        })
+      }
     }
 
     await this.clearActivityFileIngestionStatus(workoutId)

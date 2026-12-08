@@ -282,6 +282,13 @@ Goal: anything the UI can do, the chat can do. API routes and chat tools share o
   - The bulk-delete API route (`bulkDeleteCalendarItems`) never deletes in Intervals.icu, so deleted sessions can come back on sync.
   - A chat-added lap on "Cykel + Stretch" says 250 W while its `averageWatts` is null.
 
+## Interval detection fixes (2026-12-08)
+
+- `buildDetectedIntervalCandidate` (`workout-analysis-facts.ts`): a run without a speed stream whose watts are > 50 % zeros (Garmin wrist power on a treadmill) skips power and detects on HR. Runs only: Concept2 rests are 0 W strokes.
+- Laps with `manual: true` on every entry (`hasManualLaps`) skip arbitration in `extractActualIntervals`/`getActualIntervalsSourceForAnalysis`, so both chart and AI use them. Plan-seeded detection otherwise wins `chooseActualIntervalsSource` just by matching the plan's step durations, even when the athlete's lap presses differ. Chat `splits` (`manualSplitLaps`) are deliberately NOT marked: they can be guessed from the plan. Test: `tests/unit/server/utils/detected-candidate-metric.test.ts`.
+- **Lap-button laps on import:** `fitManualLapIntervals` (`server/utils/fit.ts`) turns FIT laps into `rawJson.intervals` with `manual: true` when every lap but the last has `lap_trigger: 'manual'` (auto-laps are ignored). Lap types are re-derived with `resolveProviderIntervalTypes` from power (if > 50 % of records have watts), else speed (if session avg ≥ 1 m/s), else lap HR above the easiest lap; untrusted power/speed is not stored on the laps. `GarminService.ingestFitArtifactsForWorkout` writes them only when the workout has no `intervals`/`icu_intervals` yet (Concept2 Logbook laps and chat splits win). This covers `garmin_personal`, the partner `garmin` FIT path and Concept2. It only runs on new imports: already-imported workouts (FitFile exists) aren't backfilled. Test: `tests/unit/server/utils/fit-manual-laps.test.ts`.
+- Workout `04cb5b7f` (2026-12-08 treadmill 4×5′) got its FIT lap times by hand; the FIT's last lap (2127–3004 s) was split into Rest 4 + cool-down at 2247 s from HR. Lap distances come from the stated treadmill speeds (work + warm-up only) and don't sum to `distanceMeters`.
+
 ## Local one-folder mode (2026-12-06)
 
 The repo is standalone: only remote `origin` = github.com/grahng2/coach-row (private); upstream watt-mind/coach was removed. `master` is the main branch. User-facing steps are the top section of `README.md`.

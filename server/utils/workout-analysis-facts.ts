@@ -1866,6 +1866,15 @@ function flattenPlannedSteps(
   return flattened
 }
 
+/**
+ * Laps marked `manual: true` are the athlete's own lap-button presses (e.g. restored from
+ * the FIT file). They describe the session exactly, so they skip arbitration against the
+ * plan-seeded detection, which otherwise wins by matching the plan's step durations.
+ */
+function hasManualLaps(rawIntervals: any[]): boolean {
+  return rawIntervals.length > 0 && rawIntervals.every((lap) => lap?.manual === true)
+}
+
 function getRawIntervals(workout: any): any[] {
   const raw = workout?.rawJson as any
   if (Array.isArray(raw?.icu_intervals)) return raw.icu_intervals
@@ -2286,7 +2295,10 @@ export function buildDetectedIntervalCandidate(
     }
   }
 
-  if (time.length > 0 && power.length === time.length && power.length > 0) {
+  // A run without a speed stream whose watts are mostly zero (Garmin wrist power on a
+  // treadmill) has no usable power signal; fall to HR. Runs only: erg rests are 0 W too.
+  const junkRunPower = paceFirstFamily && power.filter((v) => !(v > 0)).length > power.length / 2
+  if (time.length > 0 && power.length === time.length && power.length > 0 && !junkRunPower) {
     return {
       metric: 'power',
       intervals: detectIntervals(
@@ -2735,6 +2747,7 @@ function extractActualIntervals(
   const refs = resolveAnalysisRefs(workout, refsInput)
   const rawIntervals = getRawIntervals(workout)
   const rawActual = mapProviderIntervalsToActual(rawIntervals)
+  if (hasManualLaps(rawIntervals)) return rawActual
   const detectedActual = buildDetectedIntervals(workout, plannedWorkout, refs)
 
   if (rawActual.length === 0) return detectedActual
@@ -2777,6 +2790,7 @@ export function getActualIntervalsSourceForAnalysis(
   const refs = resolveAnalysisRefs(workout, refsInput)
   const rawIntervals = getRawIntervals(workout)
   const rawActual = mapProviderIntervalsToActual(rawIntervals)
+  if (hasManualLaps(rawIntervals)) return 'raw'
   const detectedActual = buildDetectedIntervals(workout, plannedWorkout, refs)
 
   if (rawActual.length === 0) return detectedActual.length > 0 ? 'detected' : 'none'
