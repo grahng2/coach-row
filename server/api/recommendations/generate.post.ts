@@ -1,8 +1,6 @@
 import { getServerSession } from '../../utils/session'
 import { prisma } from '../../utils/db'
-import { publishTaskRunStartedEvent } from '../../utils/task-run-events'
-import { assertQuotaAllowed } from '../../utils/quotas/http'
-import { dispatchTask } from '../../utils/task-dispatcher'
+import { startRecommendationGeneration } from '../../utils/profile-extras'
 
 defineRouteMeta({
   openAPI: {
@@ -52,36 +50,5 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  await assertQuotaAllowed(
-    user.id,
-    'unified_report_generation',
-    'Recommendation update quota exceeded. Please wait or upgrade your plan.',
-    event
-  )
-
-  try {
-    // Trigger the recommendation generation job
-    const handle = await dispatchTask(
-      'generate-recommendations',
-      { userId: user.id },
-      {
-        concurrencyKey: user.id,
-        tags: [`user:${user.id}`]
-      }
-    )
-
-    await publishTaskRunStartedEvent(user.id, 'generate-recommendations', handle)
-
-    return {
-      success: true,
-      message: 'Recommendation generation started',
-      jobId: handle.id
-    }
-  } catch (error: any) {
-    console.error('Error triggering recommendations:', error)
-    throw createError({
-      statusCode: 500,
-      message: error.message || 'Failed to trigger recommendation generation'
-    })
-  }
+  return startRecommendationGeneration(user.id, event)
 })

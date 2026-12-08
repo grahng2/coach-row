@@ -116,6 +116,7 @@ export async function loadRowingGoalContext(userId: string, timezone: string, to
     buildRowingAthleteContext(
       {
         twoKSec,
+        zoneConfiguration: rowingProfile?.zoneConfiguration,
         powerZones: (rowingProfile?.powerZones as any) ?? null,
         hrZones: (rowingProfile?.hrZones as any) ?? null,
         maxHr:

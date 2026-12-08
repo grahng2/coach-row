@@ -14,6 +14,11 @@ import {
   syncManualPlannedWorkoutStructureToIntervalsIfSynced
 } from '../../../../../server/utils/planned-workout-manual-structure-edit'
 import { publishPlannedWorkoutToIntervals } from '../../../../../server/utils/planned-workout-intervals-publish'
+import { deletePlannedWorkoutForUser } from '../../../../../server/utils/planned-workout-service'
+
+vi.mock('../../../../../server/utils/planned-workout-service', () => ({
+  deletePlannedWorkoutForUser: vi.fn()
+}))
 
 vi.mock('../../../../../server/utils/planned-workout-intervals-publish', () => ({
   publishPlannedWorkoutToIntervals: vi.fn()
@@ -1178,37 +1183,66 @@ describe('planningTools', () => {
   })
 
   describe('delete_planned_workout', () => {
-    it('regenerates fueling plan after deleting a planned workout', async () => {
-      const workoutDate = new Date('2026-02-19T00:00:00Z')
-      vi.mocked(plannedWorkoutRepository.getById).mockResolvedValueOnce({
-        id: 'pw-del',
-        date: workoutDate
-      } as any)
-      vi.mocked(plannedWorkoutRepository.delete).mockResolvedValueOnce({ id: 'pw-del' } as any)
-      vi.mocked(metabolicService.calculateFuelingPlanForDate).mockResolvedValueOnce({
-        success: true
-      } as any)
-
+    it('deletes through the shared service (Intervals.icu copy + fueling)', async () => {
+      vi.mocked(deletePlannedWorkoutForUser).mockResolvedValueOnce({ success: true } as any)
       const result = await tools.delete_planned_workout.execute(
         { workout_id: 'pw-del' },
         { toolCallId: '1', messages: [] }
       )
+      expect(deletePlannedWorkoutForUser).toHaveBeenCalledWith(userId, 'pw-del')
+      expect(plannedWorkoutRepository.delete).not.toHaveBeenCalled()
+      expect(result).toEqual({ success: true, message: 'Planned workout deleted.' })
+    })
 
-      expect(plannedWorkoutRepository.getById).toHaveBeenCalledWith('pw-del', userId, {
-        select: { id: true, date: true }
-      })
-      expect(plannedWorkoutRepository.delete).toHaveBeenCalledWith('pw-del', userId)
-      expect(metabolicService.calculateFuelingPlanForDate).toHaveBeenCalledWith(
-        userId,
-        workoutDate,
-        {
-          persist: true
-        }
+    it('maps a 404 to "Planned workout not found."', async () => {
+      vi.mocked(deletePlannedWorkoutForUser).mockRejectedValueOnce(
+        Object.assign(new Error('Workout not found'), { statusCode: 404 })
       )
-      expect(result).toEqual({
-        success: true,
-        message: 'Planned workout deleted.'
-      })
+      const result = await tools.delete_planned_workout.execute(
+        { workout_id: 'nope' },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(result).toEqual({ success: false, error: 'Planned workout not found.' })
+    })
+  })
+
+  describe('delete_workout', () => {
+    it('deletes a planned workout through the shared service', async () => {
+      vi.mocked(deletePlannedWorkoutForUser).mockResolvedValueOnce({ success: true } as any)
+      const result = await tools.delete_workout.execute(
+        { workout_id: 'pw-del' },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(deletePlannedWorkoutForUser).toHaveBeenCalledWith(userId, 'pw-del')
+      expect(plannedWorkoutRepository.delete).not.toHaveBeenCalled()
+      expect(workoutRepository.delete).not.toHaveBeenCalled()
+      expect(result).toEqual({ success: true, message: 'Planned workout deleted.' })
+    })
+
+    it('falls through to completed workouts on a planned 404', async () => {
+      vi.mocked(deletePlannedWorkoutForUser).mockRejectedValueOnce(
+        Object.assign(new Error('Workout not found'), { statusCode: 404 })
+      )
+      vi.mocked(workoutRepository.getById).mockResolvedValueOnce({
+        id: 'w-1',
+        date: new Date('2026-12-01')
+      } as any)
+      const result = await tools.delete_workout.execute(
+        { workout_id: 'w-1' },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(workoutRepository.delete).toHaveBeenCalledWith('w-1', userId)
+      expect(result).toEqual({ success: true, message: 'Completed workout deleted.' })
+    })
+
+    it('returns the error without touching completed workouts on a non-404 failure', async () => {
+      vi.mocked(deletePlannedWorkoutForUser).mockRejectedValueOnce(new Error('db down'))
+      const result = await tools.delete_workout.execute(
+        { workout_id: 'pw-1' },
+        { toolCallId: '1', messages: [] }
+      )
+      expect(workoutRepository.delete).not.toHaveBeenCalled()
+      expect(result).toEqual({ success: false, error: 'db down' })
     })
   })
 

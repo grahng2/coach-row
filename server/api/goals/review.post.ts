@@ -1,8 +1,5 @@
 import { getServerSession } from '../../utils/session'
-import { dispatchTask } from '../../utils/task-dispatcher'
-import { prisma } from '../../utils/db'
-import { publishTaskRunStartedEvent } from '../../utils/task-run-events'
-import { checkQuota } from '../../utils/quotas/engine'
+import { startGoalReview } from '../../utils/profile-extras'
 
 defineRouteMeta({
   openAPI: {
@@ -41,59 +38,5 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const userId = (session.user as any).id
-
-  try {
-    await checkQuota(userId, 'goal_review')
-  } catch (error: any) {
-    if (error.statusCode === 429) {
-      throw createError({
-        statusCode: 429,
-        message: error.message || 'Quota exceeded for goal review.'
-      })
-    }
-    throw error
-  }
-
-  // Check if user has active goals
-  const activeGoalsCount = await prisma.goal.count({
-    where: {
-      userId,
-      status: 'ACTIVE'
-    }
-  })
-
-  if (activeGoalsCount === 0) {
-    throw createError({
-      statusCode: 400,
-      message: 'No active goals to review. Create some goals first.'
-    })
-  }
-
-  try {
-    // Trigger the goal review background job with per-user concurrency
-    const handle = await dispatchTask(
-      'review-goals',
-      {
-        userId
-      },
-      {
-        concurrencyKey: userId,
-        tags: [`user:${userId}`]
-      }
-    )
-
-    await publishTaskRunStartedEvent(userId, 'review-goals', handle)
-
-    return {
-      success: true,
-      jobId: handle.id,
-      message: `Reviewing your ${activeGoalsCount} active goal${activeGoalsCount > 1 ? 's' : ''}`
-    }
-  } catch (error) {
-    throw createError({
-      statusCode: (error as any)?.statusCode || 500,
-      message: `Failed to start goal review: ${error instanceof Error ? error.message : 'Unknown error'}`
-    })
-  }
+  return startGoalReview((session.user as any).id)
 })

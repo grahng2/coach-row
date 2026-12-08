@@ -190,7 +190,9 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_planned_workout_details',
       'get_planned_workout_structure',
       'get_training_availability',
-      'search_workout_library'
+      'search_workout_library',
+      'list_training_plans',
+      'get_events'
     ],
     instructionFragment: `## Planning Read Skill
 
@@ -198,6 +200,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Prefer the smallest read-only planning tool that answers the question.
 - If the user references a workout by title, date, or rough timeframe, identify the matching planned workout via planning read tools instead of guessing.
 - If a natural-language timeframe is not directly supported, either resolve it with tools or fall back to an explicit date-range lookup before asking the user to restate it.
+- Use \`list_training_plans\` for multi-week training plans (active, drafts, templates) and \`get_events\` for upcoming races/events.
 - Summarize results in plain language; do not dump raw tool payloads.`,
     contextFlags: ['planning', 'date_context'],
     approvalToolNames: [],
@@ -227,11 +230,24 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'publish_planned_workout',
       'delete_planned_workout',
       'delete_workout',
+      'link_workout_to_planned',
+      'unlink_workout_from_planned',
       'modify_training_plan_structure',
       'get_training_availability',
       'update_training_availability',
       'search_workout_library',
-      'save_to_workout_library'
+      'save_to_workout_library',
+      'skip_planned_workout',
+      'complete_planned_workout',
+      'reset_planned_workout_status',
+      'bulk_delete_planned_workouts',
+      'resolve_planned_workout_conflict',
+      'list_training_plans',
+      'activate_training_plan',
+      'abandon_training_plan',
+      'apply_library_plan',
+      'delete_training_plan',
+      'get_events'
     ],
     instructionFragment: `## Planning Write Skill
 
@@ -240,6 +256,9 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - If the user refers to a workout by title, date, sport, or rough timeframe rather than by ID, first use planning read/search tools to identify the exact target record. Do not ask for an ID that you can discover yourself.
 - For delete or update requests, perform discovery with planning tools first, then call the mutation tool once the target is clear.
 - If multiple plausible target workouts are found, ask a concise clarification question that names the candidates.
+- To mark a planned session done by an existing completed workout, use \`link_workout_to_planned\` (not update_planned_workout).
+- Use \`skip_planned_workout\` / \`complete_planned_workout\` (done without a recorded workout; otherwise \`link_workout_to_planned\`) / \`reset_planned_workout_status\` to change a planned session's status; to clear several sessions use \`bulk_delete_planned_workouts\` with dry_run first, then the dry run's ids; \`resolve_planned_workout_conflict\` handles Intervals.icu structure conflicts.
+- For multi-week training plans, call \`list_training_plans\` first to get ids. Activate drafts or templates with \`activate_training_plan\`, stop the active plan with \`abandon_training_plan\` (never delete it), put a template's workouts on the calendar with \`apply_library_plan\`, and use \`delete_training_plan\` only for drafts and templates.
 - For schedule changes, prefer updating or rescheduling over delete-and-recreate unless the user explicitly wants replacement.
 - When the same change applies to several planned workouts (e.g. "move all of next week's rows", "make every session this week easier"), use \`bulk_update_planned_workouts\` instead of one call per workout.
 - When the user has already provided enough details for a plan change, call the planning mutation tool immediately.
@@ -264,7 +283,18 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'generate_planned_workout_structure',
       'publish_planned_workout',
       'delete_planned_workout',
-      'delete_workout'
+      'delete_workout',
+      'link_workout_to_planned',
+      'unlink_workout_from_planned',
+      'skip_planned_workout',
+      'complete_planned_workout',
+      'reset_planned_workout_status',
+      'bulk_delete_planned_workouts',
+      'resolve_planned_workout_conflict',
+      'activate_training_plan',
+      'abandon_training_plan',
+      'apply_library_plan',
+      'delete_training_plan'
     ],
     priority: 95,
     fallbackSkill: 'general_chat'
@@ -306,11 +336,23 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout_notes',
       'update_workout_tags',
       'merge_workouts',
+      'link_workout_to_planned',
+      'unlink_workout_from_planned',
+      'get_planned_workouts',
       'log_rowing_test',
       'delete_rowing_test',
       'get_rowing_tests',
       'get_rowing_zones',
-      'apply_rowing_zones'
+      'apply_rowing_zones',
+      'set_rowing_thresholds',
+      'set_rowing_zone_model',
+      'skip_planned_workout',
+      'complete_planned_workout',
+      'analyze_workout',
+      'analyze_workout_adherence',
+      'set_primary_workout',
+      'deduplicate_workouts',
+      'sync_now'
     ],
     instructionFragment: `## Workout Update Skill
 
@@ -318,7 +360,10 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Use \`update_workout_notes\` to append or replace personal notes.
 - Use \`update_workout_tags\` to manage local workout tags.
 - Use \`merge_workouts\` when the same session was imported twice (e.g. Concept2 and Strava) or split into parts.
+- Use \`link_workout_to_planned\` to mark a planned session as done by a completed workout (e.g. after merging or importing); find the planned id with \`get_planned_workouts\`. \`unlink_workout_from_planned\` undoes it.
 - Use \`log_rowing_test\` to save a max-effort standard rowing test (500m, 1k, 2k, 5k, 6k, 10k, 30min, 60min) as a test score, after \`create_manual_workout\` when logging the piece from a photo; \`get_rowing_tests\` lists test history and \`delete_rowing_test\` removes a wrong entry.
+- \`skip_planned_workout\` / \`complete_planned_workout\` mark a planned session skipped or done when there is no recorded workout to link.
+- To re-run a workout's AI analysis use \`analyze_workout\` (or \`analyze_workout_adherence\` for plan comparison); to resolve duplicates use \`deduplicate_workouts\` or \`set_primary_workout\` on the copy to keep; when the user asks to sync/import now, call \`sync_now\`. All of these run in the background, so say it started rather than reporting results.
 - After a new 2k test, \`apply_rowing_zones\` saves zones from the new 2k / max HR when the athlete wants them updated.
 - Verify the target workout first when the request is ambiguous.
 - If the user refers to a workout by title, date, or description rather than by ID, search for it first. Do not ask for an ID if the toolset can discover it.
@@ -333,9 +378,19 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_workout_notes',
       'update_workout_tags',
       'merge_workouts',
+      'link_workout_to_planned',
+      'unlink_workout_from_planned',
       'log_rowing_test',
       'delete_rowing_test',
-      'apply_rowing_zones'
+      'apply_rowing_zones',
+      'set_rowing_thresholds',
+      'set_rowing_zone_model',
+      'skip_planned_workout',
+      'complete_planned_workout',
+      'analyze_workout',
+      'analyze_workout_adherence',
+      'set_primary_workout',
+      'deduplicate_workouts'
     ],
     priority: 85,
     fallbackSkill: 'general_chat'
@@ -343,7 +398,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   profile: {
     id: 'profile',
     description:
-      'Profile, zones and goals workflows: inspect or update athlete profile data, sport settings and rowing zones, preferences, athlete profile recalculation, rowing test history, and goals/targets (create, update, delete, progress toward events or races).',
+      'Profile, zones, goals and events workflows: inspect or update athlete profile data, sport settings, rowing zones and LT1/LT2 thresholds (tröskel, laktat, lactate), preferences, athlete profile recalculation, rowing test history, goals/targets (create, update, delete, suggest, review progress), and races/events (list, add, change, delete).',
     toolNames: [
       'get_user_profile',
       'generate_athlete_profile',
@@ -354,16 +409,29 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'delete_rowing_test',
       'get_rowing_zones',
       'apply_rowing_zones',
+      'set_rowing_thresholds',
+      'set_rowing_zone_model',
       'get_goals',
       'create_goal',
       'update_goal',
-      'delete_goal'
+      'delete_goal',
+      'get_events',
+      'create_event',
+      'update_event',
+      'delete_event',
+      'detect_sport_settings',
+      'delete_sport_settings',
+      'suggest_goals',
+      'review_goals'
     ],
     instructionFragment: `## Profile Skill
 
 - Use profile tools for athlete settings, zones, units, location, FTP, HR, and persona preferences.
 - Use \`get_rowing_zones\` for rowing bands (split, watts, rate, HR); pass \`window\` (6w/6m/12m/all) to compare with zones estimated from recent rows. It does not save; \`apply_rowing_zones\` saves the estimate when the athlete asks to update their zones.
+- Rowing thresholds: LT1 (aerobic, ~2 mmol) and LT2 (anaerobic, ~4 mmol / MLSS) adapt automatically; \`get_rowing_zones\` shows them, both zone views (six bands / three zones) and the last 28 days per zone. Lab or lactate-test values go in \`set_rowing_thresholds\` (pinned; \`clear: true\` removes them); \`set_rowing_zone_model\` switches six ↔ three zones.
 - Use \`get_goals\` for goal progress, and \`create_goal\` / \`update_goal\` / \`delete_goal\` when the athlete sets, changes, or drops a goal or target.
+- Races/events: \`get_events\` to list them (and to find ids), then \`create_event\` / \`update_event\` / \`delete_event\`. Priority A = main race, B = important, C = training race; distance in km, duration in hours; link goals with goal_ids.
+- Use \`detect_sport_settings\` to propose thresholds from recent workouts (then \`update_sport_settings\` only if the user agrees); \`delete_sport_settings\` never on Default; \`suggest_goals\` / \`review_goals\` run in the background, results appear on the Goals page in about a minute.
 - For read-only profile questions, fetch the minimum profile or sport-setting data needed before answering.
 - When the user clearly asks to change profile or sport settings, call the relevant profile tool instead of only describing the intended change.
 - If both read and write tools are needed to complete the request safely, fetch current profile state first and then perform the change.
@@ -374,10 +442,16 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'update_user_profile',
       'update_sport_settings',
       'apply_rowing_zones',
+      'set_rowing_thresholds',
+      'set_rowing_zone_model',
       'delete_rowing_test',
       'create_goal',
       'update_goal',
-      'delete_goal'
+      'delete_goal',
+      'create_event',
+      'update_event',
+      'delete_event',
+      'delete_sport_settings'
     ],
     priority: 82,
     fallbackSkill: 'general_chat'
@@ -409,13 +483,15 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'get_recommendation_details',
       'list_pending_recommendations',
       'accept_recommendation',
-      'dismiss_recommendation'
+      'dismiss_recommendation',
+      'refresh_recommendation'
     ],
     instructionFragment: `## Recommendations Skill
 
 - Use recommendation tools when the athlete asks what workout is recommended, wants recommendation details, or wants to review pending recommendations.
 - Ground recommendation summaries in tool output; do not invent recommendation records.
-- If the user asks for a recommendation now, call the recommendation tool rather than improvising one from scratch.`,
+- If the user asks for a recommendation now, call the recommendation tool rather than improvising one from scratch.
+- \`refresh_recommendation\` regenerates in the background (scope today = dashboard card, pass user_feedback; scope profile = recommendations list); tell the user it's being generated.`,
     contextFlags: ['recommendations', 'planning'],
     approvalToolNames: [],
     priority: 78,
@@ -424,24 +500,33 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   wellness: {
     id: 'wellness',
     description:
-      'Wellness and recovery workflows: inspect recovery metrics, analyze wellness patterns/trends (sleep, HRV, resting HR, stress, steps), log symptoms or wellness events, and manage wellness history.',
+      'Wellness and recovery workflows: inspect recovery metrics, analyze wellness patterns/trends (sleep, HRV, resting HR, stress, steps), log or correct daily wellness (sleep, HRV, resting HR, weight, mood, soreness) and body measurements, log symptoms or wellness events, and manage wellness history.',
     toolNames: [
       'get_wellness_metrics',
       'record_wellness_event',
       'get_wellness_events',
       'update_wellness_event',
-      'delete_wellness_event'
+      'delete_wellness_event',
+      'log_wellness',
+      'log_body_measurement'
     ],
     instructionFragment: `## Wellness Skill
 
 - Use wellness tools for recovery, sleep, soreness, fatigue, symptoms, and subjective wellness logging.
+- To log or correct daily wellness (sleep, HRV, resting HR, soreness/fatigue/stress/mood/motivation 1–10, weight, body fat, SpO2, notes) call \`log_wellness\` with only the fields the user gave (it merges into that day); use \`log_body_measurement\` for other body measurements.
 - When the user wants to log, update, or delete a wellness event, call the relevant wellness tool instead of only acknowledging the request.
 - If the target event is discoverable from recent wellness history, inspect it with tools before asking the user to restate details.
 - For recovery questions, prefer fetching wellness metrics before interpreting how the athlete is doing.
 - If approval would be needed, emit the wellness mutation tool call first so the system can create the approval request. Without the tool call, there is nothing for the user to approve.
 - Do not claim a wellness event or recovery change was saved unless the tool actually ran successfully.`,
     contextFlags: ['wellness', 'time', 'date_context'],
-    approvalToolNames: ['record_wellness_event', 'update_wellness_event', 'delete_wellness_event'],
+    approvalToolNames: [
+      'record_wellness_event',
+      'update_wellness_event',
+      'delete_wellness_event',
+      'log_wellness',
+      'log_body_measurement'
+    ],
     priority: 77,
     fallbackSkill: 'general_chat'
   },
@@ -456,12 +541,13 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'calculate_training_metrics',
       'perform_calculation',
       'get_daily_summary',
-      'get_integrations_status'
+      'get_integrations_status',
+      'sync_now'
     ],
     instructionFragment: `## Analysis Skill
 
 - Use analysis or calculation tools for training-load analysis, forecasts, zone calculations, conversions, charts, or explicit math.
-- If a recent workout is missing, check \`get_integrations_status\` and tell the athlete to press Sync in the sidebar; the chat cannot start a sync.
+- If a recent workout is missing, check \`get_integrations_status\` and call \`sync_now\` (it runs in the background; say the sync started and the workout should appear in a minute or two).
 - Prefer calculation tools over mental math when the user asks for numbers, zones, pace, conversions, or metric formulas.
 - When the user asks for analysis of specific workouts or planning records, fetch the relevant records first instead of inferring from memory.
 - Create charts only when they materially improve the answer.
@@ -474,7 +560,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
   nutrition: {
     id: 'nutrition',
     description:
-      'Nutrition and hydration workflows: log meals, fix nutrition entries, inspect fueling, and review daily nutrition state.',
+      'Nutrition and hydration workflows: log meals, fix nutrition entries, inspect fueling, review daily nutrition state, and nutrition settings (turn tracking on/off, BMR, macros, carbs per hour, day notes).',
     toolNames: [
       'get_current_time',
       'resolve_temporal_reference',
@@ -495,7 +581,10 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
       'create_nutrition_plan',
       'swap_planned_meal',
       'complete_planned_meal',
-      'export_grocery_list'
+      'export_grocery_list',
+      'get_nutrition_settings',
+      'update_nutrition_settings',
+      'update_nutrition_notes'
     ],
     instructionFragment: `## Nutrition Skill
 
@@ -505,6 +594,7 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Reuse the historical meal's actual macro profile when the referenced meal is found. If the user changes the portion size, scale the retrieved calories and macros proportionally rather than falling back to a generic estimate.
 - For nutrition corrections, prefer \`patch_nutrition_items\` instead of deleting and recreating entries.
 - If the user refers to an existing meal item by name or context rather than item ID, first inspect the relevant nutrition log to discover the exact item ID before patching or deleting.
+- Use \`get_nutrition_settings\` / \`update_nutrition_settings\` to read or change nutrition settings (including turning nutrition tracking on/off, BMR, macros, carbs/h), and \`update_nutrition_notes\` to set a day's nutrition notes; these work even when tracking is off.
 - Explain nutrition results clearly and keep recommendations grounded in the returned data.
 - When the user has provided enough information to log, patch, or delete a nutrition entry, call the relevant nutrition tool immediately.
 - If approval is required, the approval UI must come from the nutrition tool call itself.
@@ -512,7 +602,12 @@ const CHAT_SKILL_MANIFESTS: Record<ChatSkillId, ChatSkillManifest> = {
 - Never ask for approval in plain text without first invoking the relevant nutrition tool.
 - Do not claim a nutrition change was saved unless the tool actually ran successfully.`,
     contextFlags: ['nutrition', 'time', 'date_context'],
-    approvalToolNames: ['delete_nutrition_item', 'delete_hydration'],
+    approvalToolNames: [
+      'delete_nutrition_item',
+      'delete_hydration',
+      'update_nutrition_settings',
+      'update_nutrition_notes'
+    ],
     priority: 75,
     fallbackSkill: 'general_chat'
   },
@@ -881,16 +976,16 @@ Rules:
 - Prefer the smallest set of skills that can answer the current turn.
 - Multiple skills are allowed when one skill provides the main workflow and another provides required helper context or supporting tools.
 - Use "support" for tickets, issues, bugs, or support workflows.
-- Use "planning_read" for upcoming/planned workout questions.
-- Use "planning_write" for creating, moving, adjusting, publishing, or deleting planned workouts or availability.
+- Use "planning_read" for upcoming/planned workout questions, training plans, or upcoming races.
+- Use "planning_write" for creating, moving, adjusting, publishing, deleting, skipping ("hoppa över") or marking done ("markera som klar") planned workouts, clearing several sessions, availability, and multi-week training plans (activate/abandon/apply/delete, "träningsplan", "aktivera").
 - Use "workout_read" for completed or recent workout analysis.
-- Use "workout_update" for edits to a completed workout record.
-- Use "profile" for athlete profile, sport settings, zones, units, preference changes, or goals/targets (including "mål").
+- Use "workout_update" for edits to a completed workout record, including linking it to a planned workout ("link", "koppla", "planerat pass"), re-running its AI analysis ("analysera om"), duplicates, or syncing/importing now ("synka", "sync").
+- Use "profile" for athlete profile, sport settings, zones ("zoner"), rowing thresholds (LT1, LT2, "tröskel", threshold, lactate, "laktat"), units, preference changes, goals/targets (including "mål"), or races/events ("lopp", "tävling", "race", "event").
 - Use "availability" for schedule slots, training availability, gym access, or day constraints.
 - Use "recommendations" for workout recommendations or recommendation details.
-- Use "wellness" for recovery metrics, symptom logging, sleep, soreness, fatigue, or wellness history.
+- Use "wellness" for recovery metrics, symptom logging, logging or correcting sleep, HRV, resting HR, weight or mood ("sömn", "vikt", "logga"), soreness, fatigue, or wellness history.
 - Use "analysis" for training-load analysis, forecasting, explicit math, pace/zones calculations, or charts.
-- Use "nutrition" for meal, hydration, fueling, or nutrition-log requests.
+- Use "nutrition" for meal, hydration, fueling, nutrition-log requests, or nutrition settings ("näring", "kost"), including turning nutrition tracking on even when it is currently off.
 - Use "memory" when the user explicitly asks to remember, forget, review, or update saved memory.
 - Use "general_chat" when no tools are needed right now.
 - If a write workflow is already in progress and the user reports a problem with approval UI, missing buttons, or asks what happened, keep the original write skill in the bundle. You may add "support", but do not replace the write skill with support-only routing.
@@ -1540,14 +1635,19 @@ export const CHAT_CORE_TOOL_NAMES = [
   'get_workout_details',
   'create_manual_workout',
   'update_workout',
+  'link_workout_to_planned',
   'get_planned_workouts',
   'create_planned_workout',
   'update_planned_workout',
+  'skip_planned_workout',
+  'complete_planned_workout',
+  'sync_now',
   // Read-only essentials so "how did I sleep / what are my zones" works even when routed to chat.
   'get_wellness_metrics',
   'get_rowing_zones',
   'get_rowing_tests',
   'get_goals',
+  'get_events',
   'get_workout_intervals',
   'analyze_training_load'
 ]
@@ -1677,7 +1777,7 @@ export function composeSkillInstructions(
           : CHAT_SKILL_MANIFESTS[skillId].instructionFragment
 
       if (skillId === 'nutrition' && context.nutritionTrackingEnabled === false) {
-        return `${baseFragment}\n- Nutrition tracking may be limited; handle missing nutrition data explicitly.`
+        return `${baseFragment}\n- Nutrition tracking is off: logging tools are unavailable, but \`update_nutrition_settings\` can turn it on if the athlete wants. Handle missing nutrition data explicitly.`
       }
 
       return baseFragment

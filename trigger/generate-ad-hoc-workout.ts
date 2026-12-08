@@ -1,4 +1,8 @@
 import './init'
+import {
+  ROWING_THRESHOLD_GUIDANCE,
+  rowingZoneContextLines
+} from '../server/utils/rowing-coach-context'
 import { logger, task } from '@trigger.dev/sdk/v3'
 import { generateStructuredAnalysis, buildWorkoutSummary } from '../server/utils/gemini'
 import {
@@ -19,7 +23,6 @@ import {
   formatSplit,
   isRowingSportProfile,
   isRowingWorkoutType,
-  formatRowingZoneLines,
   resolveRowingZones,
   splitToWatts
 } from '../shared/rowing'
@@ -158,12 +161,14 @@ export async function runGenerateAdHocWorkout(payload: GenerateAdHocWorkoutPaylo
       maxHr: sportSettings.maxHr ?? user?.maxHr
     })
     if (rz.powerZones || rz.hrZones) {
-      context += `\n\nATHLETE'S ROWING ZONES (split /500m · watts · stroke rate · HR; ${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; use these for intensity):\n${formatRowingZoneLines(
-        rz.powerZones,
-        rz.hrZones
+      context += `\n\nATHLETE'S ROWING ZONES (split /500m · watts · stroke rate · HR; ${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; use these for intensity):\n${rowingZoneContextLines(
+        {
+          ...sportSettings,
+          maxHr: sportSettings.maxHr ?? user?.maxHr
+        }
       )
         .map((l) => `- ${l}`)
-        .join('\n')}\n`
+        .join('\n')}\n${ROWING_THRESHOLD_GUIDANCE}\n`
     }
     if (!rz.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
       context += '\nHeart Rate:\n'

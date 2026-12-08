@@ -1,4 +1,3 @@
-import { createError } from 'h3'
 import { prisma } from '../db'
 import { sportSettingsRepository } from '../repositories/sportSettingsRepository'
 import { pbDetectionService } from './pbDetectionService'
@@ -44,19 +43,19 @@ export interface RowingZoneEstimate {
 }
 
 // 2000/5000/6000 m only: Paul's law overpredicts a 2k from short interval pieces.
-const SEGMENT_TARGETS = [
+export const SEGMENT_TARGETS = [
   { dist: 2000, label: '2k', type: 'ROW_2K' },
   { dist: 5000, label: '5k', type: 'ROW_5K' },
   { dist: 6000, label: '6k', type: 'ROW_6K' }
 ]
-const MIN_SPLIT = 70 // 1:10 /500m
-const MAX_SPLIT = 210 // 3:30 /500m
+export const MIN_SPLIT = 70 // 1:10 /500m
+export const MAX_SPLIT = 210 // 3:30 /500m
 
 const day = (d: Date) => d.toISOString().slice(0, 10)
 const zonesOrNull = (z: unknown) => (Array.isArray(z) && z.length ? (z as RowingZone[]) : null)
 
 /** The system Rowing profile (`rowing_<userId>`), else the oldest rowing-typed profile. */
-async function loadRowingProfile(userId: string) {
+export async function loadRowingProfile(userId: string) {
   const profiles = await prisma.sportSettings.findMany({
     where: { userId },
     orderBy: { createdAt: 'asc' }
@@ -66,7 +65,19 @@ async function loadRowingProfile(userId: string) {
 }
 
 // Erg 2k only. On water: Concept2 Logbook type `water`, a GPS track, or a "water" type name.
-function isOnWater(type: string | null | undefined, raw: any, lat: unknown[] | undefined) {
+/** loadRowingProfile, creating the system Rowing profile first if the user has none. */
+export async function ensureRowingProfile(userId: string) {
+  const existing = await loadRowingProfile(userId)
+  if (existing) return existing
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { maxHr: true, restingHr: true }
+  })
+  await sportSettingsRepository.createRowingProfile(userId, user)
+  return (await loadRowingProfile(userId))!
+}
+
+export function isOnWater(type: string | null | undefined, raw: any, lat: unknown[] | undefined) {
   return (
     raw?.concept2?.type === 'water' ||
     /water/i.test(type ?? '') ||
@@ -76,7 +87,7 @@ function isOnWater(type: string | null | undefined, raw: any, lat: unknown[] | u
 
 // Rest laps (Concept2/manual RECOVERY, is_rest, Intervals.icu rest) or a Logbook interval
 // workout: the summary time is work time only, so its average split would inflate the 2k.
-function isIntervalSession(raw: any) {
+export function isIntervalSession(raw: any) {
   const c2 = raw?.concept2
   if (c2?.workout?.intervals?.length || /interval/i.test(c2?.workout_type || '')) return true
   return (Array.isArray(raw?.intervals) ? raw.intervals : []).some(
@@ -219,49 +230,44 @@ export async function estimateRowingZones(
   }
 }
 
-export async function applyRowingZoneEstimate(
-  userId: string,
-  window: RowingZoneWindow
-): Promise<RowingZoneEstimate> {
-  const estimate = await estimateRowingZones(userId, window)
-  if (!estimate.twoK && !estimate.maxHr) {
-    throw createError({ statusCode: 422, message: 'No rowing data in this window' })
-  }
-
-  await saveRowingZones(userId, { twoKSec: estimate.twoK?.sec, maxHr: estimate.maxHr?.bpm })
-  return estimateRowingZones(userId, window)
-}
-
 /**
  * Writes a 2k (rowing2kSec + power zones) and/or max HR (maxHr + HR zones) to the Rowing
- * profile, creating it if missing. Omitted parts are left unchanged.
+ * profile, creating it if missing. Omitted parts are left unchanged. `entered`: the values were
+ * stated by the athlete, so the 2k gets `rowing2kSetAt` (counts as test evidence) and the max HR
+ * is pinned in rowingThresholds.manual (automatic updates never overwrite it; the pin keeps an
+ * existing manual date, which belongs to the lab LT values). With adaptive thresholds
+ * (`rowingThresholds.current`) zones are not written here: callers must run
+ * autoUpdateRowingThresholds({force, ungated}) afterwards, which rebuilds them.
  */
 export async function saveRowingZones(
   userId: string,
-  input: { twoKSec?: number | null; maxHr?: number | null }
+  input: { twoKSec?: number | null; maxHr?: number | null; entered?: boolean }
 ) {
-  let profile = await loadRowingProfile(userId)
-  if (!profile) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { maxHr: true, restingHr: true }
-    })
-    await sportSettingsRepository.createRowingProfile(userId, user)
-    profile = await loadRowingProfile(userId)
+  const profile = await ensureRowingProfile(userId)
+  const zoneConfiguration: Record<string, any> = {
+    ...((profile!.zoneConfiguration as Record<string, unknown>) || {})
   }
 
   const data: Record<string, any> = {}
+  const adaptive = !!zoneConfiguration.rowingThresholds?.current
   if (input.twoKSec) {
     const twoKSec = Math.round(input.twoKSec * 10) / 10
-    data.powerZones = rowingPowerZonesFromSplit(twoKSec / 4)
-    data.zoneConfiguration = {
-      ...((profile!.zoneConfiguration as Record<string, unknown>) || {}),
-      rowing2kSec: twoKSec
-    }
+    if (!adaptive) data.powerZones = rowingPowerZonesFromSplit(twoKSec / 4)
+    zoneConfiguration.rowing2kSec = twoKSec
+    if (input.entered) zoneConfiguration.rowing2kSetAt = new Date().toISOString()
+    data.zoneConfiguration = zoneConfiguration
   }
   if (input.maxHr) {
-    data.hrZones = rowingHrZones(input.maxHr)
+    if (!adaptive) data.hrZones = rowingHrZones(input.maxHr)
     data.maxHr = input.maxHr
+    if (input.entered) {
+      const th = zoneConfiguration.rowingThresholds ?? { model: 'six', current: null }
+      zoneConfiguration.rowingThresholds = {
+        ...th,
+        manual: { ...th.manual, maxHr: input.maxHr, date: th.manual?.date ?? day(new Date()) }
+      }
+      data.zoneConfiguration = zoneConfiguration
+    }
   }
   return prisma.sportSettings.update({ where: { id: profile!.id }, data })
 }

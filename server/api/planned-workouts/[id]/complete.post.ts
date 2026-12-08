@@ -1,9 +1,5 @@
-import { z } from 'zod'
 import { requireAuth } from '../../../utils/auth-guard'
-import { plannedWorkoutRepository } from '../../../utils/repositories/plannedWorkoutRepository'
-import { workoutRepository } from '../../../utils/repositories/workoutRepository'
-import { metabolicService } from '../../../utils/services/metabolicService'
-import { isNutritionTrackingEnabled } from '../../../utils/nutrition/feature'
+import { completePlannedWorkout } from '../../../utils/planned-workout-status'
 
 defineRouteMeta({
   openAPI: {
@@ -77,53 +73,8 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const plannedWorkout = await plannedWorkoutRepository.getById(plannedWorkoutId, userId)
-
-    if (!plannedWorkout) {
-      throw createError({
-        statusCode: 404,
-        message: 'Planned workout not found'
-      })
-    }
-
-    let updatedWorkout = null
-
-    if (body.workoutId) {
-      const workout = await workoutRepository.getById(body.workoutId, userId)
-
-      if (!workout) {
-        throw createError({
-          statusCode: 404,
-          message: 'Workout not found'
-        })
-      }
-
-      updatedWorkout = await workoutRepository.update(body.workoutId, {
-        plannedWorkout: { connect: { id: plannedWorkoutId } }
-      })
-    }
-
-    const updatedPlannedWorkout = await plannedWorkoutRepository.update(plannedWorkoutId, userId, {
-      completed: true,
-      completionStatus: 'COMPLETED'
-    })
-
-    try {
-      if (await isNutritionTrackingEnabled(userId)) {
-        const targetDate = new Date(updatedWorkout?.date || plannedWorkout.date)
-        await metabolicService.calculateFuelingPlanForDate(userId, targetDate, {
-          persist: true
-        })
-      }
-    } catch (err) {
-      console.error('[PlannedWorkoutComplete] Failed to trigger regeneration:', err)
-    }
-
-    return {
-      success: true,
-      plannedWorkout: updatedPlannedWorkout,
-      workout: updatedWorkout
-    }
+    const result = await completePlannedWorkout(userId, plannedWorkoutId, body.workoutId)
+    return { success: true, ...result }
   } catch (error: any) {
     if (error.statusCode) {
       throw error

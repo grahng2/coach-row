@@ -1,4 +1,8 @@
 import './init'
+import {
+  ROWING_THRESHOLD_GUIDANCE,
+  rowingZoneContextLines
+} from '../server/utils/rowing-coach-context'
 import { logger, task } from '@trigger.dev/sdk/v3'
 import { generateStructuredAnalysis, buildWorkoutSummary } from '../server/utils/gemini'
 import { prisma } from '../server/utils/db'
@@ -64,7 +68,6 @@ import {
   formatSplit,
   isRowingSportProfile,
   isRowingWorkoutType,
-  formatRowingZoneLines,
   resolveRowingZones,
   splitToWatts
 } from '../shared/rowing'
@@ -745,9 +748,10 @@ ${projectedMetrics
         })
         if (rz.powerZones || rz.hrZones) {
           zoneDefinitions += `*Athlete's rowing zones (split /500m · watts · stroke rate · HR; ${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}) — prescribe with these:*\n`
-          formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((l) => {
+          rowingZoneContextLines(activeProfile).forEach((l) => {
             zoneDefinitions += `- ${l}\n`
           })
+          zoneDefinitions += `${ROWING_THRESHOLD_GUIDANCE}\n`
         }
         if (!rz.hrSaved && Array.isArray(activeProfile.hrZones) && activeProfile.hrZones.length) {
           zoneDefinitions += '*Heart Rate Zones:*\n'

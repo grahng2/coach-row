@@ -9,12 +9,16 @@
  */
 import { formatUserDate } from '../date'
 import {
-  formatRowingZoneLines,
   resolveRowingZones,
   isRowingSportProfile,
   isRowingWorkoutType
 } from '../../../shared/rowing'
-import { ROWING_COACH_GUIDANCE, buildRowingMetricsSection } from '../rowing-coach-context'
+import {
+  ROWING_COACH_GUIDANCE,
+  ROWING_THRESHOLD_GUIDANCE,
+  buildRowingMetricsSection,
+  rowingZoneContextLines
+} from '../rowing-coach-context'
 import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../ai-coach-style'
 import {
   formatPromptWeight,
@@ -1256,9 +1260,10 @@ export function buildWorkoutAnalysisPrompt(
         : null
     if (rz && (rz.powerZones || rz.hrZones)) {
       zoneDefinitions += `- **Athlete's Rowing Zones** (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge this row's intensity against these: split, watts, stroke rate, HR):\n`
-      formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+      rowingZoneContextLines(sportSettings).forEach((line) => {
         zoneDefinitions += `  - ${line}\n`
       })
+      zoneDefinitions += `${ROWING_THRESHOLD_GUIDANCE}\n`
     }
   }
 

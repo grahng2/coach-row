@@ -1,10 +1,13 @@
+import {
+  ROWING_THRESHOLD_GUIDANCE,
+  rowingZoneContextLines
+} from '../../server/utils/rowing-coach-context'
 import type { LlmTrackingContext } from '../../server/utils/gemini'
 import type { TargetFormatPolicy } from '../../server/utils/workout-target-format-policy'
 import type { TargetPolicy } from '../../server/utils/workout-target-policy'
 import { formatCompactTargetingBlock } from './workout-targeting'
 import {
   formatRowingPace,
-  formatRowingZoneLines,
   formatSplit,
   isRowingWorkoutType,
   resolveRowingZones
@@ -39,7 +42,7 @@ export function buildPowerReferenceLine(
  */
 export function buildRowingBandTable(sportSettings: any): string {
   const twoK = rowing2kSec(sportSettings)
-  const { powerZones, hrZones, powerSaved } = resolveRowingZones({
+  const { powerZones, powerSaved } = resolveRowingZones({
     powerZones: sportSettings?.powerZones,
     hrZones: sportSettings?.hrZones,
     twoKSec: twoK,
@@ -47,8 +50,8 @@ export function buildRowingBandTable(sportSettings: any): string {
   })
   if (!powerZones) return ''
   const source = powerSaved ? 'saved training zones' : `from 2k ${formatSplit(twoK, false)}`
-  const lines = formatRowingZoneLines(powerZones, hrZones)
-  return `Rowing bands (${source}):\n${lines.map((l) => `- ${l}`).join('\n')}`
+  const lines = rowingZoneContextLines(sportSettings)
+  return `Rowing bands (${source}):\n${lines.map((l) => `- ${l}`).join('\n')}\n${ROWING_THRESHOLD_GUIDANCE}`
 }
 
 export type StructureContextProfile = 'minimal' | 'standard' | 'rich'

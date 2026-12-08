@@ -1,9 +1,5 @@
-import { z } from 'zod'
 import { getServerSession } from '../../../utils/session'
-import { prisma } from '../../../utils/db'
-import { metabolicService } from '../../../utils/services/metabolicService'
-import { isNutritionTrackingEnabled } from '../../../utils/nutrition/feature'
-import { formatDateUTC, formatUserDate, getUserTimezone } from '../../../utils/date'
+import { linkWorkoutToPlanned } from '../../../utils/workout-link'
 
 defineRouteMeta({
   openAPI: {
@@ -47,12 +43,8 @@ defineRouteMeta({
 
 export default defineEventHandler(async (event) => {
   const session = await getServerSession(event)
-
   if (!session?.user) {
-    throw createError({
-      statusCode: 401,
-      message: 'Unauthorized'
-    })
+    throw createError({ statusCode: 401, message: 'Unauthorized' })
   }
 
   const userId = (session.user as any).id
@@ -61,87 +53,17 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: 'Workout ID is required' })
   }
 
-  const body = await readBody(event)
-  const { plannedWorkoutId } = body
-
+  const { plannedWorkoutId } = await readBody(event)
   if (!plannedWorkoutId) {
-    throw createError({
-      statusCode: 400,
-      message: 'Planned workout ID is required'
-    })
-  }
-
-  // Verify ownership
-  const [workout, plannedWorkout] = await Promise.all([
-    prisma.workout.findFirst({
-      where: {
-        id: workoutId,
-        userId
-      }
-    }),
-    prisma.plannedWorkout.findFirst({
-      where: {
-        id: plannedWorkoutId,
-        userId
-      }
-    })
-  ])
-
-  if (!workout || !plannedWorkout) {
-    throw createError({
-      statusCode: 404,
-      message: 'Workout or planned workout not found'
-    })
-  }
-
-  const timezone = await getUserTimezone(userId)
-  const workoutDateKey = formatUserDate(workout.date, timezone, 'yyyy-MM-dd')
-  const plannedDateKey = formatDateUTC(plannedWorkout.date, 'yyyy-MM-dd')
-
-  if (workoutDateKey !== plannedDateKey) {
-    throw createError({
-      statusCode: 400,
-      message: 'Workout and planned workout must be on the same day to link.'
-    })
+    throw createError({ statusCode: 400, message: 'Planned workout ID is required' })
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
-      // Link the workout to the planned workout
-      await tx.workout.update({
-        where: { id: workoutId },
-        data: {
-          plannedWorkoutId: plannedWorkoutId
-        }
-      })
-
-      // Update planned workout status
-      await tx.plannedWorkout.update({
-        where: { id: plannedWorkoutId },
-        data: {
-          completed: true,
-          completionStatus: 'COMPLETED'
-        }
-      })
-    })
-
-    // REACTIVE: Trigger fueling plan update for the workout date
-    try {
-      if (await isNutritionTrackingEnabled(userId)) {
-        await metabolicService.calculateFuelingPlanForDate(userId, workout.date, {
-          persist: true
-        })
-      }
-    } catch (err) {
-      console.error('[WorkoutLink] Failed to trigger regeneration:', err)
-    }
-
+    await linkWorkoutToPlanned(userId, workoutId, plannedWorkoutId)
     return { success: true }
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.statusCode) throw error
     console.error('Error linking workouts:', error)
-    throw createError({
-      statusCode: 500,
-      message: 'Failed to link workouts'
-    })
+    throw createError({ statusCode: 500, message: 'Failed to link workouts' })
   }
 })

@@ -1,3 +1,4 @@
+import { rowingZoneContextLines } from '../rowing-coach-context'
 import { tool } from 'ai'
 import { z } from 'zod/v3'
 import { userRepository } from '../repositories/userRepository'
@@ -10,7 +11,6 @@ import type { AiSettings } from '../ai-user-settings'
 import {
   isRowingSportProfile,
   resolveRowingZones,
-  formatRowingZoneLines,
   formatDurationClock,
   formatRowingPace
 } from '../../../shared/rowing'
@@ -29,10 +29,7 @@ function rowingProfileExtras(s: any) {
     rowing_2k: twoKSec
       ? `${formatDurationClock(twoKSec)} (${formatRowingPace(twoKSec / 4)})`
       : null,
-    rowing_zones:
-      zones.powerZones || zones.hrZones
-        ? formatRowingZoneLines(zones.powerZones, zones.hrZones)
-        : null
+    rowing_zones: zones.powerZones || zones.hrZones ? rowingZoneContextLines(s) : null
   }
 }
 

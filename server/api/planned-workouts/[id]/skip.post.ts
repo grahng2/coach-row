@@ -1,5 +1,5 @@
 import { requireAuth } from '../../../utils/auth-guard'
-import { plannedWorkoutRepository } from '../../../utils/repositories/plannedWorkoutRepository'
+import { skipPlannedWorkout } from '../../../utils/planned-workout-status'
 
 defineRouteMeta({
   openAPI: {
@@ -50,19 +50,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const plannedWorkout = await plannedWorkoutRepository.getById(plannedWorkoutId, user.id)
-
-    if (!plannedWorkout) {
-      throw createError({
-        statusCode: 404,
-        message: 'Planned workout not found'
-      })
-    }
-
-    const updatedPlannedWorkout = await plannedWorkoutRepository.update(plannedWorkoutId, user.id, {
-      completed: false,
-      completionStatus: 'SKIPPED'
-    })
+    const updatedPlannedWorkout = await skipPlannedWorkout(user.id, plannedWorkoutId)
 
     return {
       success: true,

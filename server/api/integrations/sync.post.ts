@@ -5,9 +5,9 @@ import { getUserTimezone, getUserLocalDate } from '../../utils/date'
 import { publishTaskRunStartedEvent } from '../../utils/task-run-events'
 import {
   formatSyncInProgressMessage,
-  resolveProviderSyncBlock,
-  resolveSyncAllBlock
+  resolveProviderSyncBlock
 } from '../../utils/integration-sync-guard'
+import { startSyncAll } from '../../utils/workout-ops'
 
 // CW-90: Garmin partner guidance treats Push/Ping as the primary realtime
 // delivery channel; ad-hoc pull (this endpoint + trigger/ingest-garmin.ts)
@@ -144,6 +144,9 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Sync All (sidebar Sync button, auto-sync): shared with the chat `sync_now` tool.
+  if (provider === 'all') return startSyncAll(userId, days)
+
   // Calculate date range based on the most comprehensive sync window
   // When syncing all, use the most comprehensive date range (Intervals.icu's range)
   const timezone = await getUserTimezone(userId)
@@ -171,10 +174,6 @@ export default defineEventHandler(async (event) => {
 
   if (days) {
     startDate.setUTCDate(startDate.getUTCDate() - days)
-  } else if (provider === 'all') {
-    // For batch sync, use a moderate 7-day window for recent data
-    // This balances API rate limits across all services
-    startDate.setUTCDate(startDate.getUTCDate() - 7)
   } else {
     // Individual provider sync windows
     // For Intervals: last 90 days + next 30 days (to capture future planned workouts)
@@ -224,12 +223,12 @@ export default defineEventHandler(async (event) => {
   }
 
   const endDate =
-    provider === 'intervals' || provider === 'all'
-      ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000) // +30 days for planned workouts (Intervals & All)
+    provider === 'intervals'
+      ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000) // +30 days for planned workouts
       : new Date(now) // Today for Whoop, Yazio, Strava individually
 
-  // Check if integration exists (skip for 'all' since it syncs all available)
-  if (provider !== 'all') {
+  // Check if integration exists
+  {
     const integration = await prisma.integration.findUnique({
       where: {
         userId_provider: {
@@ -278,56 +277,41 @@ export default defineEventHandler(async (event) => {
         })
       }
     }
-  } else {
-    const syncAllBlock = await resolveSyncAllBlock(userId)
-    if (syncAllBlock.blocked) {
-      throw createError({
-        statusCode: 409,
-        message: formatSyncInProgressMessage(syncAllBlock),
-        data: {
-          code: 'SYNC_IN_PROGRESS',
-          provider: syncAllBlock.provider,
-          reason: syncAllBlock.reason
-        }
-      })
-    }
   }
 
   // Trigger the appropriate job
   const taskId =
-    provider === 'all'
-      ? 'ingest-all'
-      : provider === 'intervals'
-        ? 'ingest-intervals'
-        : provider === 'whoop'
-          ? 'ingest-whoop'
-          : provider === 'withings'
-            ? 'ingest-withings'
-            : provider === 'yazio'
-              ? 'ingest-yazio'
-              : provider === 'strava'
-                ? 'ingest-strava'
-                : provider === 'rouvy'
-                  ? 'ingest-rouvy'
-                  : provider === 'fitbit'
-                    ? 'ingest-fitbit'
-                    : provider === 'oura'
-                      ? 'ingest-oura'
-                      : provider === 'polar'
-                        ? 'ingest-polar'
-                        : provider === 'garmin'
-                          ? 'ingest-garmin'
-                          : provider === 'wahoo'
-                            ? 'ingest-wahoo'
-                            : provider === 'ultrahuman'
-                              ? 'ingest-ultrahuman'
-                              : provider === 'garmin_personal'
-                                ? 'ingest-garmin-personal'
-                                : provider === 'concept2'
-                                  ? 'ingest-concept2'
-                                  : provider === 'liftosaur'
-                                    ? 'ingest-liftosaur'
-                                    : 'ingest-hevy'
+    provider === 'intervals'
+      ? 'ingest-intervals'
+      : provider === 'whoop'
+        ? 'ingest-whoop'
+        : provider === 'withings'
+          ? 'ingest-withings'
+          : provider === 'yazio'
+            ? 'ingest-yazio'
+            : provider === 'strava'
+              ? 'ingest-strava'
+              : provider === 'rouvy'
+                ? 'ingest-rouvy'
+                : provider === 'fitbit'
+                  ? 'ingest-fitbit'
+                  : provider === 'oura'
+                    ? 'ingest-oura'
+                    : provider === 'polar'
+                      ? 'ingest-polar'
+                      : provider === 'garmin'
+                        ? 'ingest-garmin'
+                        : provider === 'wahoo'
+                          ? 'ingest-wahoo'
+                          : provider === 'ultrahuman'
+                            ? 'ingest-ultrahuman'
+                            : provider === 'garmin_personal'
+                              ? 'ingest-garmin-personal'
+                              : provider === 'concept2'
+                                ? 'ingest-concept2'
+                                : provider === 'liftosaur'
+                                  ? 'ingest-liftosaur'
+                                  : 'ingest-hevy'
 
   try {
     const handle = await dispatchTask(

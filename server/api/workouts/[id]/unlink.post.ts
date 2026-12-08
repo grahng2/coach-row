@@ -1,7 +1,5 @@
 import { getServerSession } from '../../../utils/session'
-import { prisma } from '../../../utils/db'
-import { metabolicService } from '../../../utils/services/metabolicService'
-import { isNutritionTrackingEnabled } from '../../../utils/nutrition/feature'
+import { unlinkWorkoutFromPlanned } from '../../../utils/workout-link'
 
 defineRouteMeta({
   openAPI: {
@@ -31,12 +29,8 @@ defineRouteMeta({
 
 export default defineEventHandler(async (event) => {
   const session = await getServerSession(event)
-
   if (!session?.user) {
-    throw createError({
-      statusCode: 401,
-      message: 'Unauthorized'
-    })
+    throw createError({ statusCode: 401, message: 'Unauthorized' })
   }
 
   const userId = (session.user as any).id
@@ -45,72 +39,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: 'Workout ID is required' })
   }
 
-  // Fetch the workout to get the plannedWorkoutId
-  const workout = await prisma.workout.findFirst({
-    where: {
-      id: workoutId,
-      userId
-    }
-  })
-
-  if (!workout) {
-    throw createError({ statusCode: 404, message: 'Workout not found' })
-  }
-
-  if (!workout.plannedWorkoutId) {
-    // Already unlinked or never linked, just return success
-    return { success: true }
-  }
-
-  const plannedWorkoutId = workout.plannedWorkoutId
-
   try {
-    await prisma.$transaction(async (tx) => {
-      // Unlink the workout
-      await tx.workout.update({
-        where: { id: workoutId },
-        data: {
-          plannedWorkoutId: null
-        }
-      })
-
-      // Update planned workout status back to pending
-      // But first check if ANY OTHER workout is linked to it (unlikely but possible in schema)
-      const otherLinkedWorkouts = await tx.workout.count({
-        where: {
-          plannedWorkoutId: plannedWorkoutId,
-          id: { not: workoutId }
-        }
-      })
-
-      if (otherLinkedWorkouts === 0) {
-        await tx.plannedWorkout.update({
-          where: { id: plannedWorkoutId },
-          data: {
-            completed: false,
-            completionStatus: 'PENDING'
-          }
-        })
-      }
-    })
-
-    // REACTIVE: Trigger fueling plan update for the workout date
-    try {
-      if (await isNutritionTrackingEnabled(userId)) {
-        await metabolicService.calculateFuelingPlanForDate(userId, workout.date, {
-          persist: true
-        })
-      }
-    } catch (err) {
-      console.error('[WorkoutUnlink] Failed to trigger regeneration:', err)
-    }
-
+    await unlinkWorkoutFromPlanned(userId, workoutId)
     return { success: true }
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.statusCode) throw error
     console.error('Error unlinking workouts:', error)
-    throw createError({
-      statusCode: 500,
-      message: 'Failed to unlink workouts'
-    })
+    throw createError({ statusCode: 500, message: 'Failed to unlink workouts' })
   }
 })

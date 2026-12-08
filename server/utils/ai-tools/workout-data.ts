@@ -9,9 +9,20 @@ import {
 import { sportSettingsRepository } from '../repositories/sportSettingsRepository'
 import { resolveWorkoutIntervals } from '../workout-intervals'
 import { storedLapsOnlyResponse } from '../workout-laps'
-import { alignHeartRate, markWorkoutAsDuplicate } from '../workout-merge'
+import {
+  alignHeartRate,
+  appendLaps,
+  appendStreams,
+  backToBackGap,
+  combineSummaries,
+  fillHeartRateGaps,
+  heartRateSummary,
+  isDateOnly,
+  markWorkoutAsDuplicate
+} from '../workout-merge'
+import { linkWorkoutToPlanned, unlinkWorkoutFromPlanned } from '../workout-link'
 import { calculateWorkoutStress, recalculateStressAfterDate } from '../calculate-workout-stress'
-import { formatUserDate } from '../../utils/date'
+import { formatDateUTC, formatUserDate, getTimestampDateKey } from '../../utils/date'
 import type { AiSettings } from '../ai-user-settings'
 import { averageSplit, isRowingWorkoutType, speedToSplit } from '../../../shared/rowing'
 
@@ -210,10 +221,16 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
 
     merge_workouts: tool({
       description:
-        "Merge two recordings of the same session: copy the secondary's heart rate (e.g. from a Garmin/Strava recording) onto the primary (e.g. the Concept2/erg workout), aligned by start time, then mark the secondary as a duplicate (or delete it). If one watch recording covers several erg pieces (warmup + intervals), call this once per erg workout with the same secondary, and delete_secondary only on the last call. Avg/max HR of the primary are recomputed; per-interval HR then shows in get_workout_intervals.",
+        "Merge two workouts, then mark the secondary as a duplicate (or delete it). mode 'overlap' (default): two recordings of the SAME time span; copies the secondary's heart rate (e.g. a Garmin/Strava recording) onto the primary (e.g. the Concept2/erg workout) where the primary has none, aligned by start time. If one watch recording covers several erg pieces (warmup + intervals), call this once per erg workout with the same secondary, and delete_secondary only on the last call. mode 'append': two back-to-back parts of one session that do NOT overlap (e.g. outdoor warm-up ride, then indoor ride; gap up to 3 h): one workout starting at the earlier start, streams joined on one time axis, duration/distance/load summed, avg HR/power duration-weighted. The primary keeps its title and planned-workout link. If overlap mode says the recordings don't overlap, use mode 'append'; never force offset_seconds to 0 to get past that error. Avg/max HR are recomputed; per-interval HR then shows in get_workout_intervals.",
       inputSchema: z.object({
         primary_id: z.string().describe('Workout to keep (gets the heart rate)'),
-        secondary_id: z.string().describe('Workout to take heart rate from'),
+        secondary_id: z.string().describe('Workout to take heart rate from / to append'),
+        mode: z
+          .enum(['overlap', 'append'])
+          .optional()
+          .describe(
+            "'overlap' (default): same time span, copy HR. 'append': back-to-back sessions, combine into one."
+          ),
         copy: z
           .array(z.enum(['heartrate']))
           .optional()
@@ -222,7 +239,7 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
           .number()
           .optional()
           .describe(
-            'Seconds into the secondary recording at which the primary started (0 = same start). Default: from the two start times. Pass it when the primary has no real start time (e.g. logged by date only).'
+            'Overlap mode only: seconds into the secondary recording at which the primary started (0 = same start). Default: from the two start times. Pass it only when the primary has no real start time (e.g. logged by date only), never to force non-overlapping recordings together.'
           ),
         delete_secondary: z
           .boolean()
@@ -232,7 +249,7 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
           )
       }),
       needsApproval,
-      execute: async ({ primary_id, secondary_id, offset_seconds, delete_secondary }) => {
+      execute: async ({ primary_id, secondary_id, mode, offset_seconds, delete_secondary }) => {
         if (primary_id === secondary_id) return { error: 'Pick two different workouts.' }
         const [primary, secondary] = await Promise.all([
           workoutRepository.getById(primary_id, userId),
@@ -244,6 +261,106 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
           workoutStreamRepository.findByWorkoutId(primary_id),
           workoutStreamRepository.findByWorkoutId(secondary_id)
         ])
+
+        if (mode === 'append') {
+          for (const [w, st] of [
+            [primary, primaryStream],
+            [secondary, secondaryStream]
+          ] as const) {
+            if (isDateOnly(w.date, timezone) && !st?.time?.length) {
+              return {
+                error: `"${w.title}" has no start time (logged by date only) and no recording, so the gap between the sessions is unknown; not appending. Set its start time with update_workout first.`
+              }
+            }
+          }
+          const { first, gapSec, overlaps } = backToBackGap(primary as any, secondary as any)
+          const firstLength = first.elapsedTimeSec ?? first.durationSec
+          if (overlaps) {
+            return {
+              error:
+                "These recordings overlap, so they aren't back-to-back parts. Use mode 'overlap' to copy heart rate between them."
+            }
+          }
+          if (gapSec - firstLength > 3 * 3600) {
+            return { error: 'More than 3 h between the two sessions; not combining them.' }
+          }
+          const summary = combineSummaries(primary as any, secondary as any)
+          const plannedId = primary.plannedWorkoutId ?? secondary.plannedWorkoutId
+          const planned = plannedId
+            ? await prisma.plannedWorkout.findUnique({
+                where: { id: plannedId },
+                select: { date: true, title: true }
+              })
+            : null
+          // PlannedWorkout.date is date-only (UTC midnight); the workout's day is its local day.
+          if (
+            planned &&
+            formatDateUTC(planned.date) !== getTimestampDateKey(summary.date, timezone)
+          ) {
+            return {
+              error: `The combined session would start on ${getTimestampDateKey(summary.date, timezone)}, but it is linked to planned "${planned.title}" on ${formatDateUTC(planned.date)}; not appending.`
+            }
+          }
+          const primaryFirst = first === (primary as any)
+          const [s1, s2] = primaryFirst
+            ? [primaryStream, secondaryStream]
+            : [secondaryStream, primaryStream]
+          const [w1, w2] = primaryFirst ? [primary, secondary] : [secondary, primary]
+          const combinedStream = appendStreams(s1, s2, gapSec)
+          if (combinedStream.time.length) {
+            await workoutStreamRepository.upsert(primary_id, {
+              ...combinedStream,
+              extrasMeta: primaryStream?.extrasMeta ?? undefined,
+              // computed from the old time axis; rebuilt on the next streams read/analysis
+              hrZoneTimes: [],
+              powerZoneTimes: [],
+              lapSplits: null,
+              paceZones: null,
+              pacingStrategy: null,
+              surges: null,
+              avgPacePerKm: null,
+              paceVariability: null
+            } as any)
+          }
+          const laps = (w: typeof primary) => (w.rawJson as any)?.intervals
+          const rawJson =
+            Array.isArray(laps(w1)) || Array.isArray(laps(w2))
+              ? {
+                  ...((primary.rawJson as object) ?? {}),
+                  intervals: appendLaps(laps(w1), laps(w2), gapSec, s1?.time?.length ?? 0)
+                }
+              : undefined
+          await workoutRepository.update(primary_id, { ...summary, rawJson } as any)
+
+          await markWorkoutAsDuplicate(primary, secondary)
+          if (delete_secondary) {
+            await prisma.fitFile.deleteMany({ where: { workoutId: secondary_id } })
+            await workoutRepository.delete(secondary_id, userId)
+          }
+          try {
+            await calculateWorkoutStress(primary_id, userId)
+            await recalculateStressAfterDate(userId, summary.date)
+          } catch (error) {
+            console.error('[merge_workouts] stress recalculation failed:', error)
+          }
+          return {
+            success: true,
+            message: `"${secondary.title}" appended to "${primary.title}" as one session; "${secondary.title}" ${delete_secondary ? 'deleted' : 'marked as a duplicate'}.`,
+            primary: {
+              id: primary_id,
+              title: primary.title,
+              date: formatUserDate(summary.date, timezone),
+              duration_seconds: summary.durationSec,
+              distance_meters: summary.distanceMeters,
+              average_hr: summary.averageHr,
+              max_hr: summary.maxHr,
+              tss: summary.tss
+            },
+            gap_seconds: Math.round(gapSec - firstLength),
+            secondary: { id: secondary_id, deleted: !!delete_secondary }
+          }
+        }
+
         const srcTime = secondaryStream?.time
         const srcHr = secondaryStream?.heartrate
         if (!srcTime?.length || srcHr?.length !== srcTime.length || !srcHr.some((v) => v > 0)) {
@@ -262,25 +379,27 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
         const readings = hr.filter((v) => v > 0)
         if (!readings.length) {
           return {
-            error: `The recordings don't overlap (primary starts ${Math.round(offset)} s after the secondary's start; the secondary lasts ${Math.round(srcTime[srcTime.length - 1]!)} s). Pass offset_seconds = seconds into the secondary where the primary began (0 = same start).`
+            error: `The recordings don't overlap (primary starts ${Math.round(offset)} s after the secondary's start; the secondary lasts ${Math.round(srcTime[srcTime.length - 1]!)} s). If they are back-to-back parts of one session, call again with mode 'append'.`
           }
         }
 
+        // The primary's own readings win; the copy only fills its gaps (overwriting wiped a full
+        // ride's HR outside the overlap).
+        const merged = fillHeartRateGaps(hasPrimaryTime ? primaryStream?.heartrate : null, hr)
         if (primaryStream && hasPrimaryTime) {
           // upsert rewrites every series column, so pass the existing ones back unchanged.
           const { id: _id, workoutId: _w, createdAt: _c, updatedAt: _u, ...rest } = primaryStream
           const keep = Object.fromEntries(Object.entries(rest).filter(([, v]) => v != null))
           await workoutStreamRepository.upsert(primary_id, {
             ...keep,
-            heartrate: hr,
+            heartrate: merged,
             hrZoneTimes: [] // recomputed from the new HR on the next streams read
           } as any)
         } else {
-          await workoutStreamRepository.upsert(primary_id, { time: targetTime, heartrate: hr })
+          await workoutStreamRepository.upsert(primary_id, { time: targetTime, heartrate: merged })
         }
 
-        const averageHr = Math.round(readings.reduce((a, b) => a + b, 0) / readings.length)
-        const maxHr = Math.max(...readings)
+        const { averageHr, maxHr } = heartRateSummary(merged)!
         await workoutRepository.update(primary_id, { averageHr, maxHr })
 
         await markWorkoutAsDuplicate(primary, secondary)
@@ -308,10 +427,62 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
             date: formatUserDate(primary.date, timezone),
             average_hr: averageHr,
             max_hr: maxHr,
-            hr_coverage_pct: Math.round((readings.length / hr.length) * 100)
+            hr_coverage_pct: Math.round((merged.filter((v) => v > 0).length / merged.length) * 100)
           },
           offset_seconds: Math.round(offset),
           secondary: { id: secondary_id, deleted: !!delete_secondary }
+        }
+      }
+    }),
+
+    link_workout_to_planned: tool({
+      description:
+        'Link a completed workout to a planned workout on the same day, marking the planned session completed. Use after merging or importing a workout (Garmin, Strava, Concept2, manual) to tick off the calendar session it fulfilled. Find workout_id with search_workouts/get_recent_workouts and planned_workout_id with get_planned_workouts. If the workout is already linked to another planned workout it is moved, and the old one goes back to pending.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('Completed workout id'),
+        planned_workout_id: z.string().describe('Planned workout id (same day)')
+      }),
+      needsApproval,
+      execute: async ({ workout_id, planned_workout_id }) => {
+        try {
+          const { workout, plannedWorkout, previousPlannedWorkoutId } = await linkWorkoutToPlanned(
+            userId,
+            workout_id,
+            planned_workout_id
+          )
+          return {
+            success: true,
+            message: `"${workout.title}" linked to planned "${plannedWorkout.title}", which is now marked completed.`,
+            workout: { id: workout.id, title: workout.title },
+            planned_workout: { id: plannedWorkout.id, title: plannedWorkout.title },
+            previous_planned_workout_id: previousPlannedWorkoutId
+          }
+        } catch (error: any) {
+          return { error: error?.statusCode ? error.message : 'Failed to link the workouts.' }
+        }
+      }
+    }),
+
+    unlink_workout_from_planned: tool({
+      description:
+        'Remove the link between a completed workout and its planned workout. The planned workout goes back to pending unless another workout is still linked to it.',
+      inputSchema: z.object({
+        workout_id: z.string().describe('Completed workout id')
+      }),
+      needsApproval,
+      execute: async ({ workout_id }) => {
+        try {
+          const { workout, plannedWorkoutId } = await unlinkWorkoutFromPlanned(userId, workout_id)
+          return {
+            success: true,
+            message: plannedWorkoutId
+              ? `"${workout.title}" is no longer linked to a planned workout.`
+              : `"${workout.title}" was not linked to a planned workout.`,
+            workout: { id: workout.id, title: workout.title },
+            unlinked_planned_workout_id: plannedWorkoutId
+          }
+        } catch (error: any) {
+          return { error: error?.statusCode ? error.message : 'Failed to unlink the workout.' }
         }
       }
     })

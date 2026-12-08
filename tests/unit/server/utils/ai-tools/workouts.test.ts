@@ -109,7 +109,14 @@ describe('workoutTools', () => {
 
       expect(workoutRepository.getById).toHaveBeenCalledWith('w1', userId, {
         include: {
-          plannedWorkout: true
+          plannedWorkout: true,
+          exercises: {
+            orderBy: { order: 'asc' },
+            include: {
+              exercise: { select: { title: true } },
+              sets: { orderBy: { order: 'asc' } }
+            }
+          }
         }
       })
       expect(result).toEqual({

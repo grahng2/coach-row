@@ -1,6 +1,5 @@
-import { z } from 'zod'
 import { requireAuth } from '../../../utils/auth-guard'
-import { nutritionRepository } from '../../../utils/repositories/nutritionRepository'
+import { updateNutritionNotes } from '../../../utils/nutrition-settings'
 
 defineRouteMeta({
   openAPI: {
@@ -71,51 +70,8 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  let nutrition: any
-  if (/^\d{4}-\d{2}-\d{2}$/.test(nutritionId)) {
-    const dateObj = new Date(`${nutritionId}T00:00:00Z`)
-    nutrition = await nutritionRepository.getByDate(userId, dateObj)
-  } else {
-    nutrition = await nutritionRepository.getById(nutritionId, userId)
-  }
-
-  if (!nutrition) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(nutritionId)) {
-      const dateObj = new Date(`${nutritionId}T00:00:00Z`)
-      const created = await nutritionRepository.create({
-        userId,
-        date: dateObj,
-        calories: 0,
-        protein: 0,
-        carbs: 0,
-        fat: 0,
-        breakfast: [],
-        lunch: [],
-        dinner: [],
-        snacks: [],
-        notes,
-        notesUpdatedAt: new Date()
-      })
-
-      return {
-        success: true,
-        nutrition: created
-      }
-    }
-
-    throw createError({
-      statusCode: 404,
-      message: 'Nutrition entry not found'
-    })
-  }
-
-  const updatedNutrition = await nutritionRepository.update(nutrition.id, {
-    notes: notes,
-    notesUpdatedAt: new Date()
-  })
-
   return {
     success: true,
-    nutrition: updatedNutrition
+    nutrition: await updateNutritionNotes(userId, nutritionId, notes)
   }
 })

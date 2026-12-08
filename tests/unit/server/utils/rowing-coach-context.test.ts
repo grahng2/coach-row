@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { formatRowingZoneLines, resolveRowingZones } from '../../../../shared/rowing'
+import type { RowingThresholds } from '../../../../shared/rowing-thresholds'
 import {
   buildRowingAthleteContext,
   buildRowingMetricsSection,
   buildRowingPlanningContext,
   predictSplitFrom2k,
   rowingBandForPower,
-  rowingEnvironment
+  rowingEnvironment,
+  rowingZoneContextLines
 } from '../../../../server/utils/rowing-coach-context'
 
 const names = ['Recovery', 'UT2', 'UT1', 'AT', 'TR', 'AN']
@@ -169,5 +172,70 @@ describe('rowing logging guidance', () => {
     expect(ctx).not.toContain('create_manual_workout')
     expect(ctx).not.toContain('log_rowing_test')
     expect(ctx).toContain('- 2k reference: not set')
+  })
+})
+
+describe('rowingZoneContextLines', () => {
+  const th: RowingThresholds = {
+    lt1Watts: 220,
+    lt2Watts: 260,
+    lt1Hr: 150,
+    lt2Hr: 165,
+    maxHr: 195,
+    confidence: 0.8,
+    hrEstimated: false,
+    sources: [],
+    computedAt: '2026-12-01T00:00:00.000Z',
+    stale: false
+  }
+
+  it('without thresholds matches the old saved/derived band lines', () => {
+    const settings = { powerZones: savedPower, hrZones: savedHr, maxHr: 190 }
+    const old = resolveRowingZones({ ...settings, twoKSec: undefined })
+    expect(rowingZoneContextLines(settings)).toEqual(
+      formatRowingZoneLines(old.powerZones, old.hrZones)
+    )
+    const fromTwoK = resolveRowingZones({ twoKSec: 388, maxHr: 190 })
+    expect(rowingZoneContextLines({ zoneConfiguration: { rowing2kSec: 388 }, maxHr: 190 })).toEqual(
+      formatRowingZoneLines(fromTwoK.powerZones, fromTwoK.hrZones)
+    )
+    expect(rowingZoneContextLines(null)).toEqual([])
+  })
+
+  it('three model: LT1/LT2 + three zones, then the detailed six bands', () => {
+    const lines = rowingZoneContextLines({
+      powerZones: savedPower,
+      hrZones: savedHr,
+      zoneConfiguration: { rowingThresholds: { model: 'three', current: th } }
+    })
+    expect(lines[0]).toMatch(/^LT1 \(aerobic threshold\): .* 220 W · HR 150 bpm/)
+    expect(lines.some((l) => l.startsWith('Z2 · LT1–LT2:'))).toBe(true)
+    const i = lines.indexOf('Detailed rowing bands:')
+    expect(i).toBeGreaterThan(0)
+    expect(lines.slice(i + 1)).toEqual(formatRowingZoneLines(savedPower, savedHr))
+  })
+
+  it('six model has no detailed header; stale note is included', () => {
+    const lines = rowingZoneContextLines({
+      zoneConfiguration: {
+        rowingThresholds: {
+          model: 'six',
+          current: { ...th, stale: true, staleReason: 'No test or hard effort recorded yet.' }
+        }
+      }
+    })
+    expect(lines).toContain('Note: No test or hard effort recorded yet.')
+    expect(lines).not.toContain('Detailed rowing bands:')
+    expect(lines.some((l) => l.startsWith('UT2:'))).toBe(true)
+  })
+
+  it('athlete context uses thresholds and adds the guidance once', () => {
+    const ctx = buildRowingAthleteContext({
+      tests: [],
+      zoneConfiguration: { rowingThresholds: { model: 'three', current: th } }
+    })
+    expect(ctx).toContain('Training thresholds and zones (adaptive')
+    expect(ctx).toContain('  - LT2 (anaerobic threshold)')
+    expect(ctx.split('ROWING THRESHOLDS (LT1/LT2)').length).toBe(2)
   })
 })

@@ -24,6 +24,7 @@ import { calculateWorkoutStress } from '../server/utils/calculate-workout-stress
 import { triggerWorkoutDeduplicationIfEnabled } from '../server/utils/trigger-workout-deduplication'
 import { IntegrationAuthError } from '../server/utils/integration-errors'
 import { refreshRowingGoalProgress } from '../server/utils/services/rowingGoalService'
+import { autoUpdateRowingThresholds } from '../server/utils/services/rowingThresholdService'
 import { userIngestionQueue } from './queues'
 import type { IngestionResult } from './types'
 
@@ -188,6 +189,9 @@ export const ingestGarminPersonalTask = task({
       // Always (not only on new imports): metres/week goals also change when a new week starts.
       await refreshRowingGoalProgress(userId).catch((error) =>
         logger.warn('Failed to refresh rowing goal progress', { userId, error })
+      )
+      await autoUpdateRowingThresholds(userId, 'Garmin sync', { changed: imported > 0 }).catch(
+        (error) => logger.warn('Failed to update rowing thresholds', { userId, error })
       )
 
       return {

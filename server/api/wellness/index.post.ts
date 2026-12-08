@@ -1,7 +1,6 @@
 import { z } from 'zod/v3'
 import { requireAuth } from '../../utils/auth-guard'
-import { wellnessRepository } from '../../utils/repositories/wellnessRepository'
-import { bodyMeasurementService } from '../../utils/services/bodyMeasurementService'
+import { logWellnessEntry } from '../../utils/wellness-writes'
 import { normalizeWellnessFields } from '../../utils/wellnessNormalization'
 import { prisma } from '../../utils/db'
 
@@ -194,25 +193,7 @@ export default defineEventHandler(async (event) => {
     Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate())
   )
 
-  const { record } = await wellnessRepository.upsert(
-    user.id,
-    targetDate,
-    { ...data, userId: user.id, date: targetDate, rawJson: rawJson || null },
-    { ...data, rawJson: rawJson || null },
-    writeSource
-  )
-
-  await bodyMeasurementService.recordWellnessMetrics(
-    user.id,
-    {
-      id: record.id,
-      date: record.date,
-      weight: record.weight,
-      bodyFat: record.bodyFat,
-      rawJson: record.rawJson
-    },
-    writeSource
-  )
+  const record = await logWellnessEntry(user.id, targetDate, data, writeSource, rawJson || null)
 
   return {
     success: true,

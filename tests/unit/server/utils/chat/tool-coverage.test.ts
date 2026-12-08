@@ -23,4 +23,13 @@ describe('chat tool coverage', () => {
     )
     expect(unreachable).toEqual([])
   })
+
+  it('keeps nutrition settings tools when nutrition tracking is off', () => {
+    const tools = getToolsWithContext('user-1', 'UTC', {
+      nutritionTrackingEnabled: false,
+      aiRequireToolApproval: true
+    } as any)
+    expect(tools).toHaveProperty('update_nutrition_settings')
+    expect(tools).not.toHaveProperty('log_nutrition_meal')
+  })
 })

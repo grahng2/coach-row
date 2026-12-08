@@ -19,6 +19,13 @@ import { integrationTools } from './ai-tools/integrations'
 import { rowingTestTools } from './ai-tools/rowing-tests'
 import { workoutDataTools } from './ai-tools/workout-data'
 import { goalTools } from './ai-tools/goals'
+import { eventTools } from './ai-tools/events'
+import { wellnessWriteTools } from './ai-tools/wellness-write'
+import { plannedStatusTools } from './ai-tools/planned-status'
+import { workoutOpsTools } from './ai-tools/workout-ops'
+import { planLifecycleTools } from './ai-tools/plan-lifecycle'
+import { nutritionSettingsTools } from './ai-tools/nutrition-settings'
+import { profileExtrasTools } from './ai-tools/profile-extras'
 import type { AiSettings } from './ai-user-settings'
 import type { ChatToolExecutionContext } from './chat/turns'
 import { wrapChatToolsForExecution } from './chat/tool-execution'
@@ -75,7 +82,15 @@ export const getToolsWithContext = (
     ...integrationTools(userId),
     ...rowingTestTools(userId, settings),
     ...workoutDataTools(userId, timezone, settings),
-    ...goalTools(userId, timezone, settings)
+    ...goalTools(userId, timezone, settings),
+    ...eventTools(userId, timezone, settings),
+    ...wellnessWriteTools(userId, timezone, settings),
+    ...plannedStatusTools(userId, timezone, settings),
+    ...workoutOpsTools(userId, timezone, settings),
+    ...planLifecycleTools(userId, timezone, settings),
+    // Always on (not gated by nutritionTrackingEnabled) so the chat can turn tracking on.
+    ...nutritionSettingsTools(userId, timezone, settings),
+    ...profileExtrasTools(userId, timezone, settings)
   }
 
   const filteredTools = filterChatToolsForChat(tools)

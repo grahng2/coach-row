@@ -1,10 +1,5 @@
-import { z } from 'zod'
 import { requireAuth } from '../../utils/auth-guard'
-import { getUserTimezone, getUserLocalDate } from '../../utils/date'
-import { dispatchTask } from '../../utils/task-dispatcher'
-import { activityRecommendationRepository } from '../../utils/repositories/activityRecommendationRepository'
-import { checkQuota } from '../../utils/quotas/engine'
-import { publishTaskRunStartedEvent } from '../../utils/task-run-events'
+import { startTodayRecommendation } from '../../utils/profile-extras'
 
 defineRouteMeta({
   openAPI: {
@@ -37,56 +32,8 @@ export default defineEventHandler(async (event) => {
   try {
     // Same scope as accept — generate is a companion write under recommendation:read.
     const user = await requireAuth(event, ['recommendation:read'])
-    const userId = user.id
-
-    // 0. Quota Check
-    try {
-      await checkQuota(userId, 'activity_recommendation')
-    } catch (error: any) {
-      if (error.statusCode === 429) {
-        throw createError({
-          statusCode: 429,
-          message: error.message || 'Quota exceeded for activity recommendation.'
-        })
-      }
-      throw error
-    }
-
-    const timezone = await getUserTimezone(userId)
-    const today = getUserLocalDate(timezone)
-
     const body = await readBody(event)
-    const userFeedback = body?.userFeedback
-
-    // Create a PENDING recommendation record immediately
-    const recommendation = await activityRecommendationRepository.createProcessingPlaceholder(
-      userId,
-      today
-    )
-
-    // Trigger background job with the recommendation ID
-    const handle = await dispatchTask(
-      'recommend-today-activity',
-      {
-        userId,
-        date: today,
-        recommendationId: recommendation.id,
-        userFeedback
-      },
-      {
-        concurrencyKey: userId,
-        tags: [`user:${userId}`]
-      }
-    )
-
-    await publishTaskRunStartedEvent(userId, 'recommend-today-activity', handle)
-
-    return {
-      success: true,
-      jobId: handle.id,
-      recommendationId: recommendation.id,
-      message: "Generating today's recommendation"
-    }
+    return await startTodayRecommendation(user.id, body?.userFeedback)
   } catch (error: any) {
     console.error('Error in /api/recommendations/today:', error)
 

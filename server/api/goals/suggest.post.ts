@@ -1,7 +1,5 @@
 import { getServerSession } from '../../utils/session'
-import { dispatchTask } from '../../utils/task-dispatcher'
-import { publishTaskRunStartedEvent } from '../../utils/task-run-events'
-import { checkQuota } from '../../utils/quotas/engine'
+import { startGoalSuggestions } from '../../utils/profile-extras'
 
 defineRouteMeta({
   openAPI: {
@@ -39,44 +37,5 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const userId = (session.user as any).id
-
-  try {
-    await checkQuota(userId, 'goal_suggestions')
-  } catch (error: any) {
-    if (error.statusCode === 429) {
-      throw createError({
-        statusCode: 429,
-        message: error.message || 'Quota exceeded for goal suggestions.'
-      })
-    }
-    throw error
-  }
-
-  try {
-    // Trigger the goal suggestions background job with per-user concurrency
-    const handle = await dispatchTask(
-      'suggest-goals',
-      {
-        userId
-      },
-      {
-        concurrencyKey: userId,
-        tags: [`user:${userId}`]
-      }
-    )
-
-    await publishTaskRunStartedEvent(userId, 'suggest-goals', handle)
-
-    return {
-      success: true,
-      jobId: handle.id,
-      message: 'Generating goal suggestions based on your athlete profile'
-    }
-  } catch (error) {
-    throw createError({
-      statusCode: (error as any)?.statusCode || 500,
-      message: `Failed to start goal suggestion generation: ${error instanceof Error ? error.message : 'Unknown error'}`
-    })
-  }
+  return startGoalSuggestions((session.user as any).id)
 })

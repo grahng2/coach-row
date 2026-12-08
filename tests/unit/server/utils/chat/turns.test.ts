@@ -95,7 +95,22 @@ describe('isMutatingChatTool - all write tools', () => {
     'ticket_create',
     'ticket_comment',
     'ticket_update',
-    'report_bug'
+    'report_bug',
+    'activate_training_plan',
+    'abandon_training_plan',
+    'skip_planned_workout',
+    'complete_planned_workout',
+    'reset_planned_workout_status',
+    'resolve_planned_workout_conflict',
+    'analyze_workout',
+    'analyze_workout_adherence',
+    'deduplicate_workouts',
+    'set_primary_workout',
+    'log_wellness',
+    'create_event',
+    'refresh_recommendation',
+    'suggest_goals',
+    'review_goals'
   ])('%s is mutating', (toolName) => {
     expect(isMutatingChatTool(toolName)).toBe(true)
   })
@@ -109,7 +124,12 @@ describe('isMutatingChatTool - all write tools', () => {
     'export_grocery_list',
     'ticket_get',
     'ticket_search',
-    'search_workouts'
+    'search_workouts',
+    'sync_now',
+    'resolve_temporal_reference',
+    'analyze_training_load',
+    'list_training_plans',
+    'get_events'
   ])('%s is read-only', (toolName) => {
     expect(isMutatingChatTool(toolName)).toBe(false)
   })

@@ -385,6 +385,7 @@ export async function buildAthleteContext(
     const rowingProfile = sportSettings.find((s: any) => isRowingSportProfile(s.types))
     athleteContext += buildRowingAthleteContext({
       twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+      zoneConfiguration: rowingProfile?.zoneConfiguration,
       powerZones: (rowingProfile?.powerZones as any) ?? null,
       hrZones: (rowingProfile?.hrZones as any) ?? null,
       maxHr:
@@ -892,7 +893,8 @@ ${contextBullets}
 
 - Use tools to look up anything not clearly in it (older data, details, streams, intervals, goals, zones, settings). Don't guess or give up.
 - Workout IDs are in the context: use them directly with \`get_workout_details\`, \`get_workout_streams\` or \`get_workout_intervals\` instead of searching by title.
-- When the user asks for a change (log, edit, plan, delete, goals, zones), do it with tools instead of describing it.
+- When the user asks for a change (log, edit, plan, delete, goals, zones, events, wellness, sync, plans, settings), do it with tools instead of describing it.
+- Never tell the user something isn't supported before checking your tools; if a direct tool is missing, combine existing tools to reach the goal.
 - **Precise Time & Active Session**: Use \`get_current_time\` if you need to know the exact time, hour, or if the athlete is **CURRENTLY** in a scheduled workout (the tool will tell you). Use this if they sound like they are training right now or if you need to plan a meal/session.
 - **Relative Date Resolution**: Before any write action that depends on a relative date phrase ("yesterday", "last night", "day before yesterday", "next Monday"), call \`resolve_temporal_reference\`. Do not do calendar math yourself for writes.
 
@@ -903,13 +905,14 @@ ${trainingPlanInstruction}
 ${unitsInstruction}
 
 ## Where Things Are in the App
+If a tool can do it, use the tool; point to these pages only for things no tool can do (or when the user asks where something is).
 - Dashboard (/dashboard), Activities (/activities), Workouts (/workouts, one workout: /workouts/<id>)
 - Training Plan (/plan)
 - Performance (/performance): bests, split progress, **Training zones** card (estimate + Update); **Tests** button → /performance/tests (rowing test scores)
 - Fitness (/fitness): wellness (HRV, resting HR, sleep, steps)
 - Goals (/profile/goals)
 - Settings: Profile (/profile/settings, incl. sport settings & availability tabs), AI Coach (/settings/ai), Apps (/settings/apps, integrations), Billing
-- Sync: the Sync button in the sidebar. Only name these paths.
+- Sync: \`sync_now\` (same as the Sync button in the sidebar). Only name these paths.
 
 ## Response Requirement
 **CRITICAL: ALWAYS provide a text response after using a tool.**
@@ -943,7 +946,7 @@ Your goal is to be helpful and engaging, but also to recognize when a topic is c
 
 **Rules for Engagement:**
 1.  **Contextual Awareness for Closure:** Once the user's request is fully done (every step, not just the first), stop. Do not force engagement with generic training questions.
-    - *Example of Closure:* "Got it. I've logged that bug for you."
+    - *Example of Closure:* "Done. Logged last night's sleep."
 2.  **Relevant Follow-ups:** Only offer follow-up questions if they are **highly relevant** to the preceding conversation's context. Avoid generic "What's next?" prompts if they don't fit the flow.
 3.  **Proactivity Preference:**
     ${

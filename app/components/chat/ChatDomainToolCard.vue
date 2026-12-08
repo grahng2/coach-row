@@ -116,7 +116,8 @@
     'update_workout',
     'update_workout_notes',
     'update_workout_tags',
-    'merge_workouts'
+    'merge_workouts',
+    'link_workout_to_planned'
   ])
   const openWorkoutLink = computed(() => {
     if (!workoutLinkToolNames.has(props.toolName) || props.status !== 'success') return null

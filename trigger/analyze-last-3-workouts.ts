@@ -17,10 +17,13 @@ import {
   formatPromptDistance
 } from '../server/utils/ai-prompt-format'
 import { buildReportAnalysisSchema } from '../server/utils/services/report-analysis-schema'
-import { buildRowingMetricsSection } from '../server/utils/rowing-coach-context'
+import {
+  ROWING_THRESHOLD_GUIDANCE,
+  buildRowingMetricsSection,
+  rowingZoneContextLines
+} from '../server/utils/rowing-coach-context'
 import {
   averageSplit,
-  formatRowingZoneLines,
   resolveRowingZones,
   formatSplit,
   isRowingSportProfile,
@@ -91,9 +94,13 @@ USER PROFILE:
 
   if (rz) {
     prompt += `\nAthlete's Rowing Zones (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge intensity against these: split, watts, stroke rate, HR):\n`
-    formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+    rowingZoneContextLines({
+      ...sportSettings,
+      maxHr: sportSettings.maxHr ?? user?.maxHr
+    }).forEach((line) => {
       prompt += `- ${line}\n`
     })
+    prompt += `${ROWING_THRESHOLD_GUIDANCE}\n`
     if (!rz.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
       prompt += '\nHeart Rate Zones:\n'
       sportSettings.hrZones.forEach((z: any) => {

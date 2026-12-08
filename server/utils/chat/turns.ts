@@ -111,16 +111,20 @@ export function buildToolIdempotencyKey(lineageId: string, toolName: string, arg
 }
 
 const MUTATING_TOOL_PREFIXES = [
+  'abandon_',
   'accept_',
+  'activate_',
   'adjust_',
   'apply_',
   'bulk_',
   'complete_',
   'create_',
+  'deduplicate_',
   'delete_',
   'dismiss_',
   'forget_',
   'generate_',
+  'link_',
   'lock_',
   'log_',
   'merge_',
@@ -130,20 +134,34 @@ const MUTATING_TOOL_PREFIXES = [
   'record_',
   'remember_',
   'reschedule_',
+  'reset_',
   'set_',
+  'skip_',
   'swap_',
   'sync_',
+  'unlink_',
   'update_'
 ]
 
 const MUTATING_TOOL_NAMES = new Set([
+  'analyze_workout',
+  'analyze_workout_adherence',
+  // Background AI jobs that spend quota; refresh_recommendation also replaces today's card.
+  'refresh_recommendation',
+  'suggest_goals',
+  'review_goals',
+  'resolve_planned_workout_conflict',
   'ticket_comment',
   'ticket_update',
   'ticket_create',
   'report_bug'
 ])
 
+// Background jobs that only start work (idempotent from the chat's view).
+const NON_MUTATING_TOOL_NAMES = new Set(['sync_now'])
+
 export function isMutatingChatTool(toolName: string) {
+  if (NON_MUTATING_TOOL_NAMES.has(toolName)) return false
   return (
     MUTATING_TOOL_NAMES.has(toolName) ||
     MUTATING_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))

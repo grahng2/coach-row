@@ -13,13 +13,12 @@ import {
   formatActualIntervalsForPrompt,
   getActualIntervalsSourceForAnalysis
 } from '../server/utils/workout-analysis-facts'
-import { buildRowingMetricsSection } from '../server/utils/rowing-coach-context'
 import {
-  formatRowingZoneLines,
-  resolveRowingZones,
-  isRowingSportProfile,
-  isRowingWorkoutType
-} from '../shared/rowing'
+  ROWING_THRESHOLD_GUIDANCE,
+  buildRowingMetricsSection,
+  rowingZoneContextLines
+} from '../server/utils/rowing-coach-context'
+import { resolveRowingZones, isRowingSportProfile, isRowingWorkoutType } from '../shared/rowing'
 import { buildCoachStyleBlock, PLAIN_SCHEMA_HINT } from '../server/utils/ai-coach-style'
 
 interface AdherenceAnalysis {
@@ -123,9 +122,10 @@ export function buildPlanAdherencePrompt(workout: any, plan: any, sportSettings?
 
     if (rz) {
       zoneDefinitions += `      - **Athlete's Rowing Zones** (${[rz.powerZones && (rz.powerSaved ? 'saved power zones' : 'power derived from the 2k'), rz.hrZones && (rz.hrSaved ? 'saved HR zones' : 'HR derived from max HR')].filter(Boolean).join(', ')}; judge intensity against these: split, watts, stroke rate, HR):\n`
-      formatRowingZoneLines(rz.powerZones, rz.hrZones).forEach((line) => {
+      rowingZoneContextLines(sportSettings).forEach((line) => {
         zoneDefinitions += `        - ${line}\n`
       })
+      zoneDefinitions += `${ROWING_THRESHOLD_GUIDANCE}\n`
     }
     if (!rz?.hrSaved && Array.isArray(sportSettings.hrZones) && sportSettings.hrZones.length) {
       zoneDefinitions += '      - **Heart Rate Zones**:\n'

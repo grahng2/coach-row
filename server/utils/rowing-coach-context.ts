@@ -12,6 +12,7 @@ import {
   splitToWatts,
   wattsToSplit
 } from '../../shared/rowing'
+import { thresholdLines, type StoredRowingThresholdConfig } from '../../shared/rowing-thresholds'
 
 /**
  * Rowing-specific context for AI prompts. Numbers are computed here so the model
@@ -57,6 +58,48 @@ export const ROWING_COACH_GUIDANCE = `This is a rowing session. Analyse it as an
 - Erg vs water: erg split and watts are exact and comparable between sessions. On water, split depends on boat class, crew, wind, stream and GPS noise, so compare on-water splits only loosely and lean on stroke rate, heart rate and feel; never compare an on-water split directly with an erg split.
 - Distance per stroke (metres travelled per stroke) is an efficiency signal: at the same rate, more distance per stroke means better connection and power application.
 - The terms above (bands, grey zone, Paul's Law, rushing the slide, distance per stroke) are for your reasoning. When talking to the athlete, use plain words (e.g. "easy UT2 pace", "hard AT effort", "predicted 6k pace", "coming forward too fast") and always give intensity as split /500m.`
+
+export const ROWING_THRESHOLD_GUIDANCE = `ROWING THRESHOLDS (LT1/LT2):
+- LT1 = aerobic threshold (~2 mmol lactate), the top of UT2. LT2 = anaerobic threshold / MLSS (~4 mmol), the top of UT1.
+- Three-zone model: zone 1 below LT1 (Recovery + UT2), zone 2 between LT1 and LT2 (UT1), zone 3 above LT2 (AT + TR + AN).
+- Most rowing volume (~80–90% of time) belongs below LT1; keep zone 2 limited and zone 3 deliberate.
+- Prescribe every intensity as split /500m + watts + stroke rate (spm) + HR.
+- HR lags 60–90 s behind effort in intervals: judge short intervals by split/watts, not HR.
+- Report the thresholds' confidence honestly. When they are stale or low-confidence, say so and suggest a 2k or 30-min test.`
+
+type RowingZoneSettings =
+  | {
+      powerZones?: unknown
+      hrZones?: unknown
+      zoneConfiguration?: unknown
+      maxHr?: number | null
+    }
+  | null
+  | undefined
+
+/**
+ * Zone lines for AI prompts. With adaptive thresholds stored (zoneConfiguration.rowingThresholds.current):
+ * LT1/LT2 lines in the athlete's model, plus the six bands under "Detailed rowing bands:" for the
+ * three-zone model (plans still use UT2/UT1/AT words). Without: the saved/derived six bands, as before.
+ */
+export function rowingZoneContextLines(settings: RowingZoneSettings): string[] {
+  const config = (settings?.zoneConfiguration as any) ?? {}
+  const zones = resolveRowingZones({
+    powerZones: settings?.powerZones,
+    hrZones: settings?.hrZones,
+    twoKSec: config.rowing2kSec,
+    maxHr: settings?.maxHr
+  })
+  const bandLines =
+    zones.powerZones || zones.hrZones ? formatRowingZoneLines(zones.powerZones, zones.hrZones) : []
+  const th = config.rowingThresholds as StoredRowingThresholdConfig | undefined
+  if (!th?.current) return bandLines
+  const model = th.model === 'three' ? 'three' : 'six'
+  const lines = thresholdLines(th.current, model)
+  return model === 'three' && bandLines.length
+    ? [...lines, 'Detailed rowing bands:', ...bandLines]
+    : lines
+}
 
 export interface RowingMetricsInput {
   workoutType: string | null | undefined
@@ -125,6 +168,8 @@ export interface RowingContextInput {
   powerZones?: unknown
   hrZones?: unknown
   maxHr?: number | null
+  /** SportSettings.zoneConfiguration of the rowing profile (adaptive LT1/LT2 thresholds). */
+  zoneConfiguration?: unknown
   tests: { type: string; value: number; date: Date | string; notes?: string | null }[]
 }
 
@@ -157,10 +202,17 @@ export function buildRowingAthleteContext(
       '- 2k reference: not set. Ask for their 2k time when it matters (it sets UT2/UT1/AT/TR/AN zones).'
     )
   }
-  const zones = resolveRowingZones(input)
-  if (zones.powerZones || zones.hrZones) {
+  const zoneLines = rowingZoneContextLines({
+    ...input,
+    zoneConfiguration: { rowing2kSec: input.twoKSec, ...((input.zoneConfiguration as any) ?? {}) }
+  })
+  const thresholds = (input.zoneConfiguration as any)?.rowingThresholds?.current
+  if (zoneLines.length) {
     const intro = '— prescribe rowing intensities with these:'
-    if (zones.powerSaved && zones.hrSaved) {
+    const zones = resolveRowingZones(input)
+    if (thresholds) {
+      lines.push(`- Training thresholds and zones (adaptive, from the athlete's data) ${intro}`)
+    } else if (zones.powerSaved && zones.hrSaved) {
       lines.push(
         `- Athlete's saved training zones (split /500m · watts · stroke rate · HR) ${intro}`
       )
@@ -177,7 +229,8 @@ export function buildRowingAthleteContext(
           : 'HR zones unknown'
       lines.push(`- Training zones (${power}; ${hr}) ${intro}`)
     }
-    for (const l of formatRowingZoneLines(zones.powerZones, zones.hrZones)) lines.push(`  - ${l}`)
+    for (const l of zoneLines) lines.push(`  - ${l}`)
+    lines.push(ROWING_THRESHOLD_GUIDANCE)
   }
 
   const latest = new Map<string, (typeof input.tests)[number]>()

@@ -1,7 +1,6 @@
 import { requireAuth } from '../../../utils/auth-guard'
-import { dispatchTask } from '../../../utils/task-dispatcher'
+import { startWorkoutAnalysis } from '../../../utils/workout-ops'
 import { assertQuotaAllowed } from '../../../utils/quotas/http'
-import { publishTaskRunStartedEvent } from '../../../utils/task-run-events'
 
 defineRouteMeta({
   openAPI: {
@@ -44,70 +43,10 @@ export default defineEventHandler(async (event) => {
   const user = await requireAuth(event, ['workout:write'])
 
   const id = getRouterParam(event, 'id')
-
   if (!id) {
-    throw createError({
-      statusCode: 400,
-      message: 'Workout ID is required'
-    })
+    throw createError({ statusCode: 400, message: 'Workout ID is required' })
   }
 
-  const userId = user.id
-  await assertQuotaAllowed(userId, 'workout_analysis', undefined, event)
-
-  // Fetch the workout
-  const workout = await workoutRepository.getById(id, userId)
-
-  if (!workout) {
-    throw createError({
-      statusCode: 404,
-      message: 'Workout not found'
-    })
-  }
-
-  // Check if already processing (prevent duplicate concurrent analyses)
-  if (workout.aiAnalysisStatus === 'PROCESSING') {
-    return {
-      success: true,
-      workoutId: id,
-      status: 'PROCESSING',
-      message: 'Analysis is currently being generated'
-    }
-  }
-
-  try {
-    // Update status to PENDING
-    await workoutRepository.updateStatus(id, 'PENDING')
-
-    // Trigger background job with per-user concurrency
-    const handle = await dispatchTask(
-      'analyze-workout',
-      {
-        workoutId: id
-      },
-      {
-        concurrencyKey: user.id,
-        tags: [`user:${user.id}`],
-        id
-      }
-    )
-
-    await publishTaskRunStartedEvent(userId, 'analyze-workout', handle)
-
-    return {
-      success: true,
-      workoutId: id,
-      jobId: handle.id,
-      status: 'PENDING',
-      message: 'Workout analysis started'
-    }
-  } catch (error) {
-    // Update status to failed
-    await workoutRepository.updateStatus(id, 'FAILED')
-
-    throw createError({
-      statusCode: 500,
-      message: `Failed to trigger workout analysis: ${error instanceof Error ? error.message : 'Unknown error'}`
-    })
-  }
+  await assertQuotaAllowed(user.id, 'workout_analysis', undefined, event)
+  return startWorkoutAnalysis(user.id, id)
 })

@@ -226,6 +226,7 @@ ${activeGoals
       const rowingContext = buildRowingAthleteContext(
         {
           twoKSec: (rowingProfile?.zoneConfiguration as any)?.rowing2kSec ?? null,
+          zoneConfiguration: rowingProfile?.zoneConfiguration,
           powerZones: (rowingProfile?.powerZones as any) ?? null,
           hrZones: (rowingProfile?.hrZones as any) ?? null,
           maxHr:

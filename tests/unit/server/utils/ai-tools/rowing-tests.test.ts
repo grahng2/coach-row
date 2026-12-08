@@ -2,14 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { rowingTestTools } from '../../../../../server/utils/ai-tools/rowing-tests'
 import { rowingTestService } from '../../../../../server/utils/services/rowingTestService'
 import { prisma } from '../../../../../server/utils/db'
-import { estimateRowingZones } from '../../../../../server/utils/services/rowingZoneEstimateService'
-import { rowingPowerZones, rowingHrZones } from '../../../../../shared/rowing'
+import { estimateRowingThresholds } from '../../../../../server/utils/services/rowingThresholdService'
 
 vi.mock('../../../../../server/utils/services/rowingTestService', () => ({
   rowingTestService: { create: vi.fn(), list: vi.fn() }
 }))
-vi.mock('../../../../../server/utils/services/rowingZoneEstimateService', () => ({
-  estimateRowingZones: vi.fn()
+vi.mock('../../../../../server/utils/services/rowingZoneEstimateService', () => ({}))
+vi.mock('../../../../../server/utils/services/rowingThresholdService', () => ({
+  estimateRowingThresholds: vi.fn()
 }))
 vi.mock('../../../../../server/utils/db', () => ({
   prisma: { workout: { findFirst: vi.fn() } }
@@ -78,48 +78,74 @@ describe('rowing test chat tools', () => {
     expect(res.tests[0].result).toMatch(/^8,000 m \(1:52\.5 \/500m · \d+ W\)$/)
   })
 
-  it('get_rowing_zones returns current zones and the estimate only when a window is given', async () => {
-    vi.mocked(estimateRowingZones).mockResolvedValue({
+  it('get_rowing_zones returns thresholds, both zone views, distribution and diff', async () => {
+    const th = (lt1: number, lt2: number, extra: any = {}) => ({
+      lt1Watts: lt1,
+      lt2Watts: lt2,
+      lt1Hr: 150,
+      lt2Hr: 160,
+      maxHr: 190,
+      confidence: 0.734,
+      hrEstimated: true,
+      sources: [
+        {
+          kind: 'test',
+          target: 'lt2',
+          value: lt2,
+          sigmaPct: 2,
+          date: '2026-11-01T00:00:00Z',
+          label: '2k test',
+          weight: 0.8
+        },
+        {
+          kind: 'default_2k',
+          target: 'lt1',
+          value: lt1,
+          sigmaPct: 9,
+          date: '2026-11-01',
+          label: 'tiny',
+          weight: 0.01
+        }
+      ],
+      computedAt: '2026-12-01T10:00:00Z',
+      stale: false,
+      ...extra
+    })
+    vi.mocked(estimateRowingThresholds).mockResolvedValue({
       window: '6m',
-      since: '2026-06-06',
-      sessions: 12,
-      firstSessionDate: '2026-06-10',
-      twoK: {
-        sec: 420,
-        splitSec: 105,
-        watts: 302,
-        basis: '6k test',
-        date: '2026-11-01',
-        workoutId: 'w9'
-      },
-      maxHr: { bpm: 190, basis: 'max in a row', date: '2026-10-01', workoutId: null },
-      powerZones: rowingPowerZones(302),
-      hrZones: rowingHrZones(190),
+      since: '2026-06-07',
+      sessionsAnalyzed: 12,
+      thresholds: th(180, 220),
+      six: {},
+      three: {},
+      distribution: { days: 28, basis: 'power', seconds: [5400, 1800, 1800], sessions: [3, 1, 2] },
       current: {
         profileId: 'p1',
-        twoKSec: 415,
-        maxHr: 188,
-        powerZones: rowingPowerZones(313),
-        hrZones: null
+        model: 'three',
+        thresholds: th(175, 215, { stale: true, staleReason: 'No test in 60 days' }),
+        manual: null,
+        history: []
       }
     } as any)
 
-    const noWindow: any = await tools.get_rowing_zones.execute!({}, opts)
-    expect(noWindow.estimate).toBeUndefined()
-    expect(noWindow.current.two_k).toBe('6:55.0 (1:43.8 /500m)')
-    expect(noWindow.current.max_hr).toBe(188)
-    expect(noWindow.current.zones).toHaveLength(6)
-    expect(noWindow.current.zones[1].hr).toBe('—')
-
-    const res: any = await tools.get_rowing_zones.execute!({ window: '6m' }, opts)
-    expect(estimateRowingZones).toHaveBeenLastCalledWith('user-1', '6m')
-    expect(res.estimate).toMatchObject({
-      window: '6m',
-      sessions: 12,
-      data_since: '2026-06-10',
-      basis_2k: { time: '7:00.0', split: '1:45.0 /500m', watts: 302, workout_id: 'w9' },
-      basis_max_hr: { bpm: 190 }
-    })
-    expect(res.estimate.zones[1].hr).not.toBe('—')
+    const res: any = await tools.get_rowing_zones.execute!({}, opts)
+    expect(estimateRowingThresholds).toHaveBeenCalledWith('user-1', '6m')
+    expect(res.model).toBe('three')
+    expect(res.current.lt2).toMatchObject({ watts: 215, hr: 160 })
+    expect(res.current.lt2.split).toMatch(/\/500m$/)
+    expect(res.current.confidence).toBe('73%')
+    expect(res.current.stale_reason).toBe('No test in 60 days')
+    expect(res.current.sources).toEqual([
+      { for: 'lt2', label: '2k test', date: '2026-11-01', weight: '80%' }
+    ])
+    expect(res.zones.from).toBe('saved')
+    expect(res.zones.six).toHaveLength(6)
+    expect(res.zones.three).toHaveLength(3)
+    expect(res.zones.three[1].watts).toMatch(/^\d+–\d+ W$/)
+    expect(res.last_28_days.zones.map((z: any) => z.time)).toEqual(['60%', '20%', '20%'])
+    expect(res.last_28_days.zones[2].sessions).toBe(2)
+    expect(res.estimate.diff_vs_saved.lt2_watts_pct).toBe(2.3)
+    expect(res.note).toMatch(/apply_rowing_zones/)
+    expect(res.note).toMatch(/stale/)
   })
 })
