@@ -21,7 +21,11 @@ import {
   markWorkoutAsDuplicate
 } from '../workout-merge'
 import { linkWorkoutToPlanned, unlinkWorkoutFromPlanned } from '../workout-link'
-import { calculateWorkoutStress, recalculateStressAfterDate } from '../calculate-workout-stress'
+import {
+  calculateWorkoutStress,
+  recalculateStressAfterDate,
+  updateNormalizedHr
+} from '../calculate-workout-stress'
 import { formatDateUTC, formatUserDate, getTimestampDateKey } from '../../utils/date'
 import type { AiSettings } from '../ai-user-settings'
 import { averageSplit, isRowingWorkoutType, speedToSplit } from '../../../shared/rowing'
@@ -331,6 +335,11 @@ export const workoutDataTools = (userId: string, timezone: string, aiSettings: A
                 }
               : undefined
           await workoutRepository.update(primary_id, { ...summary, rawJson } as any)
+          // The summary write nulls normalizedHr (NON_COMBINABLE_FIELDS) after the stream upsert
+          // computed it, so recompute from the combined stream.
+          await updateNormalizedHr(primary_id, userId, primary.type, combinedStream).catch(
+            (error) => console.error('[merge_workouts] normalizedHr failed:', error)
+          )
 
           await markWorkoutAsDuplicate(primary, secondary)
           if (delete_secondary) {

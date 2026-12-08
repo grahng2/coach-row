@@ -406,6 +406,7 @@ export const deduplicationService = {
       'normalizedPower',
       'weightedAvgWatts',
       'averageHr',
+      'normalizedHr',
       'maxHr',
       'averageCadence',
       'maxCadence',

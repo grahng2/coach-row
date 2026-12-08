@@ -663,6 +663,7 @@ model Workout {
   maxWatts                        Int?
   normalizedPower                 Int?
   averageHr                       Int?
+  normalizedHr                    Int?
   maxHr                           Int?
   tss                             Float?
   kilojoules                      Int?

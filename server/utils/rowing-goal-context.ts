@@ -103,7 +103,8 @@ export async function loadRowingGoalContext(userId: string, timezone: string, to
         averageWatts: true,
         averageSpeed: true,
         averageCadence: true,
-        averageHr: true
+        averageHr: true,
+        normalizedHr: true
       }
     })
   ])
@@ -152,7 +153,9 @@ export async function loadRowingGoalContext(userId: string, timezone: string, to
         `${Math.round(w.durationSec / 60)} min`,
         workoutPace(w),
         w.averageCadence ? `${w.averageCadence} spm` : null,
-        w.averageHr ? `${w.averageHr} bpm` : null
+        w.averageHr
+          ? `${w.averageHr} bpm${w.normalizedHr ? ` (normalized ${w.normalizedHr})` : ''}`
+          : null
       ].filter((p) => p && p !== '—')
       lines.push(`  - ${formatUserDate(w.date, timezone)} ${w.title}: ${parts.join(', ')}`)
     }

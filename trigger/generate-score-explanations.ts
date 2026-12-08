@@ -188,6 +188,7 @@ async function generateUnifiedWorkoutAnalysis(
         tss: true,
         averageWatts: true,
         averageHr: true,
+        normalizedHr: true,
         rpe: true,
         feel: true,
         overallScore: true,
@@ -216,7 +217,7 @@ SUMMARY STATS:
 RECENT WORKOUTS:
 ${workouts
   .map((w) => {
-    return `- ${formatUserDate(w.date, timezone)}: ${w.title} (${w.type}) - ${Math.round(w.durationSec / 60)}min, TSS: ${w.tss?.toFixed(0) || 'N/A'}, Power: ${w.averageWatts || 'N/A'}W, HR: ${w.averageHr || 'N/A'}bpm, RPE: ${w.rpe || 'N/A'}, Feel: ${w.feel ? w.feel * 2 : 'N/A'}/10`
+    return `- ${formatUserDate(w.date, timezone)}: ${w.title} (${w.type}) - ${Math.round(w.durationSec / 60)}min, TSS: ${w.tss?.toFixed(0) || 'N/A'}, Power: ${w.averageWatts || 'N/A'}W, HR: ${w.averageHr || 'N/A'}bpm${w.normalizedHr ? ` (normalized ${w.normalizedHr})` : ''}, RPE: ${w.rpe || 'N/A'}, Feel: ${w.feel ? w.feel * 2 : 'N/A'}/10`
   })
   .join('\n')}
 

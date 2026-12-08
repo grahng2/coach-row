@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { prisma } from '../../../../server/utils/db'
 import {
   calculateWorkoutStress,
-  recalculateStressAfterDate
+  recalculateStressAfterDate,
+  updateNormalizedHr
 } from '../../../../server/utils/calculate-workout-stress'
 import { calculateATL, calculateCTL } from '../../../../server/utils/training-stress'
 import { getPowerThresholdForWorkout, normalizeTSS } from '../../../../server/utils/normalize-tss'
 import { workoutStreamRepository } from '../../../../server/utils/repositories/workoutStreamRepository'
+import { sportSettingsRepository } from '../../../../server/utils/repositories/sportSettingsRepository'
+import { calculateNormalizedHr } from '../../../../server/utils/hr-metrics'
 
 vi.mock('../../../../server/utils/db', () => ({
   prisma: {
@@ -15,8 +18,21 @@ vi.mock('../../../../server/utils/db', () => ({
       findFirst: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn()
+    },
+    user: {
+      findUnique: vi.fn()
     }
   }
+}))
+
+vi.mock('../../../../server/utils/repositories/sportSettingsRepository', () => ({
+  sportSettingsRepository: {
+    getForActivityType: vi.fn()
+  }
+}))
+
+vi.mock('../../../../server/utils/hr-metrics', () => ({
+  calculateNormalizedHr: vi.fn()
 }))
 
 vi.mock('../../../../server/utils/repositories/workoutStreamRepository', () => ({
@@ -206,5 +222,43 @@ describe('calculate-workout-stress', () => {
       where: { id: 'm-1' },
       data: { ctl: calculateCTL(0, 38), atl: calculateATL(0, 38) }
     })
+  })
+
+  it('updateNormalizedHr writes normalizedHr with the sport profile max HR', async () => {
+    vi.mocked(sportSettingsRepository.getForActivityType).mockResolvedValue({
+      maxHr: 197,
+      restingHr: null
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      maxHr: 190,
+      restingHr: 50,
+      sex: 'M'
+    } as any)
+    vi.mocked(calculateNormalizedHr).mockReturnValue(142)
+
+    const result = await updateNormalizedHr('w-hr', 'user-1', 'Rowing', {
+      heartrate: [120, 130, 140],
+      time: [0, 1, 2]
+    })
+
+    expect(result).toBe(142)
+    expect(sportSettingsRepository.getForActivityType).toHaveBeenCalledWith('user-1', 'Rowing')
+    expect(calculateNormalizedHr).toHaveBeenCalledWith([120, 130, 140], [0, 1, 2], {
+      maxHr: 197,
+      restingHr: 50,
+      sex: 'M'
+    })
+    expect(prisma.workout.update).toHaveBeenCalledWith({
+      where: { id: 'w-hr' },
+      data: { normalizedHr: 142 }
+    })
+  })
+
+  it('updateNormalizedHr does nothing without an HR stream', async () => {
+    const result = await updateNormalizedHr('w-nohr', 'user-1', 'Ride', { watts: [100] } as any)
+
+    expect(result).toBeUndefined()
+    expect(calculateNormalizedHr).not.toHaveBeenCalled()
+    expect(prisma.workout.update).not.toHaveBeenCalled()
   })
 })

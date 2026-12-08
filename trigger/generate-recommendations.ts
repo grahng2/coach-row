@@ -137,6 +137,7 @@ export async function runGenerateRecommendations(payload: GenerateRecommendation
       tss: true,
       averageWatts: true,
       averageHr: true,
+      normalizedHr: true,
       rpe: true,
       feel: true,
       description: true,

@@ -1063,6 +1063,7 @@ export function buildWorkoutSummary(
 
       // Heart rate metrics
       if (w.averageHr) lines.push(`- **Average HR**: ${w.averageHr} bpm`)
+      if (w.normalizedHr) lines.push(`- **Normalized HR**: ${w.normalizedHr} bpm`)
       if (w.maxHr) lines.push(`- **Max HR**: ${w.maxHr} bpm`)
 
       // Cadence

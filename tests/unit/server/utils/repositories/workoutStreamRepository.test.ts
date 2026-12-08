@@ -13,8 +13,12 @@ const workoutStreamV2 = {
   findMany: vi.fn()
 }
 
+const { updateNormalizedHr } = vi.hoisted(() => ({ updateNormalizedHr: vi.fn() }))
+vi.mock('../../../../../server/utils/calculate-workout-stress', () => ({ updateNormalizedHr }))
+
 vi.mock('../../../../../server/utils/db', () => ({
   prisma: {
+    workout: { findUnique: vi.fn() },
     workoutStream: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
@@ -99,6 +103,31 @@ describe('workoutStreamRepository', () => {
   })
 
   describe('upsert', () => {
+    it('computes Normalized HR after saving an HR stream, and never throws on failure', async () => {
+      vi.mocked(prisma.workout.findUnique).mockResolvedValue({
+        userId: 'u1',
+        type: 'Rowing'
+      } as any)
+      updateNormalizedHr.mockRejectedValueOnce(new Error('boom'))
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await expect(
+        workoutStreamRepository.upsert('workout-1', { time: [0, 1], heartrate: [120, 130] })
+      ).resolves.toEqual({ id: 'stream-1' })
+      expect(updateNormalizedHr).toHaveBeenCalledWith('workout-1', 'u1', 'Rowing', {
+        heartrate: [120, 130],
+        time: [0, 1]
+      })
+      expect(workoutStreamV2.upsert.mock.invocationCallOrder[0]).toBeLessThan(
+        updateNormalizedHr.mock.invocationCallOrder[0]!
+      )
+
+      updateNormalizedHr.mockClear()
+      await workoutStreamRepository.upsert('workout-1', { watts: [100] })
+      expect(updateNormalizedHr).not.toHaveBeenCalled()
+      errorSpy.mockRestore()
+    })
+
     it('sanitizes nullable cadence values before writing to WorkoutStreamV2', async () => {
       await workoutStreamRepository.upsert('workout-1', {
         cadence: [null, null, 88, 90] as unknown as number[]

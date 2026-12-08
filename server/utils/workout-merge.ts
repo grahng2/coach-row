@@ -229,6 +229,7 @@ export type WorkoutSummary = {
  */
 export const NON_COMBINABLE_FIELDS = [
   'normalizedPower',
+  'normalizedHr',
   'weightedAvgWatts',
   'intensity',
   'variabilityIndex',

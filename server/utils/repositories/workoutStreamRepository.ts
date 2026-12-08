@@ -1058,7 +1058,7 @@ export const workoutStreamRepository = {
     // boolean array -- that is what made 24% of stream rows unreadable.
     enforceNoNullStreamElements(writeData, workoutId)
 
-    return (prisma as any).workoutStreamV2.upsert({
+    const saved = await (prisma as any).workoutStreamV2.upsert({
       where: { workoutId },
       create: {
         workout: { connect: { id: workoutId } },
@@ -1066,5 +1066,31 @@ export const workoutStreamRepository = {
       },
       update: { ...writeData, updatedAt: new Date() }
     })
+
+    // Every importer saves streams here, often after calculateWorkoutStress already ran,
+    // so Normalized HR is (re)computed at this choke point. Dynamic import: that module
+    // imports this repository. A failure must never break the stream write.
+    if (writeData.heartrate.length > 0) {
+      try {
+        const workout = await prisma.workout.findUnique({
+          where: { id: workoutId },
+          select: { userId: true, type: true }
+        })
+        if (workout) {
+          const { updateNormalizedHr } = await import('../calculate-workout-stress')
+          await updateNormalizedHr(workoutId, workout.userId, workout.type, {
+            heartrate: writeData.heartrate,
+            time: writeData.time
+          })
+        }
+      } catch (error) {
+        console.error(
+          `[workoutStreamRepository] normalizedHr failed for workout ${workoutId}`,
+          error
+        )
+      }
+    }
+
+    return saved
   }
 }

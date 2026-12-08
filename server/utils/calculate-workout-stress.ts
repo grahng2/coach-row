@@ -7,6 +7,8 @@ import { prisma } from './db'
 import { computeDailyLoads, getStressScore, utcDayKey } from './training-stress'
 import { getPowerThresholdForWorkout, normalizeTSS } from './normalize-tss'
 import { workoutStreamRepository } from './repositories/workoutStreamRepository'
+import { sportSettingsRepository } from './repositories/sportSettingsRepository'
+import { calculateNormalizedHr } from './hr-metrics'
 
 const verboseWorkoutStressLogs = process.env.CW_VERBOSE_WORKOUT_STRESS_LOGS === '1'
 
@@ -40,6 +42,55 @@ function getAuthoritativeLoad(workout: {
     ctl: workout.ctl,
     atl: workout.atl
   }
+}
+
+/**
+ * Max/resting HR for HR metrics of this workout type: the matching sport profile (the rowing
+ * profile's maxHr is kept in sync by the adaptive thresholds), else the user's values.
+ */
+export async function resolveHrProfile(
+  userId: string,
+  type: string | null | undefined
+): Promise<{ maxHr: number | null; restingHr: number | null; sex: string | null }> {
+  const [settings, user] = await Promise.all([
+    sportSettingsRepository.getForActivityType(userId, type || ''),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { maxHr: true, restingHr: true, sex: true }
+    })
+  ])
+  return {
+    maxHr: settings?.maxHr ?? user?.maxHr ?? null,
+    restingHr: settings?.restingHr ?? user?.restingHr ?? null,
+    sex: user?.sex ?? null
+  }
+}
+
+type HrStream = {
+  heartrate?: unknown
+  time?: unknown
+} | null
+
+/**
+ * Compute and store Workout.normalizedHr from the HR stream. Does nothing without an HR
+ * stream; writes null when the stream exists but yields no value.
+ */
+export async function updateNormalizedHr(
+  workoutId: string,
+  userId: string,
+  type: string | null | undefined,
+  stream: HrStream
+): Promise<number | null | undefined> {
+  const heartrate = stream?.heartrate
+  if (!Array.isArray(heartrate) || heartrate.length === 0) return undefined
+  const time = Array.isArray(stream?.time) ? (stream!.time as number[]) : null
+  const normalizedHr = calculateNormalizedHr(
+    heartrate as number[],
+    time,
+    await resolveHrProfile(userId, type)
+  )
+  await prisma.workout.update({ where: { id: workoutId }, data: { normalizedHr } })
+  return normalizedHr
 }
 
 /**

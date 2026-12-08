@@ -452,6 +452,7 @@ export function buildWorkoutAnalysisData(workout: any, options: WorkoutAnalysisD
 
   // Heart rate
   if (workout.averageHr) data.avg_hr = workout.averageHr
+  if (workout.normalizedHr) data.normalized_hr = workout.normalizedHr
   if (workout.maxHr) data.max_hr = workout.maxHr
 
   // Cadence
@@ -1474,6 +1475,9 @@ When analyzing "Execution" and "Effort", specifically reference how well the ath
 
     if (workoutData.avg_hr) prompt += `- Average HR: ${workoutData.avg_hr} bpm\n`
     else if (isCardio) prompt += `- Average HR: N/A\n`
+    if (workoutData.normalized_hr) {
+      prompt += `- Normalized HR: ${workoutData.normalized_hr} bpm (constant HR with the same TRIMP load; rests and HR lag pull average HR down, so for interval sessions judge cardiovascular intensity from normalized HR rather than average HR; it does not remove cardiac drift)\n`
+    }
 
     if (workoutData.max_hr) prompt += `- Max HR: ${workoutData.max_hr} bpm\n`
 

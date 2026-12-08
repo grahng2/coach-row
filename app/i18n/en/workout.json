@@ -90,6 +90,8 @@
   "metrics_efficiency": "EF",
   "metrics_elevation": "Elevation",
   "metrics_if": "IF",
+  "metrics_normalized_hr": "Normalized HR",
+  "metrics_normalized_hr_tooltip": "Heart rate weighted for effort, so rests and HR lag don't pull it down. Useful for intervals.",
   "metrics_max_hr": "Max HR",
   "metrics_max_power": "Max Power",
   "metrics_no_baseline": "No baseline",

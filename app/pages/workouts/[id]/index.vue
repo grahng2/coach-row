@@ -1767,7 +1767,7 @@
                   >
                     <div class="flex items-center gap-2">
                       <UTooltip
-                        v-if="metricTooltips[metric.label]"
+                        v-if="metric.tooltip || metricTooltips[metric.label]"
                         :popper="{ placement: 'top' }"
                         :ui="{ content: 'w-[300px] h-auto whitespace-normal' }"
                         arrow
@@ -1777,7 +1777,9 @@
                           >{{ metric.label }}</span
                         >
                         <template #content>
-                          <div class="text-left text-sm">{{ metricTooltips[metric.label] }}</div>
+                          <div class="text-left text-sm">
+                            {{ metric.tooltip || metricTooltips[metric.label] }}
+                          </div>
                         </template>
                       </UTooltip>
                       <span
@@ -3803,6 +3805,16 @@
         label: t.value('metrics_avg_hr'),
         value: `${workout.value.averageHr} bpm`
       })
+    if (workout.value.normalizedHr)
+      metrics.push({
+        key: 'normalizedHr',
+        label: t.value('metrics_normalized_hr', 'Normalized HR'),
+        value: `${workout.value.normalizedHr} bpm`,
+        tooltip: t.value(
+          'metrics_normalized_hr_tooltip',
+          "Heart rate weighted for effort, so rests and HR lag don't pull it down. Useful for intervals."
+        )
+      })
     if (workout.value.maxHr)
       metrics.push({
         key: 'maxHr',
@@ -3991,6 +4003,16 @@
     const hr = w.averageHr
       ? { key: 'hr', label: t.value('metrics_avg_hr'), value: String(w.averageHr), unit: 'bpm' }
       : null
+    // Only when it tells something new (intervals); steady sessions stay uncluttered.
+    const normHr =
+      w.normalizedHr && (!w.averageHr || w.normalizedHr - w.averageHr >= 3)
+        ? {
+            key: 'normHr',
+            label: t.value('metrics_normalized_hr', 'Normalized HR'),
+            value: String(w.normalizedHr),
+            unit: 'bpm'
+          }
+        : null
     const watts = w.averageWatts
       ? {
           key: 'watts',
@@ -4018,6 +4040,7 @@
       stats.push(time)
       if (watts) stats.push(watts)
       if (hr) stats.push(hr)
+      if (normHr) stats.push(normHr)
       if (w.averageCadence)
         stats.push({
           key: 'spm',
@@ -4052,6 +4075,7 @@
       )
     }
     if (hr) stats.push(hr)
+    if (normHr) stats.push(normHr)
     return stats
   })
 
